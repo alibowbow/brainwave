@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
-import { buildWarmHeart, warmBreath } from './warmHeart';
+import { buildWarmHeart, heartBeat, warmBreath } from './warmHeart';
+import { createVesselAtlas } from './warmVessels';
+import { windowRoomGeometry } from './villageWindows';
 import { buildSnowVillage, groundHeight, laneCenter } from './snowVillage';
 import type { SanctuaryWorld } from './worldTypes';
 
@@ -47,6 +49,35 @@ describe('warm heart (HDR upgrade)', () => {
     // At 60 fps the light changes by well under 1 % per frame.
     expect(maxStep).toBeLessThan(.006);
   });
+
+  it('keeps the heartbeat faint and soft', () => {
+    let maxStep = 0;
+    for (let t = 0; t < 10; t += 1 / 60) {
+      const value = heartBeat(t);
+      expect(value).toBeGreaterThanOrEqual(0);
+      expect(value).toBeLessThan(1.1);
+      maxStep = Math.max(maxStep, Math.abs(heartBeat(t + 1 / 60) - value));
+    }
+    // The heart's light follows .28 of this: a few percent per frame at most, never a flash.
+    expect(maxStep * .28 * .26).toBeLessThan(.012);
+  });
+
+  it('grows sparse, branching vessels that reach toward the rim', () => {
+    const atlas = createVesselAtlas(256, 29);
+    const data = atlas.image.data as Uint8Array;
+    const size = 256;
+    let tree = 0, net = 0, upper = 0;
+    for (let i = 0; i < size * size; i++) {
+      if (data[i * 4] > 128) { tree++; if (Math.floor(i / size) > size * .6) upper++; }
+      if (data[i * 4 + 2] > 128) net++;
+    }
+    // Vessels, not a pattern: a small fraction of the surface, with branches in the rim third.
+    expect(tree / (size * size)).toBeGreaterThan(.01);
+    expect(tree / (size * size)).toBeLessThan(.2);
+    expect(net / (size * size)).toBeLessThan(.2);
+    expect(upper).toBeGreaterThan(0);
+    atlas.dispose();
+  });
 });
 
 describe('snow village (HDR upgrade)', () => {
@@ -67,6 +98,15 @@ describe('snow village (HDR upgrade)', () => {
       world.update(1, .05);
     } finally { dispose(world); }
   }, BUILD_TIMEOUT);
+
+  it('describes every window room in one batched attribute', () => {
+    const geometry = windowRoomGeometry(.8, .9, 12.5, .95);
+    const room = geometry.getAttribute('room');
+    expect(room.itemSize).toBe(4);
+    expect(room.count).toBe(geometry.getAttribute('position').count);
+    expect(Array.from(room.array.slice(0, 4))).toEqual([.8, .9, 12.5, .95].map(Math.fround));
+    geometry.dispose();
+  });
 
   it('keeps the lane trodden in the middle and banked at the sides', () => {
     for (const z of [-4, -12, -26]) {

@@ -12,8 +12,10 @@ import { createLantern } from './props';
 import { buildTree, concatGeometries } from '../../shared/render/treeGeometry';
 import { applyBarkSurface } from '../../shared/render/barkSurface';
 import { applyFoliageShading, type FoliageWind } from '../../shared/render/foliageShading';
-import { broadleafClusterTexture } from '../../shared/render/foliageTextures';
-import { shrubGeometry, wetLeafMaterial } from './wetFoliage';
+import { pruneStrayCards, shrubGeometry, wetLeafMaterial } from './wetFoliage';
+import { mapleSprayTexture } from './leafAtlas';
+import { puddleMaterial, rutPuddles } from './puddles';
+import { createRainVeils } from './rainVeils';
 
 /* Independent procedural artwork. No downloaded source, image, model or sound.
  * JEV S090: separate sky, distant water/rain atmosphere and near moving details.
@@ -46,51 +48,6 @@ float stormWave(vec2 p, float t) {
   return w * smoothstep(-0.35, 0.45, bwNoise(vec3(p * 0.04 + vec2(-t * 0.07, 0.0), 3.0)));
 }
 `;
-
-/**
- * Distant rain veils: tall soft sheets of falling rain hanging from the deck,
- * gathered into bands that drift downwind across the field. Lighter than the
- * dark woods behind them and greyer than the bright clearing, as real veils are.
- */
-function createRainVeils(time: { value: number }, color: THREE.Color, sheets: { z: number; width: number; height: number; opacity: number; seed: number }[]) {
-  const group = new THREE.Group();
-  const geometry = new THREE.PlaneGeometry(1, 1);
-  geometry.translate(0, 0.5, 0);
-  const materials = sheets.map(sheet => {
-    const material = new THREE.ShaderMaterial({
-      uniforms: { uTime: time, uColor: { value: color }, uOpacity: { value: sheet.opacity }, uSeed: { value: sheet.seed } },
-      vertexShader: 'varying vec2 vUv;\nvarying vec3 vWorld;\nvoid main() { vUv = uv; vec4 w = modelMatrix * vec4(position, 1.0); vWorld = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }',
-      fragmentShader: /* glsl */ `
-${GLSL_NOISE}
-uniform float uTime, uOpacity, uSeed;
-uniform vec3 uColor;
-varying vec2 vUv;
-varying vec3 vWorld;
-void main() {
-  float x = vWorld.x - uTime * 1.7;
-  float band = bwNoise(vec3(x * 0.022, uSeed, uTime * 0.012)) * 0.7 + bwNoise(vec3(x * 0.07, uSeed + 3.0, uTime * 0.025)) * 0.3;
-  band = smoothstep(-0.05, 0.5, band);
-  // Fine streaks falling inside the veil, slanted by the wind.
-  float streak = bwNoise(vec3((vWorld.x - vWorld.y * 0.12) * 1.3, vWorld.y * 0.06 + uTime * 0.8, uSeed)) * 0.5 + 0.5;
-  float top = 1.0 - smoothstep(0.5 + 0.25 * bwNoise(vec3(x * 0.05, uSeed, 1.0)), 1.0, vUv.y);
-  float sides = smoothstep(0.0, 0.18, vUv.x) * (1.0 - smoothstep(0.82, 1.0, vUv.x));
-  float a = band * (0.65 + 0.35 * streak) * top * smoothstep(0.0, 0.05, vUv.y) * sides * uOpacity;
-  if (a < 0.002) discard;
-  gl_FragColor = vec4(uColor * a, a);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}`,
-      transparent: true, depthWrite: false, depthTest: true,
-      blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor,
-    });
-    const mesh = new THREE.Mesh(geometry, material);
-    mesh.position.set(0, -2, sheet.z); mesh.scale.set(sheet.width, sheet.height, 1);
-    mesh.renderOrder = 4; mesh.frustumCulled = false;
-    group.add(mesh);
-    return material;
-  });
-  return { group, dispose() { geometry.dispose(); materials.forEach(m => m.dispose()); } };
-}
 
 export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   const random = seedRandom(564932);
@@ -171,18 +128,93 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   })(fieldMaterial.onBeforeCompile);
   const terrain = new THREE.Mesh(terrainGeo, fieldMaterial); terrain.receiveShadow = true; terrain.name = 'storm-field';
   scene.add(terrain);
+  // Standing water in both wheel ruts, broken into long pools: it mirrors the bright
+  // clearing, the dark deck and the hedge, and the rain rings it.
+  const rutMaterial = puddleMaterial({ key: 'storm-ruts', time, edge: true, ripples: 0.6, haze: new THREE.Color(0.46, 0.5, 0.53) });
+  rutMaterial.polygonOffset = true; rutMaterial.polygonOffsetFactor = -2; rutMaterial.polygonOffsetUnits = -2;
+  const rutParts = [-1, 1].map(side => rutPuddles(
+    t => { const z = -2.7 - t * 44; return new THREE.Vector2(trackX(z) + side * (0.74 + 0.04 * Math.sin(z * 0.9)), z); },
+    (x, z) => height(x, z) + 0.02,
+    t => 0.15 + 0.06 * Math.sin(t * 40 + side),
+    t => noise3(t * 26, side * 3, 1.5) * 0.9 + 0.25 - t * 0.35,
+    300,
+  ));
+  const ruts = new THREE.Mesh(mergeGeometries(rutParts)!, rutMaterial);
+  ruts.name = 'storm-rut-puddles'; scene.add(ruts);
+  rutParts.forEach(g => g.dispose());
+  disposables.push(ruts.geometry, rutMaterial);
 
-  // Continuous soft hills behind the fields, receding into the storm.
-  for (let layer = 0; layer < 3; layer++) {
-    const z = -110 - layer * 30, verts: number[] = [], indices: number[] = [];
-    for (let i = 0; i <= 160; i++) {
-      const x = -240 + i * 3;
-      const top = 6 + Math.sin(i * 0.065 + layer * 2) * 5 + fbm3(i * 0.08, layer, 1, 3) * 4 + layer * 2.5;
-      verts.push(x, top, z + noise3(i * 0.1, layer, 2) * 6, x, -9, z);
-      if (i < 160) { const k = i * 2; indices.push(k, k + 1, k + 2, k + 1, k + 3, k + 2); }
+  // Wooded ridges behind the fields, receding into the storm: each silhouette is a
+  // rolling ridge line crowned with rounded tree tops in woods and copses, with open
+  // fields and hedgerows between them on the slopes. Further ridges are lower in
+  // contrast through the mist; against the bright clearing they read as layered darks.
+  const ridgeMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 1, side: THREE.DoubleSide, vertexColors: true });
+  ridgeMaterial.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute float aWood;\nvarying float vWood;\nvarying vec3 vRidgeWorld;')
+      .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvWood = aWood;\nvRidgeWorld = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying float vWood;\nvarying vec3 vRidgeWorld;\n${GLSL_NOISE}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 p = vRidgeWorld;
+  // Woods: a mass of crowns, lit on their tops, dark between them.
+  float crowns = bwNoise(vec3(p.x * 0.28, p.y * 0.36, p.z * 0.1)) * 0.6 + bwNoise(vec3(p.x * 0.9, p.y * 1.1, 3.0)) * 0.4;
+  vec3 wood = vec3(0.075, 0.1, 0.07) * (0.6 + 0.6 * smoothstep(-0.4, 0.6, crowns));
+  // Fields on the open slopes, paler, divided by dark hedgerows.
+  float hedge = 1.0 - smoothstep(0.0, 0.5, abs(fract(p.x * 0.018 + bwNoise(vec3(p.x * 0.01, p.y * 0.05, 5.0)) * 0.6) - 0.5) * 18.0);
+  vec3 field = mix(vec3(0.2, 0.23, 0.15), vec3(0.15, 0.18, 0.11), bwNoise(vec3(p.x * 0.02, 1.0, p.z * 0.05)) * 0.5 + 0.5);
+  field = mix(field, wood, hedge * 0.8);
+  diffuseColor.rgb *= mix(field, wood, smoothstep(0.35, 0.65, vWood));
+}`);
+  };
+  ridgeMaterial.customProgramCacheKey = () => 'storm-ridge-v1';
+  disposables.push(ridgeMaterial);
+  for (let layer = 0; layer < 4; layer++) {
+    const z0 = -128 - layer * 28, columns = 900, width = 560 + layer * 90;
+    const ridgeRandom = seedRandom(4100 + layer * 77);
+    // Woods and open fields alternate along the ridge.
+    const trees: { x: number; r: number; h: number }[] = [];
+    for (let x = -width / 2; x < width / 2;) {
+      const woodLength = 15 + ridgeRandom() * 60, gap = 8 + ridgeRandom() * 45;
+      for (let t = x; t < x + woodLength; t += 1.2 + ridgeRandom() * 2.6) {
+        const big = ridgeRandom() < 0.18;
+        trees.push({ x: t, r: big ? 3.5 + ridgeRandom() * 2.5 : 1.3 + ridgeRandom() * 2.2, h: (big ? 7 : 3.5) + ridgeRandom() * 4.5 });
+      }
+      // A few lone field trees on the open slopes.
+      for (let t = x + woodLength; t < x + woodLength + gap; t += 6 + ridgeRandom() * 14) if (ridgeRandom() < 0.4) trees.push({ x: t, r: 1.5 + ridgeRandom() * 1.6, h: 4 + ridgeRandom() * 3 });
+      x += woodLength + gap;
     }
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3)); g.setIndex(indices); g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: [0x3c5042, 0x435548, 0x4a5c50][layer], roughness: 1, side: THREE.DoubleSide })));
+    const positions: number[] = [], wood: number[] = [], colors: number[] = [], indices: number[] = [];
+    let k0 = 0;
+    for (let i = 0; i <= columns; i++) {
+      const x = -width / 2 + (i / columns) * width;
+      const ridge = 1.5 + layer * 2.5 + Math.sin(x * 0.012 + layer * 2) * (3 + layer * 1.5) + fbm3(x * 0.02, layer, 1, 3) * 5;
+      let canopy = 0, forest = 0;
+      while (k0 + 1 < trees.length && trees[k0 + 1].x - trees[k0 + 1].r < x - 8) k0++;
+      for (let k = Math.max(0, k0 - 6); k < Math.min(trees.length, k0 + 12); k++) {
+        const t = trees[k], u = (x - t.x) / t.r;
+        if (Math.abs(u) < 1) { canopy = Math.max(canopy, t.h * Math.pow(1 - u * u, 0.4) * (0.92 + 0.08 * Math.sin(x * 3.1 + t.x))); forest = 1; }
+      }
+      const z = z0 + noise3(x * 0.03, layer, 2) * 8;
+      // Top (crowns or bare ridge), the crowns' base, and the foot hidden behind the nearer land.
+      positions.push(x, ridge + canopy, z, x, ridge - (forest ? 1.5 : 0.2), z + 0.5, x, -12, z + 1);
+      wood.push(forest, forest * 0.8, 0);
+      const ao = 0.85 + 0.15 * Math.min(1, canopy / 6);
+      colors.push(ao, ao, ao, 0.8, 0.8, 0.8, 0.7, 0.7, 0.7);
+      if (i < columns) {
+        const a = i * 3;
+        indices.push(a, a + 1, a + 3, a + 1, a + 4, a + 3, a + 1, a + 2, a + 4, a + 2, a + 5, a + 4);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+    g.setAttribute('aWood', new THREE.Float32BufferAttribute(wood, 1));
+    g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+    g.setIndex(indices);
+    // Ridges face the viewer: one soft normal toward the shelter and up a little.
+    g.setAttribute('normal', new THREE.Float32BufferAttribute(positions.map((_, n) => [0, 0.5, 0.87][n % 3]), 3));
+    const ridgeMesh = new THREE.Mesh(g, ridgeMaterial);
+    ridgeMesh.name = `storm-ridge-${layer}`; ridgeMesh.frustumCulled = false;
+    scene.add(ridgeMesh);
   }
 
   // Wet grasses: rooted tussocks with folded, tapering blades.
@@ -314,7 +346,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   const treeRandom = seedRandom(90123);
   const tr = (a: number, b: number) => a + treeRandom() * (b - a);
   const beltWind: FoliageWind = { time, mode: 'attribute', sway: 0.22, flutter: 0.02, direction: [1, 0.25], speed: 0.55 };
-  const beltAtlas = broadleafClusterTexture({ seed: 19, palette: { base: '#33502a', light: '#52713a', dark: '#1a2d16', stem: '#33302a' }, round: 0.35, leafScale: 0.9, density: 1.5 });
+  const beltAtlas = mapleSprayTexture({ seed: 19, palette: { base: '#2f4a26', light: '#4a6a34', dark: '#172a14', stem: '#33302a' }, leaves: 24, leafSize: 0.85 });
   const beltLeaves = wetLeafMaterial({ key: 'storm-belt', map: beltAtlas, wind: beltWind, roughness: 0.5, film: 0.35, translucency: { tint: '#b9d68c', back: 0.25, forward: 0.3 } });
   const beltBark = applyFoliageShading(applyBarkSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.88 }), {
     key: 'storm-bark', scale: 2, stretch: 4, depth: 0.0, plate: '#4c4842', fissure: '#16130f', wetness: 0.8,
@@ -346,6 +378,8 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
     radial: i < 2 ? 10 : 6, ringsPerMetre: i < 2 ? 1 : 0.4, displace: 0, barkScale: 2, barkStretch: 4, flex: 0.5,
     leaves: { cardsPerTwig: spot.cards, size: spot.card, reach: 0.85, crownNormals: 0.78, shade: [0.25, 1], fill: 0.8, skyward: 0.35 },
   }));
+  // Cards standing alone at a crown's edge read as flecks floating beside the tree.
+  treeBuilds.forEach((t, i) => { if (t.leaves) pruneStrayCards(t.leaves, 9, spots[i].card * 1.6, 16, 1.25); });
   // Clipped and wild hedge between the copses.
   const hedgeParts: THREE.BufferGeometry[] = [];
   for (let x = -62; x <= 62; x += tr(2.6, 3.6)) {
@@ -362,11 +396,11 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
 
   // ---- The pavilion: deck, posts, roof frame ------------------------------------------
   const deckWood = applyWetSurface(applyTimber(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72 }), {
-    key: 'storm-deck', early: '#9a7a58', late: '#5e4128', rings: 28, weathering: 0.42,
+    key: 'storm-deck', early: '#8f7151', late: '#664a31', rings: 85, weathering: 0.42,
   }), { key: 'storm-deck', time, wetness: 0.9, darkening: 0.6, wetRoughness: 0.12, puddles: 0.55, puddleSize: 0.35, rippleDensity: 12, ripples: 0.7,
     shelter: { normal: new THREE.Vector3(0, 0, -1), offset: 1.45, softness: 0.22 } });
   const frameWood = applyWetSurface(applyTimber(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.75 }), {
-    key: 'storm-frame', early: '#8d6c4c', late: '#4f3621', rings: 24, weathering: 0.3,
+    key: 'storm-frame', early: '#83644a', late: '#583d27', rings: 75, weathering: 0.3,
   }), { key: 'storm-frame', time, wetness: 0.7, darkening: 0.7, wetRoughness: 0.3, streaks: 0.6,
     shelter: { normal: new THREE.Vector3(0, 0, -1), offset: 1.6, softness: 0.3 } });
   const deck = new TimberSet(5), frame = new TimberSet(17);
@@ -620,6 +654,10 @@ totalEmissiveRadiance += vec3(1.5, 1.6, 1.65) * diffuseColor.rgb * (0.11 + 0.05 
       const field = captureProbe(renderer, scene, new THREE.Vector3(0, 1.5, -8), rainObjects(), 128, 400);
       probes.push(field);
       scene.environment = field.texture;
+      // The rut pools see the deck, the clearing and the hedge from just above the track.
+      const low = captureProbe(renderer, scene, new THREE.Vector3(trackX(-12), height(trackX(-12), -12) + 1.3, -12), [...rainObjects(), ruts], 128, 400);
+      probes.push(low);
+      rutMaterial.envMap = low.texture; rutMaterial.needsUpdate = true;
       const inside = captureProbe(renderer, scene, new THREE.Vector3(0, 1.4, 1.2), rainObjects(), 128, 400);
       probes.push(inside);
       for (const part of interiorParts) assignProbe(part, inside.texture, 1);

@@ -62,13 +62,6 @@ float hsBillow(vec3 p) {
   for (int i = 0; i < 4; i++) { s += a * abs(bwNoise(p)); p = BW_ROT * p * 2.07; a *= 0.5; }
   return s;
 }
-// How far the deck hangs down at q: long rolls lying across the wind, lumpy underneath.
-float hsDeck(vec2 q, float t) {
-  vec2 r = vec2(q.x * 0.42 + 0.35 * q.y, q.y * 1.1);
-  float rolls = bwFbm3(vec3(r * 0.32, t * 0.04 + 1.7)) * 0.5 + 0.5;
-  float lumps = hsBillow(vec3(q * 0.35 + vec2(t * 0.6, 0.0), t * 0.06));
-  return rolls * 0.8 + lumps * 1.0;
-}
 vec3 heavySky(vec3 d, float glow, float t) {
   float up = d.y;
   float h = max(up, 0.0);
@@ -80,21 +73,22 @@ vec3 heavySky(vec3 d, float glow, float t) {
   // degrees above the horizon, lower where the storm is heaviest.
   float edge = 0.165 + 0.05 * bwFbm3(vec3(az * 1.4 + t * 0.4, 1.0, 3.0)) + 0.018 * (hsBillow(vec3(az * 7.0 + t * 1.2, 2.0, t * 0.1)) - 0.25);
   float inDeck = smoothstep(edge - 0.006, edge + 0.01, el);
-  // Seen from below at a low angle the deck is a stack of rounded tiers: billows
-  // squashed vertically, their undersides lit by the bright clearing beneath.
-  vec3 bq = vec3(az * 1.5 + t * 0.9, el * 6.5, t * 0.05);
-  float b0 = hsBillow(bq);
-  float bBelow = hsBillow(bq - vec3(0.0, 0.09, 0.0));
-  float underLit = clamp((b0 - bBelow) * 5.0, 0.0, 1.0) * exp(-max(el - edge, 0.0) * 7.0);
-  float tiers = 0.5 + 0.5 * sin((el - edge) * 160.0 + 2.0 * bwNoise(vec3(az * 2.5, el * 8.0, t * 0.2)));
-  float shelfBand = exp(-max(el - edge, 0.0) * 14.0);
-  vec3 deck = uCloudDark * (0.7 + 0.45 * b0);
-  deck += mix(uCloudLight * 0.45, uGlow * 0.5, 0.4 + 0.4 * towardSun) * (underLit * 0.75 + tiers * shelfBand * 0.15);
-  // Higher up, the deck overhead in plane projection: dark rolls, slowly turning.
-  vec2 q = d.xz / (h + 0.045) * uScale + vec2(t, t * 0.25);
-  float rolls = hsDeck(q, t);
-  float over = smoothstep(edge + 0.05, edge + 0.35, el);
-  deck = mix(deck, uCloudDark * (0.55 + 0.45 * rolls) + uCloudLight * 0.05 * (1.0 - smoothstep(0.4, 0.9, rolls)), over * 0.9);
+  // The deck seen from below is one lumpy cloud base on a plane: perspective alone
+  // shrinks its lumps toward the shelf, so nothing is stretched into bands. Lumps are
+  // lit on the flanks that face the far clearing, dark in their cores, and the light
+  // from the clearing reaches the underside most strongly near the shelf.
+  vec2 cq = d.xz / (h + 0.03) * uScale * 0.55 + vec2(t, t * 0.25);
+  vec2 sunQ = normalize(uGlowDir.xz + 1e-4) * 0.12;
+  // Broad dark and pale regions of the deck, and the rounded lumps hanging from it.
+  float big = bwFbm3(vec3(cq * 0.35, t * 0.03 + 1.7)) * 0.5 + 0.5;
+  float D = big * 1.1 + hsBillow(vec3(cq * 1.7, t * 0.05)) * 0.9;
+  float Ds = (bwFbm3(vec3((cq + sunQ) * 0.35, t * 0.03 + 1.7)) * 0.5 + 0.5) * 1.1 + hsBillow(vec3((cq + sunQ) * 1.7, t * 0.05)) * 0.9;
+  float lit = clamp((D - Ds) * 4.0 + 0.25, 0.0, 1.0);
+  float nearShelf = exp(-max(el - edge, 0.0) * 5.0);
+  // Thick, low parts of the base are slate; thinner rises between them are paler.
+  vec3 deck = uCloudDark * (0.5 + 1.6 * smoothstep(0.35, 1.25, D) * (1.0 - smoothstep(1.05, 1.6, D)));
+  deck *= 0.75 + 0.5 * (1.0 - big);
+  deck += mix(uCloudLight * 0.3, uGlow * 0.42, 0.3 + 0.55 * towardSun) * lit * lit * (0.22 + 0.78 * nearShelf);
   // Ragged scud drifting fast under the shelf.
   float scudMask = smoothstep(0.58, 0.8, bwFbm3(vec3(az * 6.0 - t * 2.4, el * 30.0, t * 0.3)) * 0.5 + 0.5)
     * smoothstep(edge - 0.05, edge - 0.01, el) * (1.0 - smoothstep(edge + 0.02, edge + 0.07, el));

@@ -12,6 +12,8 @@ import { boulderGeometry, pebbleGeometry } from '../render/stones';
 import { radianceProbe, reflectiveSurface } from '../render/surfaces';
 import { chunkInstances, chunkMesh } from '../../shared/render/chunks';
 import { EyeCulling, MirrorCulling } from '../../shared/render/viewCulling';
+import { RollingMirror } from '../../shared/render/rollingMirror';
+import { assertFramebufferComplete } from '../renderTargets';
 import { PondLife, RING_SLOTS, TAP_SLOTS, WATER_FRAGMENT, WATER_VERTEX, bakeGustTexture, bakePondMap, bakeRippleTexture, createDrift, trainField } from './nightPondWater';
 
 /*
@@ -24,6 +26,8 @@ import { PondLife, RING_SLOTS, TAP_SLOTS, WATER_FRAGMENT, WATER_VERTEX, bakeGust
 
 const MOON = new THREE.Vector3(0.105, 0.17, -1).normalize();
 const MOON_LIGHT = new THREE.Color(0.62, 0.74, 1.0);
+/** Animated frames one refresh of the pond's mirror is spread over (15 refreshes a second at 60 fps). */
+const MIRROR_PARTS = 4;
 const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 const leftEdge = (z: number) => -(3.9 + Math.max(0, -z) * .16 + Math.sin(z * .29) * 1.05);
 const rightEdge = (z: number) => 5.6 + Math.max(0, -z) * .1 + Math.sin(z * .23 + 1.5) * 1.35;
@@ -297,6 +301,7 @@ material.specularColor *= mix(1.0, 0.5, grassy);`)
     vertexShader: WATER_VERTEX, fragmentShader: WATER_FRAGMENT,
   }, { label: 'night-pond-reflection', scale: .5 });
   const water = surface.mesh;
+  let rolling: RollingMirror | null = null;
   // Reflector clones its uniforms: everything below writes into the material's own copies.
   const waterUniforms = surface.material.uniforms;
   waterUniforms.uMoonRadiance.value.set(MOON_LIGHT.r, MOON_LIGHT.g, MOON_LIGHT.b).multiplyScalar(16);
@@ -317,11 +322,27 @@ material.specularColor *= mix(1.0, 0.5, grassy);`)
     water.updateMatrixWorld();
     const footprint = [[-40, -46], [40, -46], [-40, 46], [40, 46]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(water.matrixWorld));
     const mirror = new MirrorCulling({ level: 0, footprint, margin: .25 });
-    const reflect = water.onBeforeRender;
-    water.onBeforeRender = function (live, liveScene, view, ...rest) {
-      mirror.begin(liveScene, view, water.getRenderTarget(), object => object === water, cones);
-      try { reflect.call(this, live, liveScene, view, ...rest); } finally { mirror.end(cones); }
-    };
+    // Each refresh deals what the mirror sees into MIRROR_PARTS slices of about
+    // equal triangle count, drawn one per animated frame into a second target
+    // that replaces the shown one once complete (15 refreshes a second at 60 fps). A resize, the first frame or a clock
+    // running backwards draw a whole image at once; paused redraws keep it.
+    const own = water.getRenderTarget();
+    const back = new THREE.WebGLRenderTarget(own.width, own.height, { samples: 0, type: own.texture.type });
+    back.texture.generateMipmaps = false;
+    const checked = new WeakMap<THREE.WebGLRenderTarget, string>();
+    rolling = new RollingMirror(water, {
+      back, parts: MIRROR_PARTS, clipBias: .003, time: () => time.value, culling: mirror, cones, keep: object => object === water,
+      // A drag turns this view quickly (up to about 0.75 rad/s): while it turns,
+      // refresh in three slices with a frustum wide enough for five frames of turn.
+      turnParts: 3, turnMargin: .15,
+      check(live, target) {
+        // Every allocation is checked before its first draw (resizes reallocate).
+        const size = `${target.width}x${target.height}`;
+        if (checked.get(target) === size) return;
+        assertFramebufferComplete(live, target, target === own ? 'night-pond-reflection' : 'night-pond-reflection-back');
+        checked.set(target, size);
+      },
+    });
   }
 
   section(11);
@@ -706,6 +727,6 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
       lastTap = t; life.tap(rippleSlot, p.x, p.z, t, .75); rippleSlot = (rippleSlot + 1) % TAP_SLOTS;
       return { world: 'night-pond', kind: 'ripple', strength: .32, position: { x: p.x, z: p.z } };
     },
-    dispose() { surface.dispose(); environment.dispose(); atlas.dispose(); foliage.customDepthMaterial?.dispose(); },
+    dispose() { surface.dispose(); rolling?.dispose(); environment.dispose(); atlas.dispose(); foliage.customDepthMaterial?.dispose(); },
   };
 }

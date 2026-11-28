@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LookSpring } from '../../../liveScene/look';
 import type { LiveSceneEngine } from '../../../liveScene/liveSceneHost';
 import { HdrPipeline } from '../../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../../shared/render/prepare';
 import type { DeepWaterInteraction, WorldContent, WorldKind } from './types';
 
 // The owned QA harness can request the previous direct path for comparisons.
@@ -68,6 +69,13 @@ export class DeepWaterEngine implements LiveSceneEngine {
     this.content.resize?.(this.width / this.height);
     this.content.camera.updateProjectionMatrix();
     this.content.scene.updateMatrixWorld(true);
+  }
+
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare() {
+    const content = this.content;
+    if (!content || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(content.scene, content.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed || !!this.gpuFailure });
   }
 
   setSize(width: number, height: number, dpr: number) {

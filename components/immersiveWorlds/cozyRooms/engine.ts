@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import type { CozyWorldId, WorldBuild, WorldFactory } from './contracts';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 
 let serial=0;
 const lifetime={created:0,disposed:0};
@@ -58,7 +59,11 @@ export class CozyEngine implements LiveSceneEngine {
     try{
       this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();this.world=this.factory();this.phases.factoryEnd=performance.now();
       this.gpu.phase='init';this.world.resize(this.aspect);this.rotation.copy(this.world.camera.quaternion);this.world.update(this.time,0);
-      this.gpu.phase='post';this.preparePost(this.world);
+      // The radiance probe draws the room offscreen: compile that first, without blocking the page.
+      const world=this.world;
+      if(world.prepare)await prepareWorld(this.renderer,{passes:[{scene:world.scene,camera:world.camera,output:'offscreen'}],cancelled:()=>this.dead||!!this.failure||this.world!==world});
+      if(this.dead||this.failure||this.world!==world)return;
+      this.gpu.phase='post';this.preparePost(world);
       this.gpu.phase='initialized';this.phases.initEnd=performance.now();
     }catch(error){this.fail(error,false);throw error;}
   }
@@ -75,6 +80,11 @@ export class CozyEngine implements LiveSceneEngine {
     world.setPostActive?.(!!this.post);
     world.prepare?.(this.renderer);
     this.canvas.dataset.post=this.post?JSON.stringify(this.post.report):'direct';
+  }
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare(){
+    const world=this.world;if(!world||this.dead||this.failure)return;
+    await prepareWorld(this.renderer,{passes:scenePasses(world.scene,world.camera,!!this.post),pipeline:this.post,cancelled:()=>this.dead||!!this.failure});
   }
   setSize(width:number,height:number,dpr:number){
     if(this.dead||this.failure)return;

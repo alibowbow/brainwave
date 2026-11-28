@@ -2,6 +2,7 @@ import * as T from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { HdrPipeline, type PostSettings } from '../shared/render/hdrPipeline';
 import { FullscreenPass } from '../shared/render/targets';
+import { prepareWorld, withOutput, type ScenePass } from '../shared/render/prepare';
 import { loadCafeEnvironment } from './environment';
 import { cafeFramebuffer, cafeTargetState, configureCafeTarget, preserveCafeReflectorState, requireCafeFramebuffer, restoreCafeTargetState, selectCafeTargetType, withCafeTargetState, type CafeTargetPreference } from './renderTargets';
 import { LookSpring } from '../../liveScene/look';
@@ -135,7 +136,17 @@ export class CafeEngine {
       const lights=[...this.world.pendantPositions.map(position=>({position,color:new T.Color('#ffc98e'),strength:.0016})),{position:new T.Vector3(),color:LAMP_TINT.clone(),strength:.0009}];
       this.post=HdrPipeline.create(this.renderer,{settings:CAFE_POST,volume:()=>(this.volume=createCafeDepthVolume({color:this.target.texture,glass:this.world.glass,lights}))});
     }
-    this.ready=true;this.setSize(this.width,this.height,this.ratio);this.renderer.shadowMap.needsUpdate=true;this.renderFrame(0);this.canvas.dataset.lifecycle='ready';
+    // The host compiles (prepare) and then draws the first frame.
+    this.ready=true;this.setSize(this.width,this.height,this.ratio);this.renderer.shadowMap.needsUpdate=true;this.canvas.dataset.lifecycle='ready';
+  }
+  /** Compile every pass as drawn (refraction and reflection targets, the bokeh
+   * pass, the HDR target or canvas, the image passes), then upload, without blocking. */
+  async prepare(){
+    if(!this.ready||this.disposed)return;
+    const scene=this.world.scene,passes:ScenePass[]=[{scene,camera:this.camera,output:'offscreen'}];
+    if(!this.post)passes.push({scene,camera:this.camera,output:'screen'});
+    const bokeh=withOutput(this.renderer,'offscreen',()=>this.pass.compileAsync(this.renderer,this.bokehMaterial));
+    await prepareWorld(this.renderer,{passes,pipeline:this.post,extra:[bokeh],cancelled:()=>this.disposed});
   }
   setSize(width:number,height:number,devicePixelRatio:number){
     this.width=Math.max(1,width);this.height=Math.max(1,height);this.ratio=Math.min(2,Math.max(1,devicePixelRatio));

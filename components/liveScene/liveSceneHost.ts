@@ -21,6 +21,13 @@ export interface LiveSceneEngine {
   drag?(dx: number, dy: number): void;
   /** Ease the view back once the drag ends. */
   releaseDrag?(): void;
+  /**
+   * Optional warm-up between init() and the first visible frame: compile every
+   * program the scene draws (KHR_parallel_shader_compile where available) and
+   * upload its textures, yielding to the page instead of freezing it. Engines
+   * that offer it are revealed only after warmed frames have been presented.
+   */
+  prepare?(): Promise<void>;
 }
 
 export interface LiveSceneHostOptions<E extends LiveSceneEngine> {
@@ -34,6 +41,22 @@ export interface LiveSceneHostOptions<E extends LiveSceneEngine> {
 
 /** User-timing marks for load measurement (scripts/measure-world-load.mjs). */
 const mark = (name: string) => { try { performance.mark(`live-scene:${name}`); } catch { /* timing is optional */ } };
+
+/**
+ * Run `task` once the browser has had a frame to paint (a poster over the
+ * view, a status change). Without animation frames (tests, non-browser
+ * hosts) it runs at once, which keeps the original synchronous lifecycle.
+ */
+const afterPaint = (task: () => void) => {
+  const frame = typeof window !== 'undefined' ? window.requestAnimationFrame : undefined;
+  if (typeof frame !== 'function') { task(); return; }
+  frame.call(window, () => window.setTimeout(task, 0));
+};
+const painted = () => new Promise<void>((resolve) => afterPaint(resolve));
+
+/** Bubbling event each view's mount receives with every status change, so a
+ * surrounding slot can reveal or replace the scene without knowing its views. */
+export const LIVE_SCENE_STATUS_EVENT = 'livescene:status';
 
 interface HostDisposalEvidence {
   attempts: number;
@@ -73,7 +96,7 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     this.holders.push(holder);
     this.ensureEngine();
     this.attachTop();
-    holder.onStatus(this.status);
+    this.notify(holder, this.status);
     return () => this.release(holder);
   }
 
@@ -114,11 +137,19 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
 
   private setStatus(status: LiveSceneStatus) {
     this.status = status;
-    for (const holder of this.holders) holder.onStatus(status);
+    for (const holder of this.holders) this.notify(holder, status);
+  }
+
+  private notify(holder: LiveSceneHolder, status: LiveSceneStatus) {
+    holder.onStatus(status);
+    try {
+      holder.mount.dispatchEvent?.(new CustomEvent(LIVE_SCENE_STATUS_EVENT, { bubbles: true, detail: { status } }));
+    } catch { /* observation cannot alter the lifecycle */ }
   }
 
   private ensureEngine() {
-    if (this.engine || this.unsupported) return;
+    // A canvas exists from the moment an engine is being started until teardown.
+    if (this.engine || this.canvas || this.unsupported) return;
     if (!this.options.isSupported()) {
       this.unsupported = true;
       this.setStatus('failed');
@@ -129,6 +160,17 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     canvas.className = this.options.canvasClass;
     canvas.setAttribute('aria-hidden', 'true');
     this.canvas = canvas;
+    // Let the view (and any poster over it) paint before the context and the
+    // scene are built: creation and init() can hold the main thread.
+    afterPaint(() => {
+      if (this.canvas !== canvas || this.engine) return;
+      // Every view closed while waiting: start again on the next acquire.
+      if (!this.holders.length) { this.canvas = null; return; }
+      this.createEngine(canvas);
+    });
+  }
+
+  private createEngine(canvas: HTMLCanvasElement) {
     let engine: E;
     try {
       engine = this.options.create(canvas, () => {
@@ -152,22 +194,55 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
       this.setStatus('loading');
       this.configure(engine);
       this.resize();
+    } catch {
+      if (this.engine === engine) this.fail();
+      return;
+    }
+    afterPaint(() => { if (this.engine === engine) this.initEngine(engine); });
+  }
+
+  private initEngine(engine: E) {
+    try {
       engine.init().then(() => {
         if (this.engine !== engine) return;
         mark('init');
+        if (typeof engine.prepare === 'function' && typeof window.requestAnimationFrame === 'function') return this.warm(engine);
         engine.renderFrame(0);
         // A first draw/fence failure may synchronously tear down this engine.
         if (this.engine !== engine) return;
         mark('first-frame');
-        this.setStatus('ready');
-        mark('ready');
-        this.applyRunning();
+        this.becomeReady();
       }).catch(() => {
         if (this.engine === engine) this.fail();
       });
     } catch {
       if (this.engine === engine) this.fail();
     }
+  }
+
+  /** Compile without blocking, draw the first frames while still hidden, and
+   * report ready only once they have had a frame to reach the screen. */
+  private async warm(engine: E) {
+    try { await engine.prepare!(); }
+    catch { /* not fatal: the first frame compiles whatever is missing */ }
+    if (this.engine !== engine) return;
+    mark('prepared');
+    // The first draw fills shadow maps and uploads anything left; the second
+    // is the settled picture the reveal starts from.
+    for (let frame = 0; frame < 2; frame++) {
+      engine.renderFrame(0);
+      if (this.engine !== engine) return;
+      if (!frame) mark('first-frame');
+      await painted();
+      if (this.engine !== engine) return;
+    }
+    this.becomeReady();
+  }
+
+  private becomeReady() {
+    this.setStatus('ready');
+    mark('ready');
+    this.applyRunning();
   }
 
   private attachTop() {

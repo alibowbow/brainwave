@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import type { SceneContent, WorldId, WorldInteraction } from './types';
 
 type Factory = (renderer: THREE.WebGLRenderer) => SceneContent;
@@ -68,6 +69,13 @@ export class WorldEngine implements LiveSceneEngine {
       // rejected import/compile from a retired engine must not tear down its successor.
       if (!this.disposed) throw error;
     }
+  }
+
+  /** Compile the rest (image passes, reflections), settle and upload before the first visible frame. */
+  async prepare() {
+    const content = this.content;
+    if (!content || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(content.scene, content.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
   }
 
   /** HDR is the quality path. Without colour-renderable float targets (or if the

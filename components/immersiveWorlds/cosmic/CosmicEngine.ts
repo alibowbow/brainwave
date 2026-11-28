@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LiveSceneEngine } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline, type PostSettings } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import { createCosmicSky, COSMIC_PLANET_CENTER, COSMIC_SUN_COLOR, COSMIC_SUN_DIRECTION, COSMIC_SUN_IRRADIANCE } from './sky';
 import { createGarden, seededRandom, COSMIC_DETAIL_LAYER } from './garden';
 import { createDustVolume, type DustVolume } from './spaceDust';
@@ -120,10 +121,15 @@ export class CosmicEngine implements LiveSceneEngine {
     if(!this.post)this.scene.fog=new THREE.FogExp2(new THREE.Color(.010,.012,.022),.0065);
     this.options.canvas.dataset.post=this.post?JSON.stringify(this.post.report):'direct';
     this.renderer.shadowMap.needsUpdate=true;
-    // compileAsync can be cancelled safely by disposal after a rapid route change.
-    await this.renderer.compileAsync(this.scene,this.camera);
-    if(this.disposed)return;
-    this.ready=true;this.renderFrame(0);
+    // The host compiles (prepare) and then draws the first frame.
+    this.ready=true;
+  }
+
+  /** Compile every program as it is really drawn (the HDR target or the canvas,
+   * the pond reflection, the image passes), then upload, without blocking. */
+  async prepare(){
+    if(this.disposed||!this.ready)return;
+    await prepareWorld(this.renderer,{passes:scenePasses(this.scene,this.camera,!!this.post),pipeline:this.post,cancelled:()=>this.disposed});
   }
 
   /** The reduced quality tier drops AO and shortens the dust march. */

@@ -4,6 +4,7 @@ import type { LiveSceneEngine } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
 import { createTarget, disposeTarget } from '../shared/render/targets';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import type { ForestInteraction } from './forestHost';
 import { createForestMaterials, createBroadleafPlant, createForegroundMaterials } from './botany';
 import { forestRandom, groundHeight, forestPixelRatio, FOREST_LOOK, FOREST_FEEL } from './forestMath';
@@ -126,6 +127,13 @@ export class ForestEngine implements LiveSceneEngine {
     // host requests the initial main frame, without reducing render quality.
     this.scheduler.trackInitialization();
     if (!this.disposed && !this.scheduler.state.fault) this.ready = true;
+  }
+
+  /** After init's scene compile: the reflection's variant on the direct path,
+   * the image passes, linking off the main thread and texture uploads. */
+  async prepare() {
+    if (!this.ready || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(this.scene, this.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed || !!this.scheduler.state.fault });
   }
 
   /** The HDR pipeline exists only where the forest's own policy found native, complete half-float targets. */

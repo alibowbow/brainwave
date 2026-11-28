@@ -546,6 +546,31 @@ export class HdrPipeline {
     }
   }
 
+  /**
+   * Compile every pass program (and the world's volume) without drawing, as
+   * render() binds them: offscreen passes into a render target, the final
+   * composite to the canvas. Additive; nothing rendered changes.
+   */
+  compileAsync(): Promise<void> {
+    if (this.disposed || typeof this.renderer.compileAsync !== 'function') return Promise.resolve();
+    const renderer = this.renderer;
+    const previous = renderer.getRenderTarget();
+    const scratch = createTarget(1, 1);
+    const offscreen: THREE.Material[] = [this.ao, this.aoBlur, this.volumeBlur, this.combine, this.downsample, this.upsample];
+    if (this.volume) offscreen.push(this.volume.material);
+    const waits: Array<Promise<unknown>> = [];
+    try {
+      renderer.setRenderTarget(scratch);
+      for (const material of offscreen) waits.push(this.pass.compileAsync(renderer, material));
+      renderer.setRenderTarget(null);
+      waits.push(this.pass.compileAsync(renderer, this.composite));
+    } finally {
+      renderer.setRenderTarget(previous);
+      disposeTarget(scratch);
+    }
+    return Promise.all(waits).then(() => undefined);
+  }
+
   private releaseTargets() {
     [this.sceneTarget, this.litTarget, this.aoTarget, this.aoBlurTarget, this.volumeTarget, this.volumeBlurTarget, ...this.mips].forEach(disposeTarget);
     this.sceneTarget = this.litTarget = this.aoTarget = this.aoBlurTarget = this.volumeTarget = this.volumeBlurTarget = null;

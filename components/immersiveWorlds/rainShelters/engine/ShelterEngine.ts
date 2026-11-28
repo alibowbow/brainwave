@@ -3,6 +3,7 @@ import type { LiveSceneEngine } from '../../../liveScene/liveSceneHost';
 import type { ShelterInteraction, WorldBuilder, WorldKind, WorldRecipe } from './types';
 import { prepareRainShadowTargets } from './renderTargets';
 import { HdrPipeline, supportsHdrTargets } from '../../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../../shared/render/prepare';
 
 // Owned QA can request the previous direct render path for comparisons.
 let preferDirect = false;
@@ -66,6 +67,13 @@ export class ShelterEngine implements LiveSceneEngine {
     recipe.setPostActive?.(!!this.post);
     this.canvas.dataset.post = this.post ? JSON.stringify(this.post.report) : 'direct';
     this.applyComposition();
+  }
+
+  /** Compile and upload before the first visible frame, without blocking the page.
+   * The garden window also draws the room into its refraction target. */
+  async prepare() {
+    if (!this.recipe || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(this.scene, this.camera, !!this.post, this.kind === 'window'), pipeline: this.post, cancelled: () => this.disposed });
   }
 
   setSize(width: number, height: number, dpr: number) {

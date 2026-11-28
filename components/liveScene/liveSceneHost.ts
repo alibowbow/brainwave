@@ -58,6 +58,10 @@ const painted = () => new Promise<void>((resolve) => afterPaint(resolve));
  * surrounding slot can reveal or replace the scene without knowing its views. */
 export const LIVE_SCENE_STATUS_EVENT = 'livescene:status';
 
+/** A warmed world holds its first frame this long after ready, so the poster
+ * over it dissolves into a still picture on an otherwise idle GPU. */
+const REVEAL_HOLD_MS = 700;
+
 interface HostDisposalEvidence {
   attempts: number;
   returned: number;
@@ -85,6 +89,7 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
   protected status: LiveSceneStatus = 'loading';
   private unsupported = false;
   private disposeTimer = 0;
+  private holdTimer = 0;
   private observer: ResizeObserver | null = null;
   private observed: HTMLElement | null = null;
   private disposalEvidence = new WeakMap<E, HostDisposalEvidence>();
@@ -236,12 +241,13 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
       await painted();
       if (this.engine !== engine) return;
     }
-    this.becomeReady();
+    this.becomeReady(REVEAL_HOLD_MS);
   }
 
-  private becomeReady() {
+  private becomeReady(hold = 0) {
     this.setStatus('ready');
     mark('ready');
+    if (hold > 0) this.holdTimer = window.setTimeout(() => { this.holdTimer = 0; this.applyRunning(); }, hold);
     this.applyRunning();
   }
 
@@ -272,12 +278,12 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     const height = mount.clientHeight || window.innerHeight;
     this.engine.setSize(width, height, window.devicePixelRatio || 1);
     // A resized canvas is cleared; show the current frame even while paused.
-    if (this.status === 'ready' && !this.top?.running) this.engine.renderFrame(0);
+    if (this.status === 'ready' && (!this.top?.running || this.holdTimer)) this.engine.renderFrame(0);
   }
 
   private applyRunning() {
     if (!this.engine || this.status !== 'ready') return;
-    if (this.top?.running) this.engine.start();
+    if (this.top?.running && !this.holdTimer) this.engine.start();
     else this.engine.stop();
   }
 
@@ -333,6 +339,8 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
 
   private teardown() {
     window.clearTimeout(this.disposeTimer);
+    if (this.holdTimer) window.clearTimeout(this.holdTimer);
+    this.holdTimer = 0;
     this.observe(null);
     const engine = this.engine;
     const canvas = this.canvas;

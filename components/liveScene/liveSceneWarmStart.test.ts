@@ -91,6 +91,9 @@ describe('warm start in a browser', () => {
     expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
     await frame();
     expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
+    // The first frame holds while the poster over it dissolves, then animates.
+    expect(engines[0].start).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(700);
     expect(engines[0].start).toHaveBeenCalledOnce();
     expect(view.mount.events).toEqual([`${LIVE_SCENE_STATUS_EVENT}:loading`, `${LIVE_SCENE_STATUS_EVENT}:loading`, `${LIVE_SCENE_STATUS_EVENT}:ready`]);
   });
@@ -119,6 +122,19 @@ describe('warm start in a browser', () => {
     await frame(); await frame(); await frame();
     expect(engines[0].renderFrame).not.toHaveBeenCalled();
     expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
+  });
+
+  it('never starts an engine released while its first frame is held for the reveal', async () => {
+    const { host, engines } = setup();
+    const release = host.acquire(holder().holder);
+    await frame(); await frame();
+    engines[0].resolvePrepare();
+    await frame(); await frame(); await frame();
+    release();
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(engines[0].start).not.toHaveBeenCalled();
+    expect(engines[0].dispose).toHaveBeenCalledOnce();
+    expect(vi.getTimerCount()).toBe(0);
   });
 
   it('keeps the original single first frame for engines without prepare', async () => {

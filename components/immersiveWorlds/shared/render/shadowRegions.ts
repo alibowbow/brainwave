@@ -67,6 +67,7 @@ export class ShadowRegions {
     light.shadow.autoUpdate = false;
     light.shadow.needsUpdate = true;
     const shadowMap = renderer.shadowMap;
+    if (typeof shadowMap?.render !== 'function') return;
     const draw: ShadowRender = shadowMap.render.bind(shadowMap);
     shadowMap.render = (lights, scene, camera) => {
       // Mirror passes turn shadow updates off; only a pass that redraws this light counts.

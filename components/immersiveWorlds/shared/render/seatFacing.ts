@@ -47,7 +47,9 @@ export function splitBySeatFacing(geometry: THREE.BufferGeometry, eyes: THREE.Ve
  */
 export function showForShadows(renderer: THREE.WebGLRenderer, objects: THREE.Object3D[] = []) {
   for (const object of objects) object.visible = false;
-  const shadowMap = renderer.shadowMap, draw = shadowMap.render.bind(shadowMap);
+  const shadowMap = renderer.shadowMap;
+  if (typeof shadowMap?.render !== 'function') return objects;
+  const draw = shadowMap.render.bind(shadowMap);
   shadowMap.render = (...args: Parameters<THREE.WebGLShadowMap['render']>) => {
     for (const object of objects) object.visible = true;
     try { draw(...args); } finally { for (const object of objects) object.visible = false; }

@@ -38,6 +38,28 @@ describe('warm heart (HDR upgrade)', () => {
     } finally { dispose(world); }
   }, BUILD_TIMEOUT);
 
+  it('blends its see-through petals far to near, and they still write depth for the haze', () => {
+    const world = buildWarmHeart(renderer);
+    try {
+      world.resize(1280 / 800);
+      const eye = world.camera.position;
+      const sheets: Array<{ order: number; distance: number }> = [];
+      world.scene.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (!mesh.isMesh || !mesh.geometry.getAttribute('shape')) return;
+        const material = mesh.material as THREE.Material;
+        expect(material.transparent).toBe(true);
+        expect(material.depthWrite).toBe(true);
+        mesh.geometry.computeBoundingSphere();
+        sheets.push({ order: mesh.renderOrder, distance: mesh.geometry.boundingSphere!.center.distanceTo(eye) });
+      });
+      // The bud and four folds.
+      expect(sheets.length).toBe(5);
+      sheets.sort((a, b) => a.order - b.order);
+      for (let i = 1; i < sheets.length; i++) expect(sheets[i].distance).toBeLessThan(sheets[i - 1].distance);
+    } finally { dispose(world); }
+  }, BUILD_TIMEOUT);
+
   it('breathes slowly and smoothly, never in sharp beats', () => {
     let maxStep = 0;
     for (let t = 0; t < 60; t += 1 / 60) {

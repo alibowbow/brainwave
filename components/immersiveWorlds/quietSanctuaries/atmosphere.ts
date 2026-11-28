@@ -10,7 +10,8 @@ import { FULLSCREEN_VERTEX } from '../shared/render/targets';
  * noise density lit by the warm core (inverse-square, so the air brightens
  * toward it, shaped into soft shafts where light escapes between the bud's
  * petals and into cones behind the openings of the iris folds) plus a
- * closed-form point-light integral for the core's soft aureole, which never bands.
+ * closed-form point-light integral for the core's soft aureole and a wider halo that
+ * swells a little with the heartbeat; neither ever bands.
  *
  * Snowy night: cool moonlit haze over distance for aerial perspective, a faint
  * curtain of distant falling snow, closed-form halos around up to four warm
@@ -43,6 +44,7 @@ uniform float uCoreGlow;
 uniform vec3 uAmbient;
 uniform vec4 uHaze;
 uniform float uBreath;
+uniform float uPulse;
 uniform vec3 uTouchPos;
 uniform float uTouchAge;
 uniform mat3 uShaftBasis;
@@ -69,8 +71,9 @@ float ringPass(vec3 p) {
     float theta = atan(e.y, e.x);
     vec2 lobes = uRingLobes[k];
     float rim = r.w + 0.07 * sin(theta * lobes.x + lobes.y) + 0.04 * sin(theta * (lobes.x * 2.0 + 1.0) + lobes.y * 1.7);
-    float band = smoothstep(rim - 0.06, rim + 0.1, length(e)) * smoothstep(-0.5, -0.25, e.y);
-    pass *= 1.0 - 0.72 * band;
+    // Soft-edged: the folds are translucent and their rims ruffled, so the cones never cut sharply.
+    float band = smoothstep(rim - 0.12, rim + 0.3, length(e)) * smoothstep(-0.5, -0.25, e.y);
+    pass *= 1.0 - 0.62 * band;
   }
   return pass;
 }
@@ -111,7 +114,10 @@ void main() {
     transmittance *= stepT;
   }
   // The core's aureole and a slow ring of light that follows a touch.
-  scatter += uCoreColor * uCoreGlow * (0.75 + 0.25 * uBreath) * pointGlow(ro, rd, uCorePos, min(surface, 60.0), 0.35);
+  // A soft halo, and a wider, fainter one that swells a little with each slow heartbeat.
+  float glowT = min(surface, 60.0);
+  scatter += uCoreColor * uCoreGlow * (0.75 + 0.25 * uBreath + 0.1 * uPulse) * pointGlow(ro, rd, uCorePos, glowT, 0.35);
+  scatter += uCoreColor * uCoreGlow * (0.5 + 0.2 * uBreath + 0.12 * uPulse) * 0.35 * pointGlow(ro, rd, uCorePos, glowT, 2.2);
   if (uTouchAge >= 0.0 && uTouchAge < 9.0) {
     float fade = smoothstep(0.0, 0.8, uTouchAge) * exp(-uTouchAge * 0.45);
     scatter += uCoreColor * 0.0035 * fade * pointGlow(ro, rd, uTouchPos, min(surface, 60.0), 0.08 + uTouchAge * 0.12);
@@ -148,6 +154,7 @@ export function createWarmHaze(settings: WarmHazeSettings): VolumeEffect & { uni
     uAmbient: { value: vec(settings.ambient) },
     uHaze: { value: new THREE.Vector4(settings.density, settings.floorDensity, settings.gain, settings.maxDistance) },
     uBreath: { value: 0 },
+    uPulse: { value: 0 },
     uTouchPos: { value: new THREE.Vector3() },
     uTouchAge: { value: -1 },
     uShaftBasis: { value: settings.shafts?.basis.clone() ?? new THREE.Matrix3() },

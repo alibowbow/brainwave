@@ -101,6 +101,51 @@ Everything remains procedural code: world-space timber/bark/ground/wet-surface s
   - Grass waves cost one noise call per vertex and one per terrain fragment.
   - No full-screen passes were added.
 
+### Tent, porch and storm, third pass (2026-11)
+
+- **Tent fly beads.** Every bead is a small lens seen through the glowing cloth:
+  - a dark rim where its steep sides bend the light away;
+  - a bright core just downhill of centre that focuses the open sky (several times brighter than the cloth), sometimes crossed by the edge of a branch;
+  - a soft shadow on the cloth around it.
+
+  Five size classes run from sub-pixel specks to a few 3 cm drops: many small beads, fewer medium ones and a few big ones, gathered in clusters. A bead smaller than about two pixels fades to an even faint shading instead of shimmering. Each side of the ridge has its own pattern, so the walls no longer mirror each other.
+- **Tent runs.** On about half the lanes a drop slides down the slope in slow stop-go steps. It leaves a wet track as wide as the drop that darkens the cloth, narrows and dries uphill, and strands small beads along it. Older tracks stay as faint broken stretches. The canopy shades the fly more strongly.
+- **Tent lantern.** The lantern's position and brightness feed the fly shader, so beads near the flame show a warm spark and a soft warm sheen. An enamel camp mug stands beside it. In portrait the lantern stands in front of the door and is no longer clipped.
+- **Tent wood.**
+  - The soaked cedar bark is darker.
+  - Seventy bare boles fill the back layers, so the corridor closes with columns that fade into the mist instead of opening onto white sky.
+  - Sword-fern clumps of arching frond cards replace the single-leaflet ferns.
+  - The vine maples use the new palmate leaf-spray atlas.
+  - Four rain veils drift between the trunk layers.
+  - The path's pools are dark water, and the mist's in-scatter is darker.
+- **Leaf-spray atlas** (`engine/leafAtlas.ts`). Each card is a spray of broad palmate, maple-like leaves on long stalks. The leaves overlap into one rounded, lobed mass. Outer leaves shade the ones beneath them, some leaves are tilted and foreshortened, and every leaf has its own tone, radiating veins, a darker margin and a few beads of water. It replaces the twig atlas on the porch maples, the tent's vine maples and the storm's field trees and hedges, so crown edges are lobed rather than spiky.
+- **Porch ground cover.**
+  - Low fern clumps of frond cards spread over the lawn.
+  - Domed moss cushions (instanced, with a velvet-sheen moss material) grow in merging groups at the stones, the stepping stones and the trench edge, and as hummocks out on the lawn.
+  - The lawn mixes dark wet moss, soil and fallen leaves. The pebbles are darker.
+  - Mist in the garden is thinner and darker, so deep darks survive. The clipped shrubs are darker and reflect less sky.
+- **Porch puddles** (`engine/puddles.ts`). Nine shallow hollows in the lawn hold level water whose shore the moss draws. The water mirrors a probe captured just above the moss. A probe holds no mist, so reflections near the horizon are hazed toward the mist colour. The water carries rain rings and a faint wind stir, and its shore is feathered.
+- **Storm sky.** Overhead, the heavy deck is one plane-projected cloud base: broad slate regions and small rounded lumps, lit on the flanks that face the clearing. The stacked tiers and stretched billows that drew horizontal streaks are gone.
+- **Storm trees.** Crown cards on twigs whose branches vanish at a distance used to float beside the trees as flecks. They are pruned with a neighbour count plus an 80th-percentile envelope (`pruneStrayCards` in `engine/wetFoliage.ts`).
+- **Storm land.** Four wooded ridges stand behind the far woodland: silhouettes of mixed crowns, woods and open fields with hedgerows. Both wheel ruts of the track hold long pools of standing water with their own probe and haze. Timber on the porch and the storm deck has finer, lower-contrast grain.
+- **No lightning or flashes.**
+- **Shared code.** Unchanged. Everything new is family-local:
+  - `engine/leafAtlas.ts`, `engine/puddles.ts` and `engine/rainVeils.ts` (the veils moved out of `storm.ts`);
+  - `fernClumpGeometry`, `mossCushionGeometry`, `mossMaterial` and `pruneStrayCards` in `engine/wetFoliage.ts`;
+  - `createMug` in `engine/props.ts`;
+  - `engine/wetFoliage.test.ts`.
+
+  The garden window does not use any of it and is unchanged.
+- **Budget.** The steady-state main pass is now about 0.29M triangles for the tent (the frond cards cost far less than the single-leaflet ferns did), 0.73M for the porch (moss cushions and fern clumps) and 0.73M for the storm (pruned crowns). All three stay under the 0.9M phone budget.
+- **Added shader cost.**
+  - The tent fly has five single-hash bead lookups with early exits, one run lane (two noise calls), one stranded bead and a lantern spark (screen-derivative frame) per fragment.
+  - Puddles cost two ripple gradients and two noise calls per water pixel.
+  - Moss costs one 3-octave noise and one noise call plus sheen per pixel.
+  - The storm deck evaluates two 3-octave and two 4-octave noises per sky pixel, about what it did before.
+  - The ridges cost four noise calls per pixel.
+  - Two more 128 px probes are captured at load (porch puddles, storm ruts).
+  - No full-screen passes were added.
+
 ## QA separation
 
 Everything under `qa/` is a development harness, test script, or evidence; it is not a production asset. The harness builds separately with its own Vite config and imports the same entry sources. Do not add the harness or evidence to app imports/PWA caches. The garden window uses a full-resolution, mipmapped HDR refraction target and two scene passes within the same WebGL context (the refraction pass draws only the garden side of the pane). Reported renderer.info counters are the final pass, not the sum of both passes; physical-device performance remains unmeasured.

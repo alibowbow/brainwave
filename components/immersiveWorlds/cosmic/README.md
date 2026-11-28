@@ -107,16 +107,54 @@ below is procedural three.js code (no models, textures or HDRIs).
   layers included, so the detail layer had silently been rendered into the
   pond as well. The garden now pins the reflection camera to layer 0, so island
   vegetation, falls, near foliage and near flora really skip the pond pass.
-- **Budget.** The scene graph is about 0.57 M triangles (tested below 0.9 M);
-  the renderer reported about 0.78 M triangles per frame (main view plus
-  reflection; the shadow map is baked) and 133 draw calls in the SwiftShader
-  desktop capture, down from 1.35 M / 356 before this pass. Added shader cost: the object-space island
+- **Budget.** The renderer reported about 0.67 M triangles per frame (main
+  view plus reflection; the shadow map is baked) and about 130 draw calls in
+  the SwiftShader desktop capture after round 2, down from 1.35 M / 356 before
+  this pass. Instanced grass counts three triangles per blade. Added shader cost: the object-space island
   shader (four 3D-noise taps plus a derivative bump), two extra noise taps in
   the nebula dome, an eight-light glow loop on grass, foliage and stone, and the
   waterfall/spray/spore shaders. No new full-screen pass.
 
 Captures for this pass use `COSMIC_QA_QUERY=t=<seconds>` (the harness starts the
 scene clock there) to compare moments of the slow motion.
+
+### Round 2 · load time, foliage and balance
+
+- **Construction time.** The garden is built by a generator (`buildGarden`)
+  that yields after each stage (materials, boulders, terrace, stones, plants,
+  grass, flora, each island, water); `createGardenAsync` awaits a frame between
+  stages and releases everything if the world closes mid-build, and the engine
+  uses it, so loading never holds the main thread for long. The work itself
+  shrank:
+  - island masses compute every angle-only term once per segment and use a
+    fast value noise (`fastNoise.ts`) instead of the hashed gradient noise per
+    vertex; outcrops are written straight into the mass (no geometry merge);
+  - all grass (~43 k blades) is one instanced 5-vertex blade per field, built in
+    the vertex shader from per-blade parameters in one interleaved buffer;
+  - strands, vines and botany stems use uniform curve sampling with
+    Gram-Schmidt frames (no arc-length tables or Frenet solves);
+  - repeated plant species share geometry (two fern variants, one of each other
+    species), leaf clusters allocate nothing per leaf;
+  - the sky's noise volume is computed by a faster, byte-identical replica of
+    the shared generator (tested), and the volume, boulders and outcrop shapes
+    are kept for the next visit; sky spheres use slightly fewer segments.
+  Measured in Node on the same, heavily loaded 4-core machine (load average
+  about 20): process CPU for sky + garden fell from about 2.0 s to about 1.0 s on
+  a cold start and from about 1.2 s to about 0.45 s on a second visit; wall time
+  fell from 2.4–4.6 s to 1.4–1.8 s. Stages typically take 20–250 ms each (the
+  slowest island stage reached about 0.5 s under that load), each followed by a
+  frame.
+- **Broad leaves.** Slender lance-shaped blades that arch and droop, with a
+  keel along the midrib and a softly rippled margin; less wax (roughness 0.62,
+  specular 0.28); olive, yellowing and bronze-flushed leaves by position on the
+  shoot; mottled ageing and a few nibbled edges with dry brown rims.
+- **Left side.** A warm amber lantern lily, glow caps and spark tendrils on the
+  left of the seat light that side from within (glow lights 40 % stronger),
+  instead of a flat fill.
+- **Pollen geometry.** Pollen spheres collapsed a whole ring of vertices onto
+  each pole; those zero-area triangles left zero-length normals that become NaN
+  on the GPU. Poles are now single vertices with fan triangles, and a test
+  checks that every mesh in the garden and sky has finite unit normals.
 
 ## HDR upgrade · 2026-11
 

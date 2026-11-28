@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { createNoiseVolume } from '../shared/render/fireFlame';
+import { noiseVolumeData } from './fastNoise';
 import { FullscreenPass } from '../shared/render/targets';
 import { supportsHdrTargets } from '../shared/render/hdrPipeline';
 
@@ -596,6 +596,22 @@ void main() {
 }
 `;
 
+// The tileable noise volume is device-independent: generated once per page
+// (the same bytes as the shared createNoiseVolume, computed faster), then
+// reused when the world is opened again.
+let noiseData: Uint8Array | null = null;
+function cosmicNoiseVolume() {
+  noiseData ??= noiseVolumeData(64, 23);
+  const texture = new THREE.Data3DTexture(noiseData, 64, 64, 64);
+  texture.format = THREE.RGBAFormat;
+  texture.type = THREE.UnsignedByteType;
+  texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;
+  texture.magFilter = texture.minFilter = THREE.LinearFilter;
+  texture.unpackAlignment = 1;
+  texture.needsUpdate = true;
+  return texture;
+}
+
 function seededRandom(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
@@ -621,7 +637,7 @@ export function createCosmicSky(): CosmicSky {
   const geometries: THREE.BufferGeometry[] = [];
   const materials: THREE.Material[] = [];
   const timeUniform = { value: 0 };
-  const noise = createNoiseVolume(64, 23);
+  const noise = cosmicNoiseVolume();
   const noiseUniform = { value: noise };
   const nebulaUniform = { value: null as THREE.Texture | null };
   const albedoUniform = { value: null as THREE.Texture | null };
@@ -720,7 +736,7 @@ export function createCosmicSky(): CosmicSky {
   const spin = new THREE.Quaternion();
   const yAxis = new THREE.Vector3(0, 1, 0);
   const planetWorldPosition = COSMIC_PLANET_CENTER.clone();
-  const planetGeometry = ownGeometry(new THREE.SphereGeometry(COSMIC_PLANET_RADIUS, 128, 80));
+  const planetGeometry = ownGeometry(new THREE.SphereGeometry(COSMIC_PLANET_RADIUS, 112, 72));
   const planetMaterial = ownMaterial(new THREE.ShaderMaterial({
     uniforms: {
       uNoise: noiseUniform, uAlbedo: albedoUniform, uTime: timeUniform, uCompanion: { value: 0 },
@@ -736,7 +752,7 @@ export function createCosmicSky(): CosmicSky {
   group.add(planet);
 
   const shellRadius = COSMIC_PLANET_RADIUS * 1.075;
-  const atmosphere = new THREE.Mesh(ownGeometry(new THREE.SphereGeometry(shellRadius, 96, 64)), ownMaterial(new THREE.ShaderMaterial({
+  const atmosphere = new THREE.Mesh(ownGeometry(new THREE.SphereGeometry(shellRadius, 80, 56)), ownMaterial(new THREE.ShaderMaterial({
     uniforms: { uCenter: { value: planetWorldPosition }, uPlanetRadius: { value: COSMIC_PLANET_RADIUS }, uShellRadius: { value: shellRadius } },
     vertexShader: PLANET_VERTEX,
     fragmentShader: ATMOSPHERE_FRAGMENT,
@@ -770,7 +786,7 @@ export function createCosmicSky(): CosmicSky {
   group.add(rings);
 
   const moon = new THREE.Mesh(
-    ownGeometry(new THREE.SphereGeometry(4.6, 64, 40)),
+    ownGeometry(new THREE.SphereGeometry(4.6, 48, 32)),
     ownMaterial(new THREE.ShaderMaterial({
       uniforms: {
         uNoise: noiseUniform, uAlbedo: albedoUniform, uTime: timeUniform, uCompanion: { value: 1 },

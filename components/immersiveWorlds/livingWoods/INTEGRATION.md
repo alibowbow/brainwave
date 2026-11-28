@@ -11,7 +11,7 @@ All files below default-export a React component. Only `active: boolean` is requ
 | `country_morning` | `MorningPorchWorld.tsx` | Seated rural porch, near glazed tea; low sun over a dewy garden, shrubs, low wall, mist in the hollow and tree rows beyond |
 | `amb:rainy_forest` | `RainyForestWorld.tsx` | Rooted broad-leaved understorey, ferns, mossy log, wet stones, layered rain, drips, puddles |
 | `amb:deep_forest` | `AncientForestWorld.tsx` | Old-growth trunk, buttress roots, moss, fallen logs and branches, light shafts and shaded depth |
-| `nature:bamboo_grove` | `BambooWorld.tsx` | Segmented bamboo grove beside shallow flowing stream |
+| `nature:bamboo_grove` | `BambooWorld.tsx` | Bamboo grove of mixed ages (sheathed new shoots, glossy mature culms, yellowing old and a few dead) beside a shallow flowing stream with wandering banks; fallen-leaf carpet and shed sheaths; a young culm leaning in from the bank with leaf sprays within reach |
 
 Mount inside a positioned parent with a nonzero height. Entry fills that parent. The integration owner must wire the exact IDs in its own shared registry; this branch intentionally has no shared catalog/App/SessionBackdrop modifications. Code and materials for each world are independent; only renderer lifetime and interaction policy are shared inside this owned group.
 
@@ -28,6 +28,7 @@ Mount inside a positioned parent with a nonzero height. Entry fills that parent.
 
 - Each world's scene module is loaded on demand from `engine.ts` (`import()` per world), so a session downloads only its own scene code; the shared foliage, tree and bark modules live in `../shared/render/`.
 - When float colour targets are available, the engine renders through the shared HDR pipeline (`../shared/render/hdrPipeline.ts`): multisampled half-float scene, SSAO, a half-resolution world volume pass (mist and canopy god rays, ≤40 steps), bloom, ACES tone curve and a per-world grade. The pipeline is created in `init()` after the world is built, follows every applied resize and is disposed with the engine. Without float targets the previous direct renderer path is used unchanged (`canvas.dataset.post` reports `direct`).
+- Bamboo detail: culms carry an age attribute (`aAge`) that drives colour, sheen, waxy bloom, lichen, sooty mould and splits; near new shoots keep papery sheaths on their lowest nodes. The canopy layer uses the shared `layerCanopy` `flicker` option for small, drifting leaf dapples. The floor adds instanced curled fallen leaves (four layers, densest before the seat) and shed sheaths; the banks wander at several scales and slope under the water. The tap target is a young culm leaning from the right bank, pivoting at its foot (`touchBranch`), with palmate leaf sprays and one separate hero leaf. First frame about 0.83 M triangles (was 0.87 M): the cut-out litter cards, far pebbles and bank stones were trimmed to pay for the fuller crowns and leaf carpet.
 - Lighting is one key light (sun, or the overcast opening for rain) whose visibility through the canopy is shared by every surface and the volume pass, plus a small PMREM radiance probe baked from each world's procedural sky. Foliage wind and leaf translucency are vertex/fragment shader work; the shadow map stays static between interactions as before.
 
 ## Existing audio recommendations

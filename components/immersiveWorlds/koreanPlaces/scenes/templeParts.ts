@@ -51,6 +51,14 @@ float ridgeCrest(int l, float x) {
 const float RIDGE_Z0 = ${RIDGES[0].z.toFixed(1)}; const float RIDGE_Z1 = ${RIDGES[1].z.toFixed(1)}; const float RIDGE_Z2 = ${RIDGES[2].z.toFixed(1)}; const float RIDGE_Z3 = ${RIDGES[3].z.toFixed(1)};
 `;
 
+/** Fine silhouette detail for a ridge crest: rock knuckles and the ragged line of the forest on top. */
+function crestDetail(layer: number, x: number) {
+  const r = RIDGES[layer];
+  const knuckle = Math.sin(x * 0.11 + layer * 2.1) * Math.sin(x * 0.047 + layer) * r.amp * 0.07 + (ridged3(x * 0.05, layer * 5, 1, 3) - 0.4) * r.amp * 0.12;
+  const canopy = (Math.sin(x * 1.7 + layer) * 0.5 + Math.sin(x * 3.9 + layer * 3) * 0.3 + Math.sin(x * 7.3) * 0.2) * (layer < 2 ? 0.8 : 0.45);
+  return knuckle + canopy;
+}
+
 export function mountains() {
   const group = new THREE.Group();
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 1 });
@@ -59,8 +67,11 @@ export function mountains() {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vMtWorld;\n${KP_NOISE}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
+// Forest canopy texture: tree crowns, darker gullies, a few pale rock bands.
 float crowns = bwNoise(vMtWorld * 0.55) * 0.6 + bwNoise(vMtWorld * 1.7) * 0.4;
-diffuseColor.rgb *= 0.78 + 0.42 * crowns;`)
+float stands = bwNoise(vMtWorld * vec3(0.06, 0.12, 0.06));
+float gullies = smoothstep(0.55, 0.85, 1.0 - abs(bwNoise(vMtWorld * vec3(0.035, 0.012, 0.035) + 4.0)));
+diffuseColor.rgb *= (0.62 + 0.62 * crowns) * (0.85 + 0.3 * stands) * (1.0 - 0.35 * gullies);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   vec3 g = vec3(bwNoise(vMtWorld * 0.55 + vec3(0.3, 0.0, 0.0)), bwNoise(vMtWorld * 0.55 + vec3(0.0, 0.3, 0.0)), bwNoise(vMtWorld * 0.55 + vec3(0.0, 0.0, 0.3))) - bwNoise(vMtWorld * 0.55);
@@ -70,14 +81,17 @@ diffuseColor.rgb *= 0.78 + 0.42 * crowns;`)
   };
   material.customProgramCacheKey = () => 'kp-mountain-v1';
   RIDGES.forEach((r, layer) => {
-    const nx = 220, nz = 26, positions: number[] = [], colors: number[] = [], indices: number[] = [];
-    const rock = new THREE.Color('#8a8f86'), forest = new THREE.Color(r.color), dark = forest.clone().multiplyScalar(.7);
+    const nx = layer < 2 ? 440 : 220, nz = 26, positions: number[] = [], colors: number[] = [], indices: number[] = [];
+    // Aerial perspective in the albedo too: each farther range is paler and bluer before the haze adds its light.
+    const haze = new THREE.Color('#9fa6a6'), recede = [.18, .34, .5, .64][layer];
+    const rock = new THREE.Color('#8a8f86'), forest = new THREE.Color(r.color).lerp(haze, recede), dark = forest.clone().multiplyScalar(.7);
     for (let iz = 0; iz <= nz; iz++) for (let ix = 0; ix <= nx; ix++) {
       const x = -330 + ix * 660 / nx, dz = -20 + iz * 70 / nz; // dz > 0 toward the viewer
       const c = crest(layer, x);
       const fall = dz > 0 ? Math.exp(-Math.pow(dz / (18 + layer * 6), 2) * 1.3) : Math.exp(-Math.pow(dz / 26, 2));
       const gully = (ridged3(x * .03 + layer * 7, dz * .05, layer, 4) - .45) * r.amp * .22;
-      const y = (c + 4) * fall - 4 + gully * fall * (1 - fall) * 2 + fbm3(x * .08, dz * .08, layer * 3, 3) * 1.4;
+      // Rock knuckles and the ragged forest line ride on the crest, fading down the flanks.
+      const y = (c + 4) * fall - 4 + gully * fall * (1 - fall) * 2 + fbm3(x * .08, dz * .08, layer * 3, 3) * 1.4 + crestDetail(layer, x) * Math.pow(fall, 3);
       positions.push(x, y, r.z + dz);
       const t = THREE.MathUtils.clamp((y - c * .7) / (c * .4), 0, 1);
       const col = dark.clone().lerp(forest, .5 + .5 * fbm3(x * .05, dz * .05, layer, 2)).lerp(rock, t * .08);

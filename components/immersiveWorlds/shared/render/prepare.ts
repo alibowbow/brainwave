@@ -139,6 +139,106 @@ export async function uploadTextures(renderer: THREE.WebGLRenderer, roots: THREE
   }
 }
 
+/**
+ * Make `scene`, as it stands now, ready to be drawn into a render target (a
+ * radiance probe capture) without stalling: compile its offscreen programs
+ * without blocking, let the GPU finish what was issued so far and settle each
+ * program's first-use queries a task at a time. Without compileAsync (renderer
+ * doubles in unit tests) there is nothing to do.
+ */
+export async function readyForCapture(renderer: THREE.WebGLRenderer, scene: THREE.Object3D, camera: THREE.Camera, cancelled: () => boolean = () => false) {
+  if (cancelled() || typeof renderer.compileAsync !== 'function') return;
+  // The same swap three makes at the first shadow pass (see prepareWorld).
+  if (renderer.shadowMap?.type === THREE.PCFSoftShadowMap) renderer.shadowMap.type = THREE.PCFShadowMap;
+  await gpuSettled(renderer, cancelled);
+  if (cancelled()) return;
+  await compileFor(renderer, scene, camera, 'offscreen');
+  if (cancelled()) return;
+  await gpuSettled(renderer, cancelled);
+  if (cancelled()) return;
+  await touchPrograms(renderer, cancelled);
+}
+
+/** Steps of a bake (probe captures and the like). Each value a step yields is
+ * a scene the next step draws offscreen; undefined just asks for a pause. */
+export type BakeSteps<T = void> = Generator<THREE.Object3D | undefined, T, void>;
+
+/** The PMREM generator shared by the captures of one staged bake (see runBakeSteps). */
+interface BakeGenerator { pmrem: THREE.PMREMGenerator; size: number; linked: Set<boolean> }
+const bakeGenerators = new WeakMap<THREE.WebGLRenderer, BakeGenerator>();
+
+/**
+ * PMREMGenerator.fromScene as bake steps, with the same result. It yields the
+ * scene first (so a runner compiles the programs the capture draws with).
+ * Inside runBakeSteps the captures of a bake share one generator, and the
+ * first capture of each size first links the generator's own filter programs
+ * on an empty capture and pauses: no capture then waits on a program link,
+ * which would also wait for its six faces to finish on the GPU. Run at once
+ * (runBakeNow), it is exactly fromScene.
+ */
+export function* pmremSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sigma = 0, near = 0.1, far = 100, options: { size?: number; position?: THREE.Vector3 } = {}): BakeSteps<THREE.WebGLRenderTarget> {
+  const shared = bakeGenerators.get(renderer);
+  const pmrem = shared ? shared.pmrem : new THREE.PMREMGenerator(renderer);
+  try {
+    yield scene;
+    if (shared) {
+      // A new size replaces the generator's filter materials (and programs).
+      const size = options.size ?? 256;
+      if (shared.size !== size) { shared.size = size; shared.linked.clear(); }
+      if (!shared.linked.has(sigma > 0)) {
+        shared.linked.add(sigma > 0);
+        pmrem.fromScene(new THREE.Scene(), sigma, near, far, { size }).dispose();
+        yield undefined;
+      }
+    }
+    return pmrem.fromScene(scene, sigma, near, far, options);
+  } finally {
+    if (!shared) pmrem.dispose();
+  }
+}
+
+/** Run bake steps at once, as before they were staged (hosts that never prepare). */
+export function runBakeNow<T>(steps: BakeSteps<T>): T {
+  let step = steps.next();
+  while (!step.done) step = steps.next();
+  return step.value;
+}
+
+/**
+ * Run bake steps a task at a time: before each step, the scene it yielded is
+ * compiled and the GPU has finished the previous step, so no step waits on a
+ * program link or on queued GPU work and the page keeps responding between
+ * them. Resolves with the steps' result once they are done, or undefined if
+ * `cancelled()` turned true first: the steps are then closed, so their
+ * `finally` blocks can release what they made.
+ */
+export async function runBakeSteps<T>(renderer: THREE.WebGLRenderer, camera: THREE.Camera, steps: BakeSteps<T>, cancelled: () => boolean = () => false): Promise<T | undefined> {
+  // A renderer double (unit tests) has nothing to compile or wait for.
+  if (typeof renderer.compileAsync !== 'function') return runBakeNow(steps);
+  // The probe captures of this bake share one PMREM generator (see pmremSteps).
+  const generator = bakeGenerators.has(renderer) ? null : { pmrem: new THREE.PMREMGenerator(renderer), size: 0, linked: new Set<boolean>() };
+  if (generator) bakeGenerators.set(renderer, generator);
+  try {
+    for (;;) {
+      if (cancelled()) return undefined;
+      const step = steps.next();
+      if (step.done) {
+        // Leave nothing queued behind the bake for the next synchronous query.
+        await gpuSettled(renderer, cancelled);
+        return step.value;
+      }
+      const scene = step.value as THREE.Object3D | undefined;
+      if (scene) await readyForCapture(renderer, scene, camera, cancelled);
+      else await gpuSettled(renderer, cancelled);
+      await nextTask();
+    }
+  } finally {
+    // A no-op once the steps are done; otherwise runs their cleanup.
+    steps.return(undefined as T);
+    if (generator) { bakeGenerators.delete(renderer); generator.pmrem.dispose(); }
+  }
+}
+
 /** The whole warm-up: compile every pass, let the GPU work issued so far
  * finish, settle first-use queries a program at a time, then upload textures. */
 export async function prepareWorld(renderer: THREE.WebGLRenderer, options: PrepareWorldOptions) {

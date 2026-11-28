@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLSL_NOISE } from '../shared/render/glsl';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../shared/render/targets';
+import { pmremSteps, type BakeSteps } from '../shared/render/prepare';
 
 /*
  * Light transport helpers for the cozy rooms:
@@ -21,6 +22,21 @@ export function captureRoomProbe(renderer: THREE.WebGLRenderer, scene: THREE.Sce
   const target = pmrem.fromScene(scene, options.sigma ?? 0.035, 0.05, options.far ?? 60, { size: options.size ?? 128, position });
   hidden.forEach(object => { object.visible = true; });
   pmrem.dispose();
+  scene.environment = target.texture;
+  scene.environmentIntensity = intensity;
+  return target;
+}
+
+/** captureRoomProbe as bake steps, with the same result: the room is compiled as it stands right before the capture (see pmremSteps). */
+export function* roomProbeSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, intensity: number, options: { size?: number; sigma?: number; far?: number; hide?: THREE.Object3D[] } = {}): BakeSteps<THREE.WebGLRenderTarget> {
+  const hidden = (options.hide ?? []).filter(object => object.visible);
+  hidden.forEach(object => { object.visible = false; });
+  let target: THREE.WebGLRenderTarget;
+  try {
+    target = yield* pmremSteps(renderer, scene, options.sigma ?? 0.035, 0.05, options.far ?? 60, { size: options.size ?? 128, position });
+  } finally {
+    hidden.forEach(object => { object.visible = true; });
+  }
   scene.environment = target.texture;
   scene.environmentIntensity = intensity;
   return target;

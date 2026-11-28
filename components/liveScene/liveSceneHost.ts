@@ -60,7 +60,7 @@ const painted = () => new Promise<void>((resolve) => afterPaint(resolve));
  * take the GPU a long time; drawing the next one on top of it only makes the
  * page wait for the command queue. No context (tests, other kinds): at once.
  */
-async function gpuIdle(canvas: HTMLCanvasElement | null, alive: () => boolean) {
+async function gpuIdle(canvas: HTMLCanvasElement | null, alive: () => boolean, limitMs = 20_000) {
   let gl: WebGL2RenderingContext | null = null;
   try { gl = canvas?.getContext('webgl2') as WebGL2RenderingContext | null; } catch { return; }
   if (!gl || typeof gl.fenceSync !== 'function' || gl.isContextLost()) return;
@@ -69,13 +69,30 @@ async function gpuIdle(canvas: HTMLCanvasElement | null, alive: () => boolean) {
   gl.flush();
   const started = performance.now();
   try {
-    while (alive() && !gl.isContextLost() && performance.now() - started < 20_000) {
+    while (alive() && !gl.isContextLost() && performance.now() - started < limitMs) {
       if (gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) return;
       await new Promise((resolve) => window.setTimeout(resolve, 16));
     }
   } finally {
     if (!gl.isContextLost()) gl.deleteSync(sync);
   }
+}
+
+/**
+ * Keep a canvas out of the page's paint until `restore` is called. A software
+ * compositor (no GPU compositing: SwiftShader, blocklisted drivers) reads a
+ * WebGL canvas back at the first paint after a draw, and that readback waits
+ * for the GPU to finish the frame: a first frame that takes the GPU seconds
+ * would freeze the page for as long. A hidden canvas is not painted, so the
+ * page stays free while a fence is polled; shown afterwards, the finished
+ * frame is read back at once. Layout and the drawing buffer are untouched.
+ */
+function concealed(canvas: HTMLCanvasElement | null) {
+  const style = canvas?.style;
+  if (!style) return () => {};
+  const previous = style.visibility;
+  style.visibility = 'hidden';
+  return () => { style.visibility = previous; };
 }
 
 /** Bubbling event each view's mount receives with every status change, so a
@@ -85,6 +102,11 @@ async function gpuIdle(canvas: HTMLCanvasElement | null, alive: () => boolean) {
  * ready again with presented: true once the GPU has finished that frame and
  * it has reached the screen: the moment to reveal it. */
 export const LIVE_SCENE_STATUS_EVENT = 'livescene:status';
+
+/** How long a concealed first frame may keep the GPU busy before it is shown
+ * regardless. A software GPU can take most of a minute over a first frame
+ * (it compiles every pipeline on first use); a real one, milliseconds. */
+const CONCEALED_LIMIT_MS = 120_000;
 
 /** A warmed world holds its first frame this long after it is presented, so
  * a cover over it dissolves into a still picture on an otherwise idle GPU. */
@@ -268,24 +290,35 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     catch { /* not fatal: the first frame compiles whatever is missing */ }
     if (this.engine !== engine) return;
     mark('prepared');
-    // One warmed frame. The world is usable from here, but holds that frame
-    // until it is presented and revealed. Wait for the GPU to finish it (and
-    // anything an engine draws on its own next animation frame) and give the
-    // compositor two frames to present it. A second draw would only queue more
-    // GPU work behind the first: measured on a software GPU it doubled the time
-    // to the reveal and blocked the page.
+    // One warmed frame, held until it is presented and revealed. The canvas,
+    // under the view's cover meanwhile, stays out of the paint until the GPU
+    // has finished that frame (and anything an engine draws on its own next
+    // animation frame): a software compositor would otherwise read it back at
+    // the next paint and freeze the page for as long as the GPU takes. The
+    // world is ready (usable, its frame on the canvas) once it is shown, and
+    // presented after the compositor has had a frame to take it. A second
+    // draw would only queue more GPU work behind the first: measured on a
+    // software GPU it doubled the time to the reveal and blocked the page.
     const alive = () => this.engine === engine;
-    engine.renderFrame(0);
-    if (!alive()) return;
-    mark('first-frame');
-    this.holding = true;
-    this.becomeReady();
-    for (let frame = 0; frame < 2; frame++) {
-      await gpuIdle(this.canvas, alive);
+    const canvas = this.canvas;
+    const restore = concealed(canvas);
+    try {
+      this.holding = true;
+      engine.renderFrame(0);
+      if (!alive()) return;
+      mark('first-frame');
+      await gpuIdle(canvas, alive, CONCEALED_LIMIT_MS);
       if (!alive()) return;
       await painted();
       if (!alive()) return;
-    }
+      await gpuIdle(canvas, alive, CONCEALED_LIMIT_MS);
+      if (!alive()) return;
+    } finally { restore(); }
+    this.becomeReady();
+    await painted();
+    if (!alive()) return;
+    await gpuIdle(canvas, alive);
+    if (!alive()) return;
     this.presented = true;
     mark('presented');
     for (const holder of this.holders) this.announce(holder, 'ready');
@@ -329,8 +362,9 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
     this.engine.setSize(width, height, window.devicePixelRatio || 1);
-    // A resized canvas is cleared; show the current frame even while paused.
-    if (this.status === 'ready' && (!this.top?.running || this.holding)) this.engine.renderFrame(0);
+    // A resized canvas is cleared; show the current frame even while paused
+    // (or while a warmed first frame is held, ready or not yet).
+    if (this.holding || (this.status === 'ready' && !this.top?.running)) this.engine.renderFrame(0);
   }
 
   private applyRunning() {

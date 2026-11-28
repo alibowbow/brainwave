@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { canvasToFoliageTexture, type LeafPalette } from '../../shared/render/foliageTextures';
 import { seeded } from '../../shared/render/noise';
+import { cacheKey, cachedTexture } from '../../shared/render/cpuCache';
 
 /*
  * Dense leaf-spray atlases for the Living Woods trees and shrubs. Each column
@@ -113,7 +114,7 @@ function drawSprayLeaf(ctx: Ctx, random: () => number, x: number, y: number, ang
 }
 
 /** A square-celled atlas of dense leaf sprays, `columns` variants side by side. */
-export function leafSprayAtlas(o: SprayAtlasOptions): THREE.DataTexture {
+function drawLeafSprayAtlas(o: SprayAtlasOptions): THREE.DataTexture {
   const columns = o.columns ?? 4;
   const size = o.cell ?? 384;
   const element = document.createElement('canvas');
@@ -198,4 +199,9 @@ export function tintGeometry(geometry: THREE.BufferGeometry | null, tint: THREE.
     }
   }
   color.needsUpdate = true;
+}
+
+/** leafSprayAtlas, drawn once per page for the same inputs (see cpuCache). */
+export function leafSprayAtlas(o: SprayAtlasOptions) {
+  return cachedTexture(cacheKey('woods:leafSpray', o), () => drawLeafSprayAtlas(o));
 }

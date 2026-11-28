@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm3, noise3, ridged3 } from '../shared/render/noise';
+import { cacheKey, cachedGeometry } from '../shared/render/cpuCache';
 
 /*
  * Code-only geometry for the cozy interiors: dressed stones with chipped,
@@ -12,9 +13,14 @@ import { fbm3, noise3, ridged3 } from '../shared/render/noise';
  * A dressed stone block of exact extents (w, h, d) centred on the origin:
  * rounded arrises, a slightly pillowed face, chisel relief and chipped edges.
  * `rough` 0 gives sawn ashlar, 1 gives rough rubble. `step` is the vertex
- * spacing: keep it small for stone, larger for smooth joinery.
+ * spacing: keep it small for stone, larger for smooth joinery. Carved once per
+ * page for the same inputs (see cpuCache); each call gets its own copy.
  */
 export function stoneBlock(w: number, h: number, d: number, seed: number, rough = 0.5, bevel = 0.025, outline = 0, step = 0.035) {
+  return cachedGeometry(cacheKey('cozy:stoneBlock', w, h, d, seed, rough, bevel, outline, step), () => carveStoneBlock(w, h, d, seed, rough, bevel, outline, step));
+}
+
+function carveStoneBlock(w: number, h: number, d: number, seed: number, rough: number, bevel: number, outline: number, step: number) {
   const base = new THREE.BoxGeometry(w, h, d, Math.max(2, Math.ceil(w / step)), Math.max(2, Math.ceil(h / step)), Math.max(2, Math.ceil(d / step)));
   base.deleteAttribute('normal'); base.deleteAttribute('uv');
   const geometry = mergeVertices(base); base.dispose();

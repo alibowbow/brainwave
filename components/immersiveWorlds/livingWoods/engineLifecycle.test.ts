@@ -7,9 +7,9 @@ vi.mock('three', async importOriginal => ({
   WebGLRenderer: vi.fn(function () { return doubles.renderer; }),
 }));
 vi.mock('./scenes/morningPorch', () => ({ createMorningPorch: () => doubles.content }));
-vi.mock('./scenes/rainyForest', () => ({ createRainyForest: () => doubles.content }));
-vi.mock('./scenes/ancientForest', () => ({ createAncientForest: () => doubles.content }));
-vi.mock('./scenes/bamboo', () => ({ createBamboo: () => doubles.content }));
+vi.mock('./scenes/rainyForest', () => ({ rainyForestSteps: function* () { return doubles.content; } }));
+vi.mock('./scenes/ancientForest', () => ({ ancientForestSteps: function* () { return doubles.content; } }));
+vi.mock('./scenes/bamboo', () => ({ bambooSteps: function* () { return doubles.content; } }));
 import { WoodsEngine } from './engine';
 
 /** Actual engine + gate; only the GPU, scene construction, clock and RAF are doubles. */

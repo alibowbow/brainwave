@@ -7,9 +7,9 @@ vi.mock('three', async importOriginal => ({
 }));
 vi.mock('../shared/render/hdrPipeline', () => ({ HdrPipeline: { create: doubles.create } }));
 vi.mock('./scenes/morningPorch', () => ({ createMorningPorch: () => doubles.content }));
-vi.mock('./scenes/rainyForest', () => ({ createRainyForest: () => doubles.content }));
-vi.mock('./scenes/ancientForest', () => ({ createAncientForest: () => doubles.content }));
-vi.mock('./scenes/bamboo', () => ({ createBamboo: () => doubles.content }));
+vi.mock('./scenes/rainyForest', () => ({ rainyForestSteps: function* () { return doubles.content; } }));
+vi.mock('./scenes/ancientForest', () => ({ ancientForestSteps: function* () { return doubles.content; } }));
+vi.mock('./scenes/bamboo', () => ({ bambooSteps: function* () { return doubles.content; } }));
 import { WoodsEngine } from './engine';
 
 /** GPU, pipeline and scene are doubles; this checks only how the engine drives the HDR path. */

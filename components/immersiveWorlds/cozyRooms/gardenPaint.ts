@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../shared/render/noise';
+import { cacheKey, cachedTexture } from '../shared/render/cpuCache';
 
 /*
  * A small software painter for the terrace garden's foliage atlases: tapered
@@ -225,7 +226,7 @@ const OLIVE = {
  * above and silvery below, a quarter to a third turned to show the underside.
  * `columns` square variants side by side.
  */
-export function oliveSprayAtlas(seed: number, columns = 4, cell = 256) {
+function drawOliveSprayAtlas(seed: number, columns = 4, cell = 256) {
   const p = new Painter(cell * columns, cell);
   const random = seeded(seed);
   for (let column = 0; column < columns; column++) {
@@ -293,7 +294,7 @@ export function oliveSprayAtlas(seed: number, columns = 4, cell = 256) {
 const CYPRESS = { dark: hex('#17220f'), base: hex('#26361a'), light: hex('#4c6127'), tip: hex('#6b7a34'), stem: hex('#3c3324') };
 
 /** Dense scale-leaf sprays of Italian cypress: fans of knobbly branchlets, dark with lighter tips. */
-export function cypressSprayAtlas(seed: number, columns = 2, cell = 256) {
+function drawCypressSprayAtlas(seed: number, columns = 2, cell = 256) {
   const p = new Painter(cell * columns, cell);
   const random = seeded(seed);
   for (let column = 0; column < columns; column++) {
@@ -348,7 +349,7 @@ const GRASS = {
  * with oat and barley heads, a mixed tuft, poppies, chamomile and crown daisies, and
  * lavender. Each cell is 1 wide by 2 tall; ground at v = 0.
  */
-export function meadowAtlas(seed: number, cellWidth = 192, cellHeight = 384) {
+function drawMeadowAtlas(seed: number, cellWidth = 192, cellHeight = 384) {
   const columns = MEADOW_VARIANTS.length;
   const p = new Painter(cellWidth * columns, cellHeight);
   const random = seeded(seed);
@@ -474,4 +475,19 @@ export function meadowAtlas(seed: number, cellWidth = 192, cellHeight = 384) {
     }
   });
   return p.toTexture(4);
+}
+
+/** oliveSprayAtlas, painted once per page for the same inputs (see cpuCache). */
+export function oliveSprayAtlas(seed: number, columns = 4, cell = 256) {
+  return cachedTexture(cacheKey('cozy:oliveSprayAtlas', seed, columns, cell), () => drawOliveSprayAtlas(seed, columns, cell));
+}
+
+/** cypressSprayAtlas, painted once per page for the same inputs (see cpuCache). */
+export function cypressSprayAtlas(seed: number, columns = 2, cell = 256) {
+  return cachedTexture(cacheKey('cozy:cypressSprayAtlas', seed, columns, cell), () => drawCypressSprayAtlas(seed, columns, cell));
+}
+
+/** meadowAtlas, painted once per page for the same inputs (see cpuCache). */
+export function meadowAtlas(seed: number, cellWidth = 192, cellHeight = 384) {
+  return cachedTexture(cacheKey('cozy:meadowAtlas', seed, cellWidth, cellHeight), () => drawMeadowAtlas(seed, cellWidth, cellHeight));
 }

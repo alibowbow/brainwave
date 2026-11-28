@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLSL_NOISE } from '../../shared/render/glsl';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
+import { pmremSteps, type BakeSteps } from '../../shared/render/prepare';
 
 /*
  * Rain-world atmosphere, all procedural: an HDR overcast/storm sky that is the
@@ -320,6 +321,29 @@ export function captureSkyProbe(renderer: THREE.WebGLRenderer, skyMaterial: THRE
   } finally {
     pmrem.dispose();
     dome.geometry.dispose();
+  }
+}
+
+/** captureSkyProbe as bake steps, with the same result (see pmremSteps). */
+export function* skyProbeSteps(renderer: THREE.WebGLRenderer, skyMaterial: THREE.ShaderMaterial, size = 64): BakeSteps<THREE.WebGLRenderTarget> {
+  const probe = new THREE.Scene();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMaterial);
+  probe.add(dome);
+  try {
+    return yield* pmremSteps(renderer, probe, 0, 0.1, 100, { size });
+  } finally {
+    dome.geometry.dispose();
+  }
+}
+
+/** captureProbe as bake steps, with the same result (see pmremSteps); the hidden objects stay hidden until the capture is done. */
+export function* probeSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, hide: THREE.Object3D[] = [], size = 128, far = 400): BakeSteps<THREE.WebGLRenderTarget> {
+  const visible = hide.map(object => object.visible);
+  hide.forEach(object => { object.visible = false; });
+  try {
+    return yield* pmremSteps(renderer, scene, 0, 0.05, far, { size, position });
+  } finally {
+    hide.forEach((object, i) => { object.visible = visible[i]; });
   }
 }
 

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
 import { dealSlices } from './rollingMirror';
 import { ShadowRegions } from './shadowRegions';
+import { showForShadows, splitBySeatFacing } from './seatFacing';
 
 const box = (material: THREE.Material = new THREE.MeshBasicMaterial()) => new THREE.Mesh(new THREE.BoxGeometry(1, 1, 1, 4, 4, 4), material);
 
@@ -171,5 +172,30 @@ describe('ShadowRegions', () => {
     light.shadow.needsUpdate = false;
     render();
     expect(passes.length).toBe(2);
+  });
+});
+
+describe('seat facing', () => {
+  it('splits off the triangles that face away from every eye', () => {
+    const box = new THREE.BoxGeometry(1, 1, 1);
+    const [facing, away] = splitBySeatFacing(box, [new THREE.Vector3(0, 0, 10)]);
+    // The back face (-z) only; the four sides are near edge-on and stay.
+    expect(away!.index!.count / 3).toBe(2);
+    expect(facing!.index!.count / 3).toBe(10);
+    // A second eye that sees the back keeps it.
+    const [all, none] = splitBySeatFacing(box, [new THREE.Vector3(0, 0, 10), new THREE.Vector3(0, 0, -10)]);
+    expect(all!.index!.count / 3).toBe(12);
+    expect(none).toBeNull();
+  });
+
+  it('shows shadow-only objects during shadow passes alone', () => {
+    const seen: boolean[] = [];
+    const object = new THREE.Object3D();
+    const renderer = { shadowMap: { render: () => { seen.push(object.visible); } } } as unknown as THREE.WebGLRenderer;
+    showForShadows(renderer, [object]);
+    expect(object.visible).toBe(false);
+    renderer.shadowMap.render([], new THREE.Scene(), new THREE.PerspectiveCamera());
+    expect(seen).toEqual([true]);
+    expect(object.visible).toBe(false);
   });
 });

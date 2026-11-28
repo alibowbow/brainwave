@@ -32,6 +32,9 @@ export interface LiveSceneHostOptions<E extends LiveSceneEngine> {
   create(canvas: HTMLCanvasElement, onContextLost: () => void): E;
 }
 
+/** User-timing marks for load measurement (scripts/measure-world-load.mjs). */
+const mark = (name: string) => { try { performance.mark(`live-scene:${name}`); } catch { /* timing is optional */ } };
+
 interface HostDisposalEvidence {
   attempts: number;
   returned: number;
@@ -121,6 +124,7 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
       this.setStatus('failed');
       return;
     }
+    mark('acquire');
     const canvas = document.createElement('canvas');
     canvas.className = this.options.canvasClass;
     canvas.setAttribute('aria-hidden', 'true');
@@ -143,16 +147,20 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
       return;
     }
     this.engine = engine;
+    mark('created');
     try {
       this.setStatus('loading');
       this.configure(engine);
       this.resize();
       engine.init().then(() => {
         if (this.engine !== engine) return;
+        mark('init');
         engine.renderFrame(0);
         // A first draw/fence failure may synchronously tear down this engine.
         if (this.engine !== engine) return;
+        mark('first-frame');
         this.setStatus('ready');
+        mark('ready');
         this.applyRunning();
       }).catch(() => {
         if (this.engine === engine) this.fail();

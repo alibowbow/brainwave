@@ -11,14 +11,16 @@ import { createSnowfall } from '../shared/render/snowFall';
 import { createTerrainMaterial, ridgeGeometry } from '../nightFires/landscape';
 import { createSnowFirMaterial, snowFirGeometry } from './snowFir';
 import { createSnowNightVolume } from './atmosphere';
-import { createDoorLamps, createPlasterMaterial, createWoodMaterial, doorLampUniforms, GLSL_DOOR_LAMPS, GLSL_VILLAGE_GROUND, interiorTexture } from './villageMaterials';
+import { createDoorLamps, createPlasterMaterial, createWoodMaterial, doorLampUniforms, GLSL_DOOR_LAMPS, GLSL_VILLAGE_GROUND } from './villageMaterials';
+import { createWindowRoomMaterial, windowRoomGeometry } from './villageWindows';
 import { createCloudDeck } from './atmosphere';
 
 /*
  * 눈 내리는 밤 — an original, code-only winter village seen from under a porch eave.
  * A low moon to the front-left is the cold key behind a broken deck of snow cloud;
- * warm HDR windows throw their own shapes onto the snow and door lanterns wash the
- * weathered limewash and hand-hewn timbers; two lane lamps and the porch lantern glow
+ * lit rooms show through frosted, curtained windows (interior-mapped, with true parallax)
+ * and throw their own shapes onto the snow; door lanterns wash the trowelled limewash,
+ * painted shutters and hand-hewn timbers; two lane lamps and the porch lantern glow
  * in the snowy air. A thick snow load sags the old roofs, curls over the eaves into
  * rounded cornices hung with icicles and rolls over the gable ends. Snow glints,
  * scatters blue in shade, settles on every upward face and is trodden in the lane by
@@ -200,7 +202,7 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
       vec3 lv = normalize(-toP);
       shape = inside * mix(.2, 1.0, mullion) * max(dot(n, lv), 0.0) * 4.6 / (dot(toP, toP) * .5 + .4);
     }
-    spill += glow * .55 + uSpillColor[i] * shape;
+    spill += glow * .8 + uSpillColor[i] * shape;
   }
   spill += doorLampWash(vTranslucentWorld, n);
   reflectedLight.directDiffuse += spill * BRDF_Lambert(material.diffuseContribution);
@@ -225,8 +227,14 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
   ];
   // Every house its own limewash: ochre, rose, cream, grey-green, buff; all aged and uneven.
   const houseTints = ['#ffe2bc', '#f6d6cc', '#f1ede2', '#dfe4d8', '#ffd9a8', '#e9e2d6', '#f8dcc4', '#e6dcd0'];
+  // Shutters, doors and window boxes are painted, one colour per house, faded and worn.
+  const housePaint = ['#2e6a44', '#8a2c22', '#2f5a80', '#b0802a', '#256a66', '#7a2a3a', '#4a6a2a', '#3e5a78'];
+  const paintedWood = covered(createWoodMaterial('#6a5444', {
+    key: 'painted-wood', weathered: .35, lamps: doorLamps,
+    paint: houseSpecs.map(([x, z], i) => ({ centre: v3(x, 0, z), color: housePaint[i] })),
+  }), 'painted-wood', .62, .9);
   const plaster = createPlasterMaterial('#cbbfab', {
-    key: 'plaster', grime: '#4d4a42', lamps: doorLamps,
+    key: 'plaster', grime: '#4d4a42', lamps: doorLamps, noise,
     houses: houseSpecs.map(([x, z], i) => ({ centre: v3(x, 0, z), tint: houseTints[i] })),
   });
   const stone = covered(createRockMaterial('#7b766e', { key: 'village-stone', scale: 2.2, bump: .9, drips: .1, stainAmount: .2, strata: .1 }), 'village-stone', .55);
@@ -235,21 +243,14 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
   const iron = covered(new THREE.MeshStandardMaterial({ color: '#23272b', metalness: .65, roughness: .5 }), 'iron', .6);
   const ice = new THREE.MeshStandardMaterial({ color: '#dfe9f2', roughness: .08, metalness: 0, envMapIntensity: 1.4 });
   const glassPane = new THREE.MeshStandardMaterial({ color: '#9fb4c4', transparent: true, opacity: .14, roughness: .04, metalness: .1, depthWrite: false });
-  const darkGlass = new THREE.MeshStandardMaterial({ color: '#141c26', roughness: .08, metalness: .2 });
-  const interiors = [interiorTexture(11), interiorTexture(23), interiorTexture(37)];
-  // Lit interiors share a few materials (three rooms × three brightness steps) so they batch.
-  const windowMaterials = new Map<string, THREE.MeshBasicMaterial>();
-  const windowLit = (k: number, strength: number) => {
-    const level = Math.round(strength * 2) / 2;
-    const key = `${k % 3}:${level}`;
-    let material = windowMaterials.get(key);
-    if (!material) { material = new THREE.MeshBasicMaterial({ map: interiors[k % 3], color: new THREE.Color(1, .9, .8).multiplyScalar(level) }); windowMaterials.set(key, material); }
-    return material;
-  };
+  // Every window, lit or dark, is one batched draw: a room behind frosted, curtained glass.
+  const windowRooms = createWindowRoomMaterial({ top: '#22324e', low: '#4a5a74' });
+  const berryMaterial = new THREE.MeshStandardMaterial({ color: '#8c1712', roughness: .45 });
   const lampGlass = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .72, .4).multiplyScalar(9) });
   const sprigGeometry = new THREE.IcosahedronGeometry(1, 1);
   const potClay = new THREE.MeshStandardMaterial({ color: '#6a3f30', roughness: .85 });
   const sprigMaterial = applySnowCover(new THREE.MeshStandardMaterial({ color: '#1f3326', roughness: .9 }), { key: 'village-sprig', threshold: .5, amount: .7, scale: 12 });
+  const berryGeometry = new THREE.IcosahedronGeometry(1, 1);
   const doorGlass = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .66, .34).multiplyScalar(6) });
   const flameMaterial = new THREE.MeshBasicMaterial({ color: new THREE.Color(1, .62, .28).multiplyScalar(26) });
 
@@ -496,35 +497,59 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
     const geometry = new THREE.ExtrudeGeometry(shape, { depth: 0.31, bevelEnabled: true, bevelSize: 0.012, bevelThickness: 0.008, bevelSegments: 2, steps: 1 });
     const wallMesh = mesh(geometry, mat, parent); wallMesh.position.z = z - 0.31; return wallMesh;
   };
+  /** A planked window box on iron brackets, heaped with snow; fir sprigs and red berries poke through. */
+  const windowBox = (parent: THREE.Object3D, x: number, y: number, z: number, width: number) => {
+    timberBox(x, y, z + .1, width, .2, .03, paintedWood, parent, .004);
+    for (const sx of [-1, 1]) timberBox(x + sx * (width / 2 - .015), y, z, .03, .2, .22, paintedWood, parent, 0);
+    box(x, y - .09, z, width, .025, .22, darkWood, parent);
+    for (const sx of [-.33, .33]) box(x + sx * width, y - .17, z - .03, .025, .16, .025, iron, parent);
+    for (let k = 0; k < 9; k++) {
+      const sprig = mesh(sprigGeometry, sprigMaterial, parent);
+      sprig.position.set(x + (k / 8 - .5) * (width - .1), y + .13 + random() * .05, z + (random() - .5) * .1);
+      sprig.scale.set(.06 + random() * .03, .05 + random() * .05, .05);
+      sprig.rotation.set(random(), random() * 3, random());
+    }
+    for (let k = 0; k < 8; k++) {
+      const berry = mesh(berryGeometry, berryMaterial, parent);
+      berry.position.set(x + (random() - .5) * (width - .14), y + .14 + random() * .05, z + .03 + random() * .07);
+      berry.scale.setScalar(.014 + random() * .007);
+    }
+    snowCap(x, y + .09, z, width - .02, .21, .07, parent);
+  };
   let windowSeed = 0;
-  const addWindow = (parent: THREE.Group, x: number, y: number, z: number, w: number, h: number, on: number, turn = 0, pairedShutters = false) => {
+  const addWindow = (parent: THREE.Group, x: number, y: number, z: number, w: number, h: number, on: number, turn = 0, pairedShutters = false, planter = false) => {
     const win = new THREE.Group(); win.position.set(x, y, z); win.rotation.y = turn; parent.add(win);
-    // The interior glows at HDR strength; a faint glass pane reflects the sky in front of it.
-    const interior = on > 0.22 ? windowLit(windowSeed++, on > 0.65 ? 5.2 * on : 2.2 * on) : darkGlass;
-    box(0, 0, -0.3, w + 0.02, h + 0.02, 0.02, interior, win);
+    // A room behind frosted, curtained glass: lit rooms glow at HDR strength, dark ones keep
+    // only frost and the sky's reflection (see villageWindows.ts).
+    const level = on > 0.22 ? Math.min(1.1, on * 1.15) : 0;
+    const room = mesh(windowRoomGeometry(w, h, 3 + windowSeed++ * 7, level), windowRooms, win); room.position.z = -0.236;
     for (const sideX of [-1, 1]) box(sideX * (w / 2 + 0.023), 0, -0.105, 0.076, h + 0.16, 0.24, stone, win);
     box(0, h / 2 + 0.041, -0.105, w + 0.11, 0.081, 0.24, stone, win);
     for (const sideX of [-1, 1]) box(sideX * (w / 2 - 0.035), 0, -0.212, 0.052, h - 0.01, 0.095, timber, win);
     for (const sideY of [-1, 1]) box(0, sideY * (h / 2 - 0.03), -0.212, w, 0.052, 0.095, timber, win);
     box(0, 0, -0.193, 0.035, h - 0.02, 0.092, darkWood, win);
     box(0, h * 0.03, -0.191, w - 0.04, 0.028, 0.092, darkWood, win);
-    box(0, 0, -0.235, w - 0.06, h - 0.06, 0.005, glassPane, win);
     const sill = mesh(new RoundedBoxGeometry(w + 0.29, 0.12, 0.42, 2, 0.018), stone, win); sill.position.set(0, -h / 2 - 0.064, -0.02);
     snowCap(-0.01, -h / 2 - 0.005, 0.06, w + 0.22, 0.26, 0.075, win);
-    // Board shutters folded back against the wall, their top edges carrying a line of snow.
+    // A drip board over the window carries its own ledge of snow.
+    timberBox(0, h / 2 + 0.13, 0.05, w + 0.3, 0.055, 0.11, darkWood, win, .004);
+    snowCap(0, h / 2 + 0.155, 0.055, w + 0.28, 0.13, 0.04, win);
+    // Painted board shutters folded back against the wall: ledged and braced, their tops carrying snow.
     for (const sideX of pairedShutters ? [-1, 1] : random() > 0.35 ? [1] : []) {
       const shutter = new THREE.Group(); shutter.position.set(sideX * (w / 2 + 0.11), 0, 0.035); shutter.rotation.y = -0.24 * sideX; win.add(shutter);
-      for (let i = 0; i < 3; i++) timberBox(sideX * (0.042 + i * 0.064), 0, 0, 0.059, h + 0.08, 0.041, timber, shutter, .003);
-      for (const sy of [-0.3, 0.3]) box(sideX * 0.1, h * sy, 0.023, 0.21, 0.042, 0.025, darkWood, shutter);
+      for (let i = 0; i < 3; i++) timberBox(sideX * (0.042 + i * 0.064), 0, 0, 0.059, h + 0.08, 0.041, paintedWood, shutter, .003);
+      for (const sy of [-0.3, 0.3]) box(sideX * 0.1, h * sy, 0.023, 0.21, 0.042, 0.025, paintedWood, shutter);
+      timberBetween(v3(sideX * 0.03, -h * 0.3 + 0.03, 0.026), v3(sideX * 0.17, h * 0.3 - 0.03, 0.026), 0.034, 0.02, paintedWood, shutter, 0);
       snowCap(sideX * 0.1, h / 2 + 0.04, 0, 0.2, 0.05, 0.03, shutter);
     }
-    if (on > 0.22 && spillCount < 8) {
-      // Register an analytic light pool on the ground snow in front of this window.
+    if (planter) windowBox(win, 0, -h / 2 - 0.21, 0.14, w + 0.22);
+    if (on > 0.22 && y < 2.4 && spillCount < 8) {
+      // Register an analytic light pool on the ground snow in front of this (ground-floor) window.
       win.updateWorldMatrix(true, false);
       const world = win.localToWorld(v3(0, -0.1, 0.15));
       const out = v3(0, 0, 1).applyQuaternion(win.getWorldQuaternion(new THREE.Quaternion()));
       spillPos[spillCount].copy(world); spillDir[spillCount].copy(out); spillSize[spillCount].set(w / 2, h / 2);
-      spillColor[spillCount].set(1, .6, .28).multiplyScalar((on > .65 ? 2.6 : 1.2) * w * h);
+      spillColor[spillCount].set(1, .6, .28).multiplyScalar((on > .65 ? 4.4 : 2.1) * w * h);
       spillCount++;
     }
   };
@@ -566,27 +591,57 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
     }
     timberBox(0, wall + pitch + 0.02, d / 2 + 0.2, 0.14, 0.16, 0.36, darkWood, group, 0);
     timberBox(0, wall + 0.05, d / 2 + 0.015, w, 0.135, 0.15, timber, group, .018);
+    snowCap(0, wall + 0.118, d / 2 + 0.03, w - 0.3, 0.16, 0.04, group);
     timberBox(0, wall + pitch * 0.45, d / 2 + 0.065, 0.083, pitch * 0.92, 0.095, timber, group);
     // Half-timbering that respects the openings: a sill rail broken by the door, studs
     // beside the window and door, and raked struts in the gable.
     const railY = mainY - 0.62;
     const doorLeft = doorX - 0.47, doorRight = doorX + 0.47;
-    if (doorLeft - (-w / 2) > .2) timberBox((-w / 2 + doorLeft) / 2, railY, d / 2 + 0.012, doorLeft + w / 2, 0.1, 0.1, darkWood, group);
-    if (w / 2 - doorRight > .2) timberBox((w / 2 + doorRight) / 2, railY, d / 2 + 0.012, w / 2 - doorRight, 0.1, 0.1, darkWood, group);
+    // Snow lies in a ledge along every horizontal timber the eave does not shelter.
+    if (doorLeft - (-w / 2) > .2) {
+      timberBox((-w / 2 + doorLeft) / 2, railY, d / 2 + 0.012, doorLeft + w / 2, 0.1, 0.1, darkWood, group);
+      snowCap((-w / 2 + doorLeft) / 2, railY + 0.05, d / 2 + 0.02, doorLeft + w / 2 - 0.04, 0.12, 0.035, group);
+    }
+    if (w / 2 - doorRight > .2) {
+      timberBox((w / 2 + doorRight) / 2, railY, d / 2 + 0.012, w / 2 - doorRight, 0.1, 0.1, darkWood, group);
+      snowCap((w / 2 + doorRight) / 2, railY + 0.05, d / 2 + 0.02, w / 2 - doorRight - 0.04, 0.12, 0.035, group);
+    }
     for (const sx of [-1, 1]) {
       const studX = -doorX + sx * (mainW / 2 + 0.2);
       if (Math.abs(studX - doorX) > .55 && Math.abs(studX) < w / 2 - .2) timberBox(studX, (railY + wall) / 2, d / 2 + 0.01, 0.09, wall - railY, 0.09, darkWood, group);
       timberBox(doorX + sx * 0.47, (0.12 + wall) / 2, d / 2 + 0.01, 0.1, wall - 0.12, 0.1, darkWood, group);
-      timberBetween(v3(sx * w * .4, wall + .14, d / 2 + .03), v3(sx * w * .07, wall + pitch * .6, d / 2 + .03), .085, .08, darkWood, group, .012);
+      timberBetween(v3(sx * w * .4, wall + .16, d / 2 + .085), v3(sx * w * .07, wall + pitch * .6, d / 2 + .085), .085, .08, darkWood, group, .012);
     }
     // Deep entrance, weathered board door, and an uneven stone threshold under snow.
     box(doorX, 0.825, d / 2 - 0.27, 0.73, 1.35, 0.07, darkWood, group);
-    for (let i = 0; i < 5; i++) box(doorX - 0.29 + i * 0.145, 0.825, d / 2 - 0.217, 0.137, 1.31, 0.025, i % 2 ? timber : darkWood, group);
+    for (let i = 0; i < 5; i++) timberBox(doorX - 0.29 + i * 0.145, 0.825, d / 2 - 0.217, 0.137, 1.31, 0.025, paintedWood, group, .002);
+    for (const by of [.4, 1.25]) box(doorX, by, d / 2 - 0.2, 0.68, 0.07, 0.02, paintedWood, group);
     box(doorX + 0.23, 0.86, d / 2 - 0.172, 0.024, 0.07, 0.035, brass, group);
+    {
+      // A fir wreath on the door: sprigs around a ring, a few red berries and a bow.
+      const wx = doorX - .02, wy = 1.12, wz = d / 2 - .16;
+      for (let k = 0; k < 14; k++) {
+        const a = k / 14 * Math.PI * 2;
+        const sprig = mesh(sprigGeometry, sprigMaterial, group);
+        sprig.position.set(wx + Math.cos(a) * .15, wy + Math.sin(a) * .15, wz + (random() - .5) * .02);
+        sprig.scale.set(.05 + random() * .015, .045 + random() * .015, .035);
+        sprig.rotation.set(random(), random(), a);
+      }
+      for (let k = 0; k < 6; k++) {
+        const a = random() * Math.PI * 2;
+        const berry = mesh(berryGeometry, berryMaterial, group);
+        berry.position.set(wx + Math.cos(a) * .16, wy + Math.sin(a) * .16, wz + .035);
+        berry.scale.setScalar(.016);
+      }
+      for (const sx of [-1, 1]) {
+        const loop = mesh(berryGeometry, berryMaterial, group);
+        loop.position.set(wx + sx * .045, wy - .15, wz + .04); loop.scale.set(.045, .028, .015); loop.rotation.z = sx * .4;
+      }
+    }
     const step = mesh(new RoundedBoxGeometry(1.02, 0.17, 0.65, 2, 0.035), stone, group); step.position.set(doorX, 0.085, d / 2 + 0.22);
     // A small iron lantern on a bracket beside the door, lit in every house.
     {
-      const lx = doorX - Math.sign(doorX || 1) * .64, ly = 2.02, lz = d / 2 + .2;
+      const lx = doorX - Math.sign(doorX || 1) * .64, ly = variant === 2 ? 1.7 : 2.02, lz = d / 2 + .2;
       box(lx, ly + .2, d / 2 + .06, .04, .04, .2, iron, group);
       box(lx, ly, lz, .13, .2, .13, doorGlass, group);
       for (const dx of [-.07, .07]) for (const dz of [-.07, .07]) box(lx + dx, ly, lz + dz, .018, .24, .018, iron, group);
@@ -598,25 +653,13 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
       }
       doorGlows.push(group.localToWorld(v3(lx, ly, lz)));
     }
-    addWindow(group, -doorX, mainY, d / 2, mainW, 0.92, warm ? 0.9 : 0.55, 0, true);
-    {
-      // A planter box under the window: fir sprigs poking through a cushion of snow.
-      const by = mainY - .46 - .2, bz = d / 2 + .2;
-      timberBox(-doorX, by, bz, mainW + .22, .2, .22, darkWood, group, .004);
-      for (let k = 0; k < 7; k++) {
-        const sprig = mesh(sprigGeometry, sprigMaterial, group);
-        sprig.position.set(-doorX + (k / 6 - .5) * (mainW + .05), by + .12 + random() * .04, bz + (random() - .5) * .08);
-        sprig.scale.set(.07 + random() * .03, .06 + random() * .04, .06);
-        sprig.rotation.set(random(), random() * 3, random());
-      }
-      snowCap(-doorX, by + .1, bz, mainW + .2, .2, .06, group);
-    }
+    addWindow(group, -doorX, mainY, d / 2, mainW, 0.92, warm ? 0.9 : 0.55, 0, true, true);
     if (wall > 3.2) {
-      addWindow(group, -w * 0.24, wall * 0.86, d / 2, 0.53, 0.63, 0.14);
-      addWindow(group, w * 0.22, wall * 0.86, d / 2, 0.57, 0.65, warm ? 0.7 : 0.14);
+      addWindow(group, -w * 0.24, wall * 0.86, d / 2, 0.53, 0.63, 0.14, 0, false, variant !== 2);
+      addWindow(group, w * 0.22, wall * 0.86, d / 2, 0.57, 0.65, warm ? 0.7 : 0.5, 0, false, variant !== 2);
     }
     // The lane-side room is lit, so its window throws light out onto the open snow by the lane.
-    addWindow(group, laneSide * w / 2, wall * 0.55, -laneSide * 0.2, 0.67, 0.85, 0.85, laneSide * Math.PI / 2, true);
+    addWindow(group, laneSide * w / 2, wall * 0.55, -laneSide * 0.2, 0.67, 0.85, 0.85, laneSide * Math.PI / 2, true, true);
     windowGlows.push(group.localToWorld(v3(-doorX, mainY, d / 2 + .3)));
     const chimneyX = w * 0.26;
     box(chimneyX, wall + pitch * 0.79 + 0.33, -d * 0.21, 0.42, 0.94, 0.48, stone, group);
@@ -625,14 +668,17 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
     const pot = mesh(new THREE.CylinderGeometry(0.075, 0.09, 0.26, 10), potClay, group); pot.position.set(chimneyX, wall + pitch * 0.79 + 1.0, -d * 0.21);
     snowCap(chimneyX + 0.12, wall + pitch * 0.79 + 0.88, -d * 0.21, 0.26, 0.56, 0.07, group);
     chimneys.push(group.localToWorld(v3(chimneyX, wall + pitch * 0.79 + 1.13, -d * 0.21)));
-    // A little gabled hood over the door on two knee braces, its slopes heaped with snow.
-    for (const sx of [-1, 1]) {
-      const slope = new THREE.Group(); slope.position.set(doorX + sx * 0.29, 1.78, d / 2 + 0.34); slope.rotation.z = -sx * 0.5; group.add(slope);
-      box(0, 0, 0, 0.66, 0.05, 0.72, darkWood, slope);
-      snowCap(sx * -0.02, 0.025, 0.01, 0.64, 0.74, 0.12, slope);
-      timberBetween(v3(doorX + sx * 0.5, 1.2, d / 2 + 0.02), v3(doorX + sx * 0.5, 1.6, d / 2 + 0.6), 0.07, 0.07, darkWood, group, 0);
+    // A little gabled hood over the door on two knee braces, its slopes heaped with snow;
+    // the balcony house needs none, its balcony shelters the door.
+    if (variant !== 2) {
+      for (const sx of [-1, 1]) {
+        const slope = new THREE.Group(); slope.position.set(doorX + sx * 0.29, 1.78, d / 2 + 0.34); slope.rotation.z = -sx * 0.5; group.add(slope);
+        box(0, 0, 0, 0.66, 0.05, 0.72, darkWood, slope);
+        snowCap(sx * -0.02, 0.025, 0.01, 0.64, 0.74, 0.12, slope);
+        timberBetween(v3(doorX + sx * 0.5, 1.2, d / 2 + 0.02), v3(doorX + sx * 0.5, 1.6, d / 2 + 0.6), 0.07, 0.07, darkWood, group, 0);
+      }
+      timberBox(doorX, 1.62, d / 2 + 0.7, 1.12, 0.1, 0.07, darkWood, group, .004);
     }
-    timberBox(doorX, 1.62, d / 2 + 0.7, 1.12, 0.1, 0.07, darkWood, group, .004);
     if (variant === 1) {
       // A wooden sled leans against the wall beside the door, its slats dusted with snow.
       const sled = new THREE.Group(); sled.position.set(doorX + .72, .12, d / 2 + .3); sled.rotation.set(-1.05, .25, 0); group.add(sled);
@@ -676,7 +722,7 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
         timberBetween(v3(s * (ww / 2 + 0.28), wwall + 0.06, wd / 2 + 0.35), v3(0, wwall + wpitch + 0.06, wd / 2 + 0.35), 0.22, 0.12, darkWood, wing, .014);
       }
       timberBox(0, wwall + 0.05, wd / 2 + 0.015, ww, 0.13, 0.15, timber, wing, .012);
-      addWindow(wing, 0.15, 1.35, wd / 2, 0.58, 0.78, 0.6, 0, true);
+      addWindow(wing, 0.15, 1.35, wd / 2, 0.58, 0.78, 0.6, 0, true, true);
     }
     if (variant === 1) {
       // A woodshed lean-to against the far side: posts, a mono-pitch roof under snow, stacked logs.
@@ -933,7 +979,7 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
       source.setAttribute('grain', new THREE.BufferAttribute(grain, 3));
     }
     source.applyMatrix4(object.matrixWorld);
-    for (const attribute of Object.keys(source.attributes)) if (!['position', 'normal', 'uv', 'grain'].includes(attribute)) source.deleteAttribute(attribute);
+    for (const attribute of Object.keys(source.attributes)) if (!['position', 'normal', 'uv', 'grain', 'room'].includes(attribute)) source.deleteAttribute(attribute);
     if (!source.attributes.uv) source.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(source.attributes.position.count * 2), 2));
     const list = batches.get(object.material) ?? []; list.push(source); batches.set(object.material, list); remove.push(object);
   });
@@ -987,12 +1033,16 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
           { position: lanternPos, color: new THREE.Color(1, .62, .3).multiplyScalar(.0035) },
           { position: doorGlows[0], color: new THREE.Color(1, .62, .3).multiplyScalar(.012) },
         ],
+        // Every near chimney smokes: the street is lived in.
         smoke: [
-          { base: chimneys[0], radius: .34, height: 8, density: 1.6 },
-          { base: chimneys[1], radius: .36, height: 8.5, density: 1.45 },
+          { base: chimneys[0], radius: .3, height: 7, density: 2.4 },
+          { base: chimneys[1], radius: .32, height: 7.5, density: 2.2 },
+          { base: chimneys[2], radius: .28, height: 6.5, density: 2.2 },
+          { base: chimneys[3], radius: .27, height: 6.5, density: 2.0 },
         ],
-        wind: new THREE.Vector2(.42, -.12),
-        smokeLight: new THREE.Color(.2, .12, .06),
+        // A light air: the smoke rises, leans and curls rather than streaming flat.
+        wind: new THREE.Vector2(.2, -.07),
+        smokeLight: new THREE.Color(.2, .11, .05),
       });
       volumeUniforms = volume.uniforms;
       return volume;
@@ -1041,8 +1091,6 @@ normal = bwSurfaceBump(-vViewPosition, normal, trackHeight * clamp(1.6 - length(
     dispose() {
       environment?.dispose(); environment = null;
       noise.dispose();
-      // Textures held only by materials that merged away are released with their materials.
-      for (const texture of interiors) texture.dispose();
       shadowRenderer = null;
     },
   };

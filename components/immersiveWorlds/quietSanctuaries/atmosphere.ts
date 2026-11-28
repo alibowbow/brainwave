@@ -170,8 +170,8 @@ uniform vec4 uFog;
 uniform vec2 uCurtain;
 uniform vec3 uLampPos[4];
 uniform vec3 uLampColor[4];
-uniform vec3 uSmokeBase[2];
-uniform vec4 uSmoke[2];
+uniform vec3 uSmokeBase[4];
+uniform vec4 uSmoke[4];
 uniform vec2 uWind;
 uniform vec3 uSmokeLight;
 ${GLOW}
@@ -221,7 +221,7 @@ void main() {
   }
 
   // Chimney smoke, drifting slowly downwind, lit by moon, sky and the warm village below.
-  for (int s = 0; s < 2; s++) {
+  for (int s = 0; s < 4; s++) {
     vec4 shape = uSmoke[s];
     if (shape.z <= 0.0) continue;
     vec3 base = uSmokeBase[s];
@@ -244,18 +244,23 @@ void main() {
       float y = p.y - base.y;
       float u = y / height;
       if (u < 0.0 || u > 1.0) continue;
-      // Bent over by the breeze soon after leaving the chimney, widening as it cools.
-      vec2 axis = base.xz + uWind * (y + y * y * 0.12);
+      // Bent over by the breeze soon after leaving the chimney, widening as it cools, and
+      // wandering in slow curls as it rises.
+      vec2 axis = base.xz + uWind * (y + y * y * 0.12)
+        + vec2(sin(y * 0.9 - uTime * 0.21 + shape.w), cos(y * 0.7 - uTime * 0.17 + shape.w * 1.3)) * 0.3 * u;
       float radius = shape.x * (1.0 + 2.4 * u + 0.8 * sqrt(u));
       float radial = length(p.xz - axis) / radius;
       if (radial > 1.7) continue;
       // Wisps stretched along the rise: a continuous column at the chimney that frays as it climbs.
-      vec3 q = vec3((p.x - axis.x) * 2.4, y * 0.75 - uTime * 0.16, (p.z - axis.y) * 2.4) * 0.5 + shape.w;
-      float n = dot(texture(uNoise, q), vec4(0.5, 0.3, 0.2, 0.0)) * 0.7 + texture(uNoise, q * 2.3 + 0.37).g * 0.3;
-      float density = shape.z * exp(-radial * radial * 2.2) * smoothstep(0.0, 0.025, u) * (1.0 - smoothstep(0.1, 0.8, u))
-        * smoothstep(0.38, 0.72, n + 0.16 * (1.0 - u) * (1.0 - u));
+      vec3 q = vec3((p.x - axis.x) * 3.2, y * 1.05 - uTime * 0.2, (p.z - axis.y) * 3.2) * 0.5 + shape.w;
+      float n = dot(texture(uNoise, q), vec4(0.5, 0.3, 0.2, 0.0)) * 0.6 + texture(uNoise, q * 2.3 + 0.37).g * 0.4;
+      // Dense just above the pot, breaking into wisps and thinning away as it climbs.
+      float density = shape.z * exp(-radial * radial * 2.2) * smoothstep(0.0, 0.025, u) * (1.0 - smoothstep(0.05, 0.75, u))
+        * (1.0 + 1.5 * (1.0 - smoothstep(0.0, 0.25, u)))
+        * smoothstep(0.4 + 0.16 * u, 0.7, n + 0.3 * (1.0 - u) * (1.0 - u));
       if (density < 1e-5) continue;
-      vec3 light = uMoon * (0.5 + 0.5 * min(moonPhase, 2.5)) * 1.6 + uAmbient * 4.0 + uSmokeLight * exp(-y * 0.45);
+      // Grey-blue from the moon and sky, warmed only near the roofs by the village below.
+      vec3 light = uMoon * (0.6 + 0.4 * min(moonPhase, 2.0)) * 1.3 + uAmbient * 5.0 + uSmokeLight * exp(-y * 0.8);
       float stepT = exp(-density * dt);
       smoke += smokeT * light * (1.0 - stepT);
       smokeT *= stepT;
@@ -280,7 +285,7 @@ export interface SnowNightSettings {
   curtain?: { density: number; start: number };
   /** Up to four halos: position and linear scattered radiance. */
   lamps: Array<{ position: THREE.Vector3; color: THREE.Color }>;
-  /** Up to two smoke plumes. */
+  /** Up to four smoke plumes. */
   smoke: Array<{ base: THREE.Vector3; radius: number; height: number; density: number }>;
   wind: THREE.Vector2;
   smokeLight: THREE.Color;
@@ -296,8 +301,8 @@ export function createSnowNightVolume(settings: SnowNightSettings): VolumeEffect
     uCurtain: { value: new THREE.Vector2(settings.curtain?.density ?? 0, settings.curtain?.start ?? 20) },
     uLampPos: { value: Array.from({ length: 4 }, (_, i) => settings.lamps[i]?.position.clone() ?? new THREE.Vector3(0, -1e3, 0)) },
     uLampColor: { value: Array.from({ length: 4 }, (_, i) => settings.lamps[i] ? vec(settings.lamps[i].color) : new THREE.Vector3()) },
-    uSmokeBase: { value: Array.from({ length: 2 }, (_, i) => settings.smoke[i]?.base.clone() ?? new THREE.Vector3()) },
-    uSmoke: { value: Array.from({ length: 2 }, (_, i) => settings.smoke[i] ? new THREE.Vector4(settings.smoke[i].radius, settings.smoke[i].height, settings.smoke[i].density, i * 3.7) : new THREE.Vector4()) },
+    uSmokeBase: { value: Array.from({ length: 4 }, (_, i) => settings.smoke[i]?.base.clone() ?? new THREE.Vector3()) },
+    uSmoke: { value: Array.from({ length: 4 }, (_, i) => settings.smoke[i] ? new THREE.Vector4(settings.smoke[i].radius, settings.smoke[i].height, settings.smoke[i].density, i * 3.7) : new THREE.Vector4()) },
     uWind: { value: settings.wind.clone() },
     uSmokeLight: { value: vec(settings.smokeLight) },
   };

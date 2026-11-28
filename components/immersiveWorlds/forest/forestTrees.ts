@@ -137,6 +137,12 @@ export interface TreeSpec {
   crownStart?: number;
   /** A clearing to reach toward with long, low limbs (x, z). */
   toward?: [number, number];
+  /**
+   * Scales ring and side counts only (default 1). Every random draw and
+   * every shape stays the same, so a coarser copy of the same tree can stand
+   * in where fine relief cannot be seen (the pool's rippled mirror).
+   */
+  tessellation?: number;
 }
 
 /** Drop clusters where the cookie says the canopy is open, so real gaps line up with light. */
@@ -198,8 +204,10 @@ export function growTree(spec: TreeSpec, wood: WoodBuilder, canopy: CanopyBuilde
   const lobes = Array.from({ length: lobeCount }, (_, i) => ({ angle: (i + random() * 0.5) / lobeCount * TAU, weight: 0.55 + random() * 0.7, sharp: 5 + random() * 9 }));
   const lobeAt = (angle: number) => { let v = 0; for (const l of lobes) v = Math.max(v, l.weight * Math.pow(Math.max(0, Math.cos(angle - l.angle)), l.sharp)); return v; };
   const seed = random() * 50;
-  const rings = detail === 2 ? 72 : detail === 1 ? 22 : 8;
-  const sides = detail === 2 ? 80 : detail === 1 ? 16 : 7;
+  const q = spec.tessellation ?? 1;
+  const tess = (n: number, min: number) => Math.max(Math.min(n, min), Math.round(n * q));
+  const rings = tess(detail === 2 ? 72 : detail === 1 ? 22 : 8, 6);
+  const sides = tess(detail === 2 ? 80 : detail === 1 ? 16 : 7, 7);
   // Old bark in real relief: deep vertical furrows between corky ridges, in
   // cylinder space so they wrap seamlessly, fan out over the buttresses and
   // fade up into the smoother crown wood. Near trunks only; the rest keep a
@@ -236,7 +244,7 @@ export function growTree(spec: TreeSpec, wood: WoodBuilder, canopy: CanopyBuilde
         p.y = THREE.MathUtils.lerp(from.y, ground, Math.min(1, Math.pow(f / 0.55, 0.7))) + thickness * (0.5 - 1.2 * f * f) * (f > 0.4 ? 1 : 0.4);
         return p;
       });
-      wood.loft(points, segments, detail === 2 ? 12 : 7, (t, angle) => {
+      wood.loft(points, tess(segments, 4), tess(detail === 2 ? 12 : 7, 5), (t, angle) => {
         const plank = Math.max(0, 1 - t * 1.9);
         const c = Math.cos(angle);
         // A vertical plank near the trunk (taller than wide), round further out.
@@ -267,7 +275,7 @@ export function growTree(spec: TreeSpec, wood: WoodBuilder, canopy: CanopyBuilde
   // Trees at the clearing's edge also reach long, low limbs toward its light.
   const curve = new THREE.CatmullRomCurve3(spine);
   const crownCentre = curve.getPointAt(1).clone().add(new THREE.Vector3(0, H * 0.05, 0));
-  const branchSides = detail === 2 ? 9 : detail === 1 ? 6 : 4;
+  const branchSides = tess(detail === 2 ? 9 : detail === 1 ? 6 : 4, 4);
   const clusterSize = detail === 2 ? 1.0 : detail === 1 ? 1.3 : 1.8;
   const perLobe = detail === 2 ? 12 : detail === 1 ? 10 : 7;
   const limb = (t: number, azimuth: number, reach: number, rise: number, lobeScale: number, thickness = 1) => {
@@ -278,7 +286,7 @@ export function growTree(spec: TreeSpec, wood: WoodBuilder, canopy: CanopyBuilde
     const elbow = start.clone().addScaledVector(out, reach * 0.4).add(new THREE.Vector3(0, rise * 0.62 + reach * 0.06, 0)).addScaledVector(side, -0.4);
     const knee = start.clone().addScaledVector(out, reach * 0.72).add(new THREE.Vector3(0, rise * 0.92 + reach * 0.03, 0)).addScaledVector(side, 0.3);
     const r0 = Math.max(0.022, R * (0.36 - (t - 0.3) * 0.3) * (1 - Math.pow(t, 3) * 0.3) * thickness);
-    wood.loft([start.clone().addScaledVector(out, -R * 0.3), elbow, knee, end], detail === 2 ? 16 : 6, branchSides, (u) => r0 * (1 - 0.82 * Math.pow(u, 0.8)), 1);
+    wood.loft([start.clone().addScaledVector(out, -R * 0.3), elbow, knee, end], tess(detail === 2 ? 16 : 6, 5), branchSides, (u) => r0 * (1 - 0.82 * Math.pow(u, 0.8)), 1);
     const forks = detail === 0 ? 2 : 3;
     for (let f = 0; f <= forks; f++) {
       let tip: THREE.Vector3, from: THREE.Vector3;

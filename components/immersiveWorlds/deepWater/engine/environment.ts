@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { Reflector } from 'three/addons/objects/Reflector.js';
 import { preparePoolTarget } from './poolTarget';
+import { MirrorCulling } from '../../shared/render/viewCulling';
 
 /** Deterministic erosion of a triangulated solid, not a scaled smooth sphere. */
 export function rockGeometry(seed: number, radius = 1): THREE.BufferGeometry {
@@ -161,14 +162,24 @@ export function createPool(_renderer: THREE.WebGLRenderer, scene: THREE.Scene, o
   const mesh = new Reflector(new THREE.PlaneGeometry(options.width, options.depth), { textureWidth: 1024, textureHeight: 1024, clipBias: .003, multisample: 0, color: options.color ?? '#164d4a', shader });
   const reflect = mesh.onBeforeRender;
   let prepared = false;
-  mesh.onBeforeRender = function (renderer, ...args) {
+  // The mirror image is sampled only where the pool shows on screen (plus the
+  // ripple offsets): render only that part, and only what can reach it.
+  let mirror: MirrorCulling | null = null;
+  mesh.onBeforeRender = function (renderer, scene, camera, ...args) {
     if (!prepared) { preparePoolTarget(renderer, mesh.getRenderTarget()); prepared = true; }
+    if (!mirror) {
+      const half = [options.width / 2, options.depth / 2];
+      const footprint = [0, 1, 2, 3].map(i => new THREE.Vector3(i & 1 ? half[0] : -half[0], i & 2 ? half[1] : -half[1], 0).applyMatrix4(mesh.matrixWorld));
+      mirror = new MirrorCulling({ level: mesh.matrixWorld.elements[13], footprint, margin: .12 });
+    }
     // Upstream r186 restores the target, but omits cube face/mip. Preserve those
     // too, including if a reflection pass throws, without changing its geometry.
     const previous = renderer.getRenderTarget();
     const face = renderer.getActiveCubeFace(), mip = renderer.getActiveMipmapLevel();
-    try { reflect.call(this, renderer, ...args); }
-    finally { renderer.setRenderTarget(previous, face, mip); }
+    mirror.begin(scene, camera, mesh.getRenderTarget(), object => object === mesh);
+    try { reflect.call(this, renderer, scene, camera, ...args); }
+    finally { mirror.end(); renderer.setRenderTarget(previous, face, mip); }
+    renderer.domElement.dataset.mirror = JSON.stringify(mirror.report);
   };
   mesh.name = 'deepwater-reflective-pool';
   mesh.rotation.x = -Math.PI / 2;

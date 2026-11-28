@@ -96,6 +96,17 @@ attribute. Canopy leaves do not cast shadow-map shadows (the cookie stands in);
 shadows stay static (`autoUpdate=false`) as before. Small undergrowth is hidden
 during the planar reflection pass to bound its cost.
 
+Frame cost (2026-11-28): the seat never moves, so the large meshes (wood,
+canopy, floor, undergrowth) are split into wedges around it
+(`shared/render/chunks.ts`) and each pass draws only the wedges its frustum
+can hold (`EyeCulling`). The pool's mirror is scissored to the water's mirrored
+screen rectangle and skips what cannot reach it (`MirrorCulling`); it draws
+coarser stand-ins of the trees and floor (same shapes, `TreeSpec.tessellation`)
+and, while the view is still, refreshes 15 times a second (a turn refreshes it
+at once). Fallen leaves beyond 8 m use a coarser leaf, and floor under the seat
+that no view can reach is dropped. Captures before and after match to the
+pixel outside the pool, and within ripple noise inside it.
+
 ### Living brook and old-growth detail (2026-11-28)
 
 - **Brook.** A brook runs down the valley floor from the mist and spills over a

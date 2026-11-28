@@ -12,7 +12,9 @@ Each entry requires only `{ active: boolean }`. Put it in a positioned parent wi
 
 Use the same component for the player and fullscreen. The existing read-only `LiveSceneHost` transports one canvas per world to the most recently acquired holder, returns it to the previous holder on release, and disposes it five seconds after the final release. Do not mount a different renderer for fullscreen. A top inactive holder pauses even if the lower holder is active.
 
-The world geometries are independently authored and dynamically imported. Rural alone uses toon rendering. Default output uses antialiasing, native device pixel ratio up to 2, and a normal requestAnimationFrame loop; no blanket low-FPS mode. QA renderer counters are observations of this executor, not device FPS/thermal claims.
+The world geometries are independently authored and dynamically imported. All three worlds use physically based materials and the shared HDR pipeline; rural no longer uses toon rendering. Default output uses antialiasing, native device pixel ratio up to 2, and a normal requestAnimationFrame loop; no blanket low-FPS mode. QA renderer counters are observations of this executor, not device FPS/thermal claims.
+
+Temple dawn detail (`scenes/templeDetail.ts`): the pavilion floor is a well-frame floor (우물마루) of short oiled pine boards in wells between long and short beams (shared `woodSurface`, a per-well local frame, worn paths and edge grime); the bell carries cast relief bands, raised panel frames and two inscription tablets of cast glyphs, with verdigris in the recesses and rubbed bronze on the relief; steam curls from the cup and the pot; four sheets of valley mist lie between the mountain ranges, whose crests gained rock knuckles and a ragged forest line and whose albedo recedes toward the haze. The hall roof has real tile relief (`corrugate` in `koreanRoof.ts`, cover rows aligned with the end tiles), a white lime band under the main ridge and a 치미 at each end; the maple by the sun line joins the volume pass's shaft casters. First frame about 1.13 M triangles (was 1.07 M).
 
 ## Interactions and existing audio
 
@@ -33,3 +35,5 @@ Audio recommendations for the shared engine:
 ## QA separation
 
 `qa/` contains the isolated harness, screenshot tests, evidence and build instructions. It is not a production asset directory or an application route. Do not import it into the app or copy its PNG evidence into the production public tree. App `build` alone cannot test these unintegrated entries; use the isolated harness build as well. See `qa/README.md` and the final evidence JSON for exact commands, source hashes and limitations.
+
+Frame cost (2026-11-28): the temple's sun shadow no longer redraws every frame. Its map refreshes at 8 Hz while the bell, striker, chime and maple sway by centimetres (millimetre steps, under a texel), every frame while a struck bell or chime swings, and on resize. The baked static meshes are split into wedges around the seat (`shared/render/chunks.ts`) and culled by direction (`EyeCulling`). A typical frame went from about 1.13 M triangles (shadow included) to about 0.61 M; captures match the previous ones to the pixel.

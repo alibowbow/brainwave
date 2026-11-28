@@ -12,7 +12,7 @@ console quality. Nothing here loads external models or textures.
 | `fabricSurface.ts` | Plain, twill, knit and velvet weaves in uv space with sheen and an anti-aliasing fade. |
 | `interiorSurface.ts` | Plaster and ceramic glaze, plus the `patchSurface` bump helper the other surfaces share. |
 | `barkSurface.ts` | Furrowed, plated bark with lichen, moss and rain wetness, for `treeGeometry` trunks. |
-| `treeGeometry.ts` / `foliageShading.ts` / `foliageTextures.ts` | Procedural branching trees with root flare and leaf-cluster cards; shared canopy-transmittance function (ground dapples and volume shafts agree), slow unsynchronised wind, leaf translucency, alpha that stays dense at distance; leaf, frond and bamboo atlases drawn in code. |
+| `treeGeometry.ts` / `foliageShading.ts` / `foliageTextures.ts` | Procedural branching trees with root flare and leaf-cluster cards; shared canopy-transmittance function (ground dapples and volume shafts agree), slow unsynchronised wind, leaf translucency, alpha that stays dense at distance; leaf, frond and bamboo atlases drawn in code. `layerCanopy` takes an optional `flicker` for fine, drifting leaf-scale dapples (off by default). |
 | `translucentSurface.ts` | Wrap light, thin-sheet transmission and back-glow for membranes, petals and fabric. |
 | `wetSurface.ts` / `rainStreaks.ts` | Rain-wet surfaces (darkening, puddles with ripple rings, dry zones under shelter); GPU rain at several depths with drips, splashes and eave runoff. |
 | `snowSurface.ts` / `snowFall.ts` | Settled snow with blue shade and facet glints; GPU snowfall in depth layers. |
@@ -21,6 +21,8 @@ console quality. Nothing here loads external models or textures.
 | `noise.ts` / `glsl.ts` | The same PCG-hashed gradient noise on the CPU (geometry displacement) and GPU (shading), plus fBm and ridged variants. `GLSL_DEPTH` snaps depth reads to texel centres so half-resolution passes stay stable. |
 | `targets.ts` | Full-screen pass, render-target helpers, bloom chain sizes, MSAA choice. |
 | `prepare.ts` | The warm-up behind every engine's `prepare()`: compiles each scene for the output it is really drawn to (HDR target or canvas, plus reflections), the pipeline's passes, waits for the GPU, settles first-use queries one program per task and uploads textures in slices, so the first visible frame no longer freezes the page. |
+| `chunks.ts` | Splits a merged or instanced mesh into compact pieces with the same triangles, attributes and material (`chunkMesh`, `chunkInstances`), so each pass culls what it cannot see. With `eye`, pieces are wedges around a seated camera's eye. |
+| `viewCulling.ts` | Culling for passes that can only show a known part of the scene: `EyeCulling` (a camera that turns but never moves: per-piece azimuth/elevation bounds, exact against the frustum's side planes; `attach` keeps shadow maps complete), `MirrorCulling` (a planar water mirror: scissors the reflection target to the water's mirrored screen rectangle and hides what cannot reach it or lies under the water) and `PortalCulling` (what is seen only through a window). |
 
 ## Adopting it in an engine
 

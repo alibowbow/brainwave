@@ -51,3 +51,37 @@ export function createLantern(options: { intensity: number; color?: THREE.ColorR
     },
   };
 }
+
+/**
+ * A camping mug of white enamel on steel: rolled dark-blue rim, a few chips
+ * showing black steel, a looped handle and a little tea inside. Its foot sits at
+ * the group's origin.
+ */
+export function createMug() {
+  const group = new THREE.Group();
+  const enamel = new THREE.MeshPhysicalMaterial({ color: '#e9e4d8', roughness: 0.22, clearcoat: 0.6, clearcoatRoughness: 0.12 });
+  enamel.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vMugLocal;')
+      .replace('#include <begin_vertex>', '#include <begin_vertex>\nvMugLocal = position;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vMugLocal;')
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  float a = atan(vMugLocal.z, vMugLocal.x);
+  // Blue rolled rim and base band; a few chips worn through to the dark steel.
+  float rim = smoothstep(0.086, 0.09, vMugLocal.y) + (1.0 - smoothstep(0.004, 0.008, vMugLocal.y));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.06, 0.1, 0.24), clamp(rim, 0.0, 1.0));
+  vec2 c1 = vec2(a * 0.045 - 0.05, vMugLocal.y - 0.07), c2 = vec2(a * 0.045 + 0.09, vMugLocal.y - 0.03);
+  float chip = max(1.0 - smoothstep(0.004, 0.006, length(c1 * vec2(1.0, 1.4))), 1.0 - smoothstep(0.0025, 0.004, length(c2)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.03, 0.03, 0.035), chip);
+}`);
+  };
+  enamel.customProgramCacheKey = () => 'rain-mug-v1';
+  const profile = [[0.0, 0.0], [0.036, 0.0], [0.039, 0.004], [0.04, 0.084], [0.043, 0.088], [0.041, 0.092], [0.036, 0.09], [0.035, 0.012], [0.0, 0.012]].map(([r, y]) => new THREE.Vector2(r, y));
+  const body = new THREE.Mesh(new THREE.LatheGeometry(profile, 40), enamel);
+  body.castShadow = body.receiveShadow = true; group.add(body);
+  const handle = new THREE.Mesh(new THREE.TorusGeometry(0.024, 0.0045, 8, 24, Math.PI * 1.25), enamel);
+  handle.rotation.z = -Math.PI * 0.62; handle.position.set(0.04, 0.052, 0); handle.castShadow = true; group.add(handle);
+  const tea = new THREE.Mesh(new THREE.CircleGeometry(0.035, 32), new THREE.MeshPhysicalMaterial({ color: '#3a1d0c', roughness: 0.05, clearcoat: 1 }));
+  tea.rotation.x = -Math.PI / 2; tea.position.y = 0.066; group.add(tea);
+  return group;
+}

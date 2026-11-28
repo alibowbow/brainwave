@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { forestPixelRatio, forestRandom, groundHeight, pondRadius } from './forestMath';
+import { forestPixelRatio, forestRandom, groundHeight, pondRadius, streamDistance, streamMask, streamSurface, streamX } from './forestMath';
 
 describe('deterministic forest layout', () => {
   it('recreates exactly the same layout from a seed, without sharing mutable state', () => {
@@ -54,13 +54,30 @@ describe('pool basin and dry shore', () => {
     }
   });
 
-  it('keeps the surrounding shore above the pool in every direction', () => {
+  it('keeps the surrounding shore above the pool in every direction except the brook inlet', () => {
     for (const radius of [1.12, 1.3, 1.6, 2]) {
       for (let i = 0; i < 64; i++) {
         const [x, z] = pointAt(radius, i * Math.PI / 32);
+        if (streamMask(z) > 0 && streamDistance(x, z) < 0.9) continue;
         expect(groundHeight(x, z)).toBeGreaterThan(waterHeight + 0.1);
       }
     }
+  });
+
+  it('runs the brook downhill in its channel and spills it over a lip into the pool', () => {
+    let previous = Infinity;
+    for (let z = -16; z <= -3.5; z += 0.25) {
+      const surface = streamSurface(z), bed = groundHeight(streamX(z), z);
+      expect(surface).toBeLessThanOrEqual(previous);
+      previous = surface;
+      // Water stands over the bed along the channel...
+      expect(surface - bed).toBeGreaterThan(0.04);
+      // ...and above the lip the banks a step to either side rise above it.
+      if (z <= -4.25) for (const side of [-1, 1]) expect(groundHeight(streamX(z) + side * 1.1, z)).toBeGreaterThan(surface + 0.04);
+    }
+    // Above the lip the brook stands higher than the pool, then meets it.
+    expect(streamSurface(-4.2)).toBeGreaterThan(waterHeight + 0.1);
+    expect(streamSurface(-3.4)).toBeCloseTo(waterHeight, 3);
   });
 });
 

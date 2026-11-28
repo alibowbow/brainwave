@@ -4,7 +4,7 @@ import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline, type PostSettings } from '../shared/render/hdrPipeline';
 import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import { createCosmicSky, COSMIC_PLANET_CENTER, COSMIC_SUN_COLOR, COSMIC_SUN_DIRECTION, COSMIC_SUN_IRRADIANCE } from './sky';
-import { createGarden, seededRandom, COSMIC_DETAIL_LAYER } from './garden';
+import { createGardenAsync, seededRandom, COSMIC_DETAIL_LAYER, type CosmicGarden } from './garden';
 import { createDustVolume, type DustVolume } from './spaceDust';
 import { prepareCosmicReflection, type CosmicReflectionMode } from './reflectionTarget';
 import { createCosmicQualityState, advanceCosmicQuality, cosmicPostTier } from './qualityPolicy';
@@ -14,6 +14,9 @@ export interface CosmicTouch {
   position: readonly [number, number, number];
   strength: number;
 }
+
+/** Resolves on the next frame (or after 60 ms when frames are not being produced). */
+const nextFrame=()=>new Promise<void>(resolve=>{const timer=setTimeout(resolve,60);requestAnimationFrame(()=>{clearTimeout(timer);resolve();});});
 
 /** High quality first, with measured sustained-pressure adaptation, never an FPS cap. */
 export function cosmicPixelRatio(width:number,height:number,dpr:number,quality=1) {
@@ -36,7 +39,7 @@ export class CosmicEngine implements LiveSceneEngine {
   private scene=new THREE.Scene();
   private camera=new THREE.PerspectiveCamera(52,1,.1,300);
   private sky:ReturnType<typeof createCosmicSky>|null=null;
-  private garden:ReturnType<typeof createGarden>|null=null;
+  private garden:CosmicGarden|null=null;
   private post:HdrPipeline|null=null;
   private dust:DustVolume|null=null;
   private lightSeeds:THREE.Points|null=null;
@@ -84,7 +87,11 @@ export class CosmicEngine implements LiveSceneEngine {
 
   async init(){
     if(this.disposed)return;
-    this.sky=createCosmicSky();this.garden=createGarden({noise:this.sky.noise});
+    this.sky=createCosmicSky();
+    // The garden is built in stages a frame apart, so loading never freezes the page.
+    const garden=await createGardenAsync({noise:this.sky.noise},nextFrame,()=>this.disposed);
+    if(!garden||this.disposed)return;
+    this.garden=garden;
     // Reflector has not rendered/allocated yet. Choose a legal format and check
     // its actual framebuffer before compileAsync or the first reflection draw.
     this.reflection=prepareCosmicReflection(this.renderer,this.garden.water.getRenderTarget(),this.options.reflectionMode);
@@ -109,8 +116,8 @@ export class CosmicEngine implements LiveSceneEngine {
     if(!directPreferred){
       const sky=this.sky;
       this.post=HdrPipeline.create(this.renderer,{settings:COSMIC_POST,volume:()=>{
-        this.dust=createDustVolume({noise:sky.noise,sun:COSMIC_SUN_DIRECTION,sunColor:COSMIC_SUN_COLOR.clone().multiply(new THREE.Color(.86,.92,1.0)).multiplyScalar(.030*COSMIC_SUN_IRRADIANCE),
-          ambient:new THREE.Color(.006,.008,.014),density:.016,maxDistance:95});
+        this.dust=createDustVolume({noise:sky.noise,sun:COSMIC_SUN_DIRECTION,sunColor:COSMIC_SUN_COLOR.clone().multiply(new THREE.Color(.86,.92,1.0)).multiplyScalar(.040*COSMIC_SUN_IRRADIANCE),
+          ambient:new THREE.Color(.006,.008,.014),density:.019,maxDistance:95});
         return this.dust;
       }});
     }
@@ -142,7 +149,8 @@ export class CosmicEngine implements LiveSceneEngine {
   private buildSeeds(){
     const random=seededRandom(312);const positions:number[]=[],phases:number[]=[],sizes:number[]=[],warmth:number[]=[];
     for(let i=0;i<90;i++){
-      const p=new THREE.Vector3((random()-.5)*14,.35+random()*5.2,2.2-random()*20);
+      // Motes drift low around the garden and the pond, never across the planet.
+      const p=new THREE.Vector3((random()-.5)*12,.1+random()*2.4,1.6-random()*10);
       this.seedLocations.push(p);positions.push(p.x,p.y,p.z);phases.push(random()*Math.PI*2);sizes.push(10+random()*16);warmth.push(random()<.7?1:0);
     }
     // A reachable light for keyboard and portrait view, quietly floating above the basin.

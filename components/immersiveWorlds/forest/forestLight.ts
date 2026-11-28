@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { seeded } from '../shared/render/noise';
+import { GLSL_STREAM } from './forestMath';
 
 /*
  * One motivated key light for the morning forest: a low, warm sun ahead of the
@@ -192,6 +193,7 @@ float forestCanopyLight(vec3 p) {
 
 /** Sunlight refracted by the moving pool surface onto whatever lies below it. Needs bwNoise. */
 const GLSL_CAUSTICS = /* glsl */ `
+${GLSL_STREAM}
 float forestCaustic(vec2 p, float t) {
   float a = pow(max(1.0 - abs(bwNoise(vec3(p * 2.9, t * 0.21))), 0.0), 7.0);
   float b = pow(max(1.0 - abs(bwNoise(vec3(p * 4.1 + 3.7, t * 0.17 + 5.0))), 0.0), 7.0);
@@ -330,7 +332,7 @@ nonPerturbedNormal = normal;`);
     if (o.underwater) {
       shader.fragmentShader = shader.fragmentShader.replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 {
-  float forestBelow = ${WATER_LEVEL.toFixed(3)} - vForestWorld.y;
+  float forestBelow = forestWaterSurface(vForestWorld.xz) - vForestWorld.y;
   if (forestBelow > 0.0) {
     // Refracted sun: the pattern is projected down the refracted ray.
     vec2 forestCp = vForestWorld.xz + uForestSun.xz / max(uForestSun.y, 0.2) * forestBelow * 0.55;

@@ -6,9 +6,12 @@ import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
 import { createRockMaterial } from '../../shared/render/rockSurface';
 import { boulderGeometry } from '../../shared/render/rockGeometry';
 import { fbm3, seeded } from '../../shared/render/noise';
+import { chunkMesh, triangleCount } from '../../shared/render/chunks';
+import { EyeCulling } from '../../shared/render/viewCulling';
 import { applyFoliage, applyWeathering, applyWood, bakeStatic, canvasTexture, glowTexture, lathe, taperedTube, KP_NOISE } from './kit';
 import { beamGeometry, beamMaterial, beamTexture, PALETTE, rafterEndTexture } from './dancheong';
 import { buildRoof, tileMaterial } from './koreanRoof';
+import { applyBellRelief, chimiGeometry, maruFloor, teaSteam, valleyMist } from './templeDetail';
 import { SUN, add, barkMaterial, bracketArm, bracketMaterials, columnGeometry, CREST_GLSL, latticeTexture, mountains, needleTexture, pagoda, pine, rounded, stoneLantern, type PineOutput } from './templeParts';
 
 const SUN_COLOR = new THREE.Color(1, .74, .5);
@@ -220,7 +223,6 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   const checkedEnvironment = createCheckedEnvironment(renderer, environment, 'temple');
   scene.environment = checkedEnvironment.texture; scene.environmentIntensity = .55;
 
-  const deckWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'z', plank: { across: 'x', width: .458, offset: 5.96 }, light: '#80634a', dark: '#4b3728', polish: .9, rings: 30, roughness: [.38, .55], key: 'deck' });
   const frameWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'x', light: '#94785a', dark: '#57402e', rings: 9, key: 'frame-x' });
   const frameWoodZ = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'z', light: '#94785a', dark: '#57402e', rings: 9, key: 'frame-z' });
   const columnWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'y', light: '#a07c5a', dark: '#5e432f', rings: 8, paint: { color: '#6e2b1f', wear: .32, roughness: .66 }, key: 'column' });
@@ -266,6 +268,11 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048);
   Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 13, bottom: -13, near: 20, far: 110 });
   sun.shadow.radius = 3; sun.shadow.normalBias = .03; sun.shadow.bias = -.0002;
+  // The pavilion, hall, pagoda and pines never move; only the bell, striker,
+  // chime and maple sway, by centimetres. update() refreshes this map at a few
+  // hertz (millimetre steps under a 1.7 cm texel), every frame while a struck
+  // bell or chime swings, and on resize (the tea table moves with the aspect).
+  sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true;
   scene.add(sun, sun.target);
   // Fake bounce: the sunlit deck throws warm light up into the ceiling and onto the bell.
   const deckBounce = new THREE.PointLight('#ffb27a', 5, 9, 1.6); deckBounce.position.set(-.6, .9, -1.2); scene.add(deckBounce);
@@ -312,10 +319,8 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
     }
   }
   for (let i = 0; i < 3; i++) add(staticRoot, rounded(5.4 + i * .5, .2, .55, .04), granite, [1.25, -.1 - i * .2, -3.75 - i * .5]);
-  for (let i = 0; i < 26; i++) {
-    const board = add(staticRoot, rounded(.44, .12, 7.75, .018, 2), deckWood, [-5.73 + i * .458, .2 + mix(-.003, .003), .95]);
-    board.rotation.y = mix(-.0004, .0004);
-  }
+  // 우물마루: long beams front to back, short beams across, short oiled boards in each well.
+  staticRoot.add(maruFloor({ x0: -5.95, x1: 5.95, z0: -2.93, z1: 4.83, top: .26 }));
   add(staticRoot, rounded(11.95, .26, .22, .03), frameWood, [0, .14, -3.03]);
   for (const x of [-4.9, 4.9]) {
     for (let i = 0; i < 5; i++) add(staticRoot, rounded(.12, .75, .12, .02), frameWoodZ, [x, .63, -.8 + i * 1.05]);
@@ -395,7 +400,9 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
     m.position.copy(a).add(b).multiplyScalar(.5); m.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), delta.normalize()); return m;
   };
   const bellShape = [new THREE.Vector2(.32, -.45), new THREE.Vector2(.48, -.52), new THREE.Vector2(.56, -.64), new THREE.Vector2(.61, -.9), new THREE.Vector2(.68, -1.35), new THREE.Vector2(.78, -1.95), new THREE.Vector2(.9, -2.36), new THREE.Vector2(.94, -2.43), new THREE.Vector2(.94, -2.54), new THREE.Vector2(.85, -2.55), new THREE.Vector2(.82, -2.4), new THREE.Vector2(.69, -1.93), new THREE.Vector2(.59, -1.33), new THREE.Vector2(.51, -.73), new THREE.Vector2(.3, -.6)];
-  const bellMesh = create(new THREE.LatheGeometry(bellShape.reverse(), 96), bronze, bellPivot); bellMesh.name = 'Tactile bronze temple bell';
+  // Cast relief, inscription tablets and verdigris live in the bell's own frame.
+  const bellBronze = applyBellRelief(bronze.clone());
+  const bellMesh = create(new THREE.LatheGeometry(bellShape.reverse(), 160), bellBronze, bellPivot); bellMesh.name = 'Tactile bronze temple bell';
   for (const [r, y] of [[.94, -2.46], [.91, -2.36], [.85, -2.18], [.62, -.95], [.59, -.76]]) torus(r, .019, [0, y, 0], bronzeEdge, bellPivot);
   for (let side = 0; side < 4; side++) {
     const angle = side * Math.PI / 2 + Math.PI / 4;
@@ -468,6 +475,10 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   add(potGroup, new THREE.CylinderGeometry(.037, .05, .052, 20), potMat, [0, .395, 0]);
   add(potGroup, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(-.15, .27, 0), new THREE.Vector3(-.35, .33, 0), new THREE.Vector3(-.39, .13, 0), new THREE.Vector3(-.2, .07, 0)]), 20, .026, 8), potMat);
   add(potGroup, new THREE.TubeGeometry(new THREE.CatmullRomCurve3([new THREE.Vector3(.195, .135, 0), new THREE.Vector3(.285, .215, 0), new THREE.Vector3(.315, .34, 0)]), 16, .03, 8), potMat);
+  const sceneTime = { value: 0 };
+  // Steam curls up from the cup, backlit by the low sun.
+  const steam = teaSteam(sceneTime); steam.position.set(.25, .975, .105); steam.userData.keep = true; teaTable.add(steam);
+  const potSteam = teaSteam(sceneTime); potSteam.position.set(-.22 + .315 * .78, .79 + .345 * .78, -.025); potSteam.scale.set(.5, .5, .5); potSteam.userData.keep = true; teaTable.add(potSteam);
   const wovenMat = applyWeathering(new THREE.MeshStandardMaterial({ color: '#a89878', roughness: 1 }), { key: 'mat', mottle: .2, bump: 4, scale: 8 });
   add(teaTable, rounded(.25, .012, .23, .004), wovenMat, [.32, .79, -.17]);
 
@@ -524,8 +535,17 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   // A plain dark name board above the central doors (no lettering).
   add(hall, rounded(2.2, .75, .1, .03), new THREE.MeshStandardMaterial({ color: '#2b2520', roughness: .6 }), [0, 5.0, 3.85]).rotation.x = -.18;
   add(hall, rounded(2.36, .9, .06, .03), vermilion, [0, 5.0, 3.81]).rotation.x = -.18;
-  const hallRoof = buildRoof({ halfWidth: 9.2, halfDepth: 5.7, eaveY: 5.3, ridgeY: 9.4, hipDepth: 2.9, lift: .7, flare: .28, thickness: .38, soffit: 2.4, row: .31 }, { tile, ridge: ridgeMat, gable: boardWood, soffit: boardWood, rafter: rafterWood, rafterEnd, endTile });
+  const hallRoof = buildRoof({ halfWidth: 9.2, halfDepth: 5.7, eaveY: 5.3, ridgeY: 9.4, hipDepth: 2.9, lift: .7, flare: .28, thickness: .38, soffit: 2.4, row: .31, corrugate: .085 }, { tile, ridge: ridgeMat, gable: boardWood, soffit: boardWood, rafter: rafterWood, rafterEnd, endTile });
   hall.add(hallRoof.group);
+  // Ridge dressing: the white lime band under the main ridge and a 치미 rising at each end.
+  const ridgeTop = hallRoof.f(5.7);
+  add(hall, new THREE.BoxGeometry((9.2 - 2.9) * 2.02, .13, .5), cream, [0, ridgeTop - .1, 0]);
+  const chimi = chimiGeometry();
+  for (const sx of [1, -1]) {
+    const ornament = add(hall, chimi.clone(), ridgeMat, [sx * (9.2 - 2.9) * 1.0, ridgeTop + .2, 0]);
+    ornament.scale.set(-sx * 1.35, 1.35, 1.35);
+  }
+  chimi.dispose();
 
   /* ------------------------------------------------------- pagoda, lantern */
   const pagodaRoot = pagoda(granite, staticRoot); pagodaRoot.position.set(6.6, -.72, -19.5); pagodaRoot.rotation.y = .1;
@@ -612,6 +632,9 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   const fish = create(new THREE.ExtrudeGeometry(fishShape, { depth: .006, bevelEnabled: true, bevelThickness: .002, bevelSize: .002, bevelSegments: 1 }), bronzeEdge, chimePivot); fish.position.set(0, -1.13, 0);
   chime.name = 'Bronze wind chime';
 
+  /* ------------------------------------------------- layered valley mist */
+  scene.add(valleyMist(sceneTime));
+
   /* ------------------------------------------ direct-path mist stand-ins */
   const mistTexture = own(glowTexture(64, 1.6));
   const mists: THREE.Sprite[] = [];
@@ -621,7 +644,22 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   }
 
   /* ---------------------------------------------------------------- baking */
-  bakeStatic(staticRoot, scene);
+  // The static set bakes into a few huge meshes, one per material. Split the
+  // large opaque ones into compact pieces (same triangles) so the view and the
+  // sun's shadow camera each draw only what their frustum holds.
+  // The seat only turns, so pieces are split by direction from it and culled
+  // by direction (resize() moves the seat per aspect; the cones follow).
+  const seat = new THREE.Vector3(.8, 1.62, 4.8);
+  const cones = new EyeCulling(seat);
+  for (const mesh of bakeStatic(staticRoot, scene)) {
+    const triangles = triangleCount(mesh.geometry);
+    if (triangles < 20000 || (mesh.material as THREE.Material).transparent) continue;
+    scene.remove(mesh);
+    const pieces = chunkMesh(mesh, triangles > 150000 ? 4 : triangles > 60000 ? 3 : 2, { eye: seat });
+    scene.add(pieces); cones.add(pieces);
+    mesh.geometry.dispose();
+  }
+  cones.attach(renderer, scene, camera);
   for (const group of [bellPivot, striker, chimePivot, teaTable, branchGroup]) {
     const keep = group === bellPivot ? [bellMesh] : group === striker ? [log] : group === chimePivot ? [chime, fish] : [];
     keep.forEach(m => { m.userData.keep = true; });
@@ -629,7 +667,7 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   }
 
   const raycaster = new THREE.Raycaster();
-  let bellImpulse = 0, chimeImpulse = 0;
+  let bellImpulse = 0, chimeImpulse = 0, shadowAge = 0;
   const hitTargets = [bellMesh, log, chime, fish];
   const resize = (aspect: number) => {
     camera.aspect = aspect;
@@ -641,6 +679,8 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
       camera.fov = 53; camera.position.set(.8, 1.62, 4.8); camera.lookAt(-.05, 2.03, -10.5); teaTable.position.set(2.3, 0, 1.72); teaTable.rotation.y = -.13;
     }
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
+    cones.setEye(camera.position);
+    sun.shadow.needsUpdate = true;
   };
   resize(16 / 9);
 
@@ -648,7 +688,9 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   const u2 = new THREE.Vector3().crossVectors(u1, SUN).normalize();
   // Shafts only matter where crowns stand between the courtyard air and the sun.
   const sunLine = (c: THREE.Vector4) => { const v = new THREE.Vector3(c.x - .8, c.y - 1.62, c.z - 4.8); return v.sub(SUN.clone().multiplyScalar(v.dot(SUN))).length() - c.w; };
-  const crowns = [...pineOut.crowns].sort((a, b) => sunLine(a) - sunLine(b)).slice(0, 10);
+  // The maple by the sun line throws its own shafts through the morning mist.
+  const mapleCrowns = [new THREE.Vector4(7.5, 4.1, -6.5, 1.3), new THREE.Vector4(8.3, 3.4, -6.9, 1.2), new THREE.Vector4(6.8, 4.7, -6.6, 1.0)];
+  const crowns = [...pineOut.crowns, ...mapleCrowns].sort((a, b) => sunLine(a) - sunLine(b)).slice(0, 10);
   while (crowns.length < 10) crowns.push(new THREE.Vector4(0, -100, 0, .01));
   const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   return {
@@ -668,12 +710,13 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
         uniforms: {
           uSunDir: { value: SUN.clone() }, uSunColor: { value: new THREE.Vector3(SUN_COLOR.r, SUN_COLOR.g, SUN_COLOR.b).multiplyScalar(1.5) },
           uSkyColor: { value: new THREE.Vector3(.36, .4, .5) }, uU1: { value: u1 }, uU2: { value: u2 }, uCrowns: { value: crowns },
-          uHaze: { value: .0012 }, uValley: { value: .028 }, uGround: { value: .0032 },
+          uHaze: { value: .0012 }, uValley: { value: .028 }, uGround: { value: .0042 },
         },
       }) };
     },
     update(time, dt) {
       skyUniforms.uTime.value = time;
+      sceneTime.value = time;
       bellImpulse *= Math.exp(-dt * .7); chimeImpulse *= Math.exp(-dt * 1.1);
       bellPivot.rotation.z = Math.sin(time * 1.74) * .008 + Math.sin(time * 2.7) * bellImpulse * .018;
       striker.rotation.z = Math.sin(time * 2.7) * bellImpulse * .028;
@@ -682,6 +725,8 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
       branchGroup.rotation.z = Math.sin(time * .31) * .0035;
       leafInstances.rotation.y = Math.sin(time * .57) * .002;
       pads.rotation.y = Math.sin(time * .19) * .0006;
+      shadowAge += dt;
+      if (shadowAge >= 1 / 8 || bellImpulse > .03 || chimeImpulse > .03) { sun.shadow.needsUpdate = true; shadowAge = 0; }
       for (let i = 0; i < mists.length; i++) mists[i].position.x = -35 + i * 10 + Math.sin(time * .018 + i) * 1.8;
     },
     interact(ndc): WorldInteraction | null {

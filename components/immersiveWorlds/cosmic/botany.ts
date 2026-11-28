@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { COSMIC_SUN_DIRECTION } from './sky';
 
 export type PlantKind = 'fern' | 'broadleaf' | 'grass' | 'blossom';
 
@@ -31,6 +32,10 @@ interface Leaf {
   cup?: number;
   twist?: number;
   roll?: number;
+  /** V-shaped fold along the midrib (positive lifts the margins). */
+  keel?: number;
+  /** Amplitude of the wavy margin, as a fraction of the length. */
+  wave?: number;
   surfaceNormal?: THREE.Vector3;
 }
 
@@ -58,11 +63,26 @@ function randomFrom(seed: number): Random {
 
 function jade(random: Random, young = false): THREE.Color {
   // Natural, slightly olive greens; the light makes them glow, not the albedo.
+  // Deep, saturated shade-garden greens: the waxy sheen and the key light
+  // supply the highlights, so the albedo itself stays dark.
   return new THREE.Color().setHSL(
-    0.27 + random() * 0.07,
-    0.30 + random() * 0.16,
-    (young ? 0.20 : 0.12) + random() * 0.07,
+    0.28 + random() * 0.08,
+    0.38 + random() * 0.20,
+    (young ? 0.15 : 0.085) + random() * 0.06,
   );
+}
+
+/**
+ * Broad-leaf colour by position on the shoot: older, lower leaves lean olive
+ * and a few yellow; young upper leaves are fresher, some flushed bronze-red.
+ */
+function broadleafColor(random: Random, tier: number): THREE.Color {
+  const c = jade(random, tier > 5);
+  const roll = random();
+  if (tier < 2 && roll < 0.3) c.lerp(new THREE.Color(0.16, 0.13, 0.035), 0.45 + random() * 0.3);
+  else if (tier > 5 && roll < 0.35) c.lerp(new THREE.Color(0.16, 0.06, 0.04), 0.35 + random() * 0.25);
+  else c.offsetHSL((random() - 0.5) * 0.04, (random() - 0.5) * 0.1, (random() - 0.5) * 0.03);
+  return c;
 }
 
 /** A small indexed-geometry builder keeps each botanical patch to 2–3 draws. */
@@ -143,10 +163,13 @@ function addLeaf(batch: BotanicalGeometry, leaf: Leaf): void {
       const asymmetry = 1 + u * 0.07 * Math.sin(t * Math.PI + leaf.phase);
       const fold = (leaf.cup ?? -0.055) * Math.pow(Math.abs(u), 1.45) * Math.sin(Math.PI * t);
       const twist = (leaf.twist ?? 0.035) * u * Math.sin(Math.PI * t) * t;
+      // A keel along the midrib and a gently rippled margin.
+      const keel = (leaf.keel ?? 0) * Math.abs(u) * Math.sin(Math.PI * Math.min(1, t * 1.15));
+      const wave = (leaf.wave ?? 0) * Math.pow(Math.abs(u), 2) * Math.sin(t * Math.PI * 7 + leaf.phase * 3 + u * 1.3) * Math.sin(Math.PI * t);
       point.copy(leaf.root)
         .addScaledVector(axis, leaf.length * t)
         .addScaledVector(right, u * leaf.width * 0.5 * profile * asymmetry)
-        .addScaledVector(normal, leaf.length * (centerCurve + fold + twist));
+        .addScaledVector(normal, leaf.length * (centerCurve + fold + twist + keel + wave));
       const flex = Math.max(0, leaf.root.y) * 0.20 + t * t * 0.72;
       batch.vertex(point, (u + 1) * 0.5, t, leaf.color, leaf.phase, family, flex);
     }
@@ -161,20 +184,28 @@ function addLeaf(batch: BotanicalGeometry, leaf: Leaf): void {
 }
 
 function addStem(batch: BotanicalGeometry, points: THREE.Vector3[], radius: number, color: THREE.Color, phase = 0, segments = 12): void {
+  // Uniform curve parameter and Gram-Schmidt frames: no arc-length tables or
+  // Frenet solves for thousands of short stems at start-up.
   const curve = new THREE.CatmullRomCurve3(points);
-  const frames = curve.computeFrenetFrames(segments, false);
   const sides = 5;
   const base = batch.positions.length / 3;
   const point = new THREE.Vector3();
+  const centres: THREE.Vector3[] = [];
+  for (let row = 0; row <= segments; row++) centres.push(curve.getPoint(row / segments));
+  const tangent = new THREE.Vector3(), normal = new THREE.Vector3(), binormal = new THREE.Vector3();
   for (let row = 0; row <= segments; row++) {
     const t = row / segments;
-    const center = curve.getPointAt(t);
+    const center = centres[row];
+    tangent.subVectors(centres[Math.min(segments, row + 1)], centres[Math.max(0, row - 1)]).normalize();
+    if (row === 0) normal.set(Math.abs(tangent.y) > 0.9 ? 1 : 0, Math.abs(tangent.y) > 0.9 ? 0 : 1, 0);
+    normal.addScaledVector(tangent, -normal.dot(tangent)).normalize();
+    binormal.crossVectors(tangent, normal);
     const thickness = radius * (1 - 0.68 * t);
     for (let side = 0; side <= sides; side++) {
       const angle = (side / sides) * TAU;
       point.copy(center)
-        .addScaledVector(frames.normals[row], Math.cos(angle) * thickness)
-        .addScaledVector(frames.binormals[row], Math.sin(angle) * thickness);
+        .addScaledVector(normal, Math.cos(angle) * thickness)
+        .addScaledVector(binormal, Math.sin(angle) * thickness);
       batch.vertex(point, side / sides, t, color, phase, 4, Math.max(0, point.y) * 0.20);
     }
   }
@@ -187,15 +218,22 @@ function addStem(batch: BotanicalGeometry, points: THREE.Vector3[], radius: numb
   }
 }
 
+/**
+ * A small pollen sphere. The poles are single vertices with fan triangles:
+ * collapsing a whole ring onto each pole made zero-area triangles, whose pole
+ * vertices got zero-length normals; normalised on the GPU those became NaN,
+ * and the NaN anther pixels bloomed into stray glowing blobs.
+ */
 function addPollen(batch: BotanicalGeometry, center: THREE.Vector3, radius: number, color: THREE.Color, phase: number): void {
   const rows = 5;
   const sides = 8;
   const base = batch.positions.length / 3;
-  for (let row = 0; row <= rows; row++) {
+  const point = new THREE.Vector3();
+  for (let row = 1; row < rows; row++) {
     const phi = (row / rows) * Math.PI;
-    for (let side = 0; side <= sides; side++) {
+    for (let side = 0; side < sides; side++) {
       const theta = (side / sides) * TAU;
-      const point = new THREE.Vector3(
+      point.set(
         center.x + Math.cos(theta) * Math.sin(phi) * radius,
         center.y + Math.cos(phi) * radius * 0.68,
         center.z + Math.sin(theta) * Math.sin(phi) * radius,
@@ -203,12 +241,19 @@ function addPollen(batch: BotanicalGeometry, center: THREE.Vector3, radius: numb
       batch.vertex(point, side / sides, row / rows, color, phase, 4, center.y * 0.20);
     }
   }
-  for (let row = 0; row < rows; row++) {
+  const top = batch.vertex(point.set(center.x, center.y + radius * 0.68, center.z), 0.5, 0, color, phase, 4, center.y * 0.20);
+  const bottom = batch.vertex(point.set(center.x, center.y - radius * 0.68, center.z), 0.5, 1, color, phase, 4, center.y * 0.20);
+  const rings = rows - 1;
+  for (let ring = 0; ring < rings - 1; ring++) {
     for (let side = 0; side < sides; side++) {
-      const a = base + row * (sides + 1) + side;
-      const b = a + sides + 1;
-      batch.indices.push(a, a + 1, b, a + 1, b + 1, b);
+      const a = base + ring * sides + side, b = base + ring * sides + (side + 1) % sides;
+      batch.indices.push(a, b, a + sides, b, b + sides, a + sides);
     }
+  }
+  const last = base + (rings - 1) * sides;
+  for (let side = 0; side < sides; side++) {
+    batch.indices.push(top, base + (side + 1) % sides, base + side);
+    batch.indices.push(last + side, last + (side + 1) % sides, bottom);
   }
 }
 
@@ -234,19 +279,22 @@ function growBroadleaf(leaves: BotanicalGeometry, stems: BotanicalGeometry, rand
       const petiole = 0.055 + (1 - t) * 0.075;
       const leafRoot = attachment.clone().addScaledVector(radial, petiole).addScaledVector(UP, 0.065 + t * 0.035);
       addStem(stems, [attachment, attachment.clone().lerp(leafRoot, 0.6).addScaledVector(UP, 0.018), leafRoot], 0.0045, stalkColor, phase, 5);
-      const length = (0.51 + random() * 0.12) * (1 - tier * 0.042) * (shoot === 2 ? 0.86 : 1);
+      const length = (0.55 + random() * 0.14) * (1 - tier * 0.04) * (shoot === 2 ? 0.86 : 1);
       addLeaf(leaves, {
         root: leafRoot,
-        direction: radial.clone().addScaledVector(UP, 0.28 + tier * 0.073),
+        direction: radial.clone().addScaledVector(UP, 0.30 + tier * 0.073),
         length,
-        width: length * (0.60 + random() * 0.16),
-        color: jade(random, tier > 5),
+        // Slender, lance-shaped blades that arch over and droop at the tip.
+        width: length * (0.36 + random() * 0.12),
+        color: broadleafColor(random, tier),
         phase,
-        arch: 0.11 + random() * 0.08,
-        droop: -0.16 - random() * 0.15,
-        cup: -0.075 - random() * 0.025,
-        twist: (random() - 0.5) * 0.19,
-        roll: (random() - 0.5) * 0.34,
+        arch: 0.15 + random() * 0.09,
+        droop: -0.22 - random() * 0.18,
+        cup: -0.02,
+        keel: 0.05 + random() * 0.035,
+        wave: 0.010 + random() * 0.010,
+        twist: (random() - 0.5) * 0.22,
+        roll: (random() - 0.5) * 0.38,
       });
     }
   }
@@ -257,12 +305,12 @@ function growBroadleaf(leaves: BotanicalGeometry, stems: BotanicalGeometry, rand
     const attachment = radial.clone().multiplyScalar(0.13).addScaledVector(UP, 0.16 + random() * 0.085);
     const phase = random() * TAU;
     addStem(stems, [root, root.clone().lerp(attachment, 0.55).addScaledVector(UP, 0.02), attachment], 0.006, stalkColor, phase, 8);
-    const length = 0.56 + random() * 0.10;
+    const length = 0.60 + random() * 0.12;
     addLeaf(leaves, {
       root: attachment, direction: radial.clone().addScaledVector(UP, 0.32 + random() * 0.20),
-      length, width: length * (0.65 + random() * 0.09), color: jade(random), phase,
-      arch: 0.14, droop: -0.31, cup: -0.085,
-      twist: (random() - 0.5) * 0.18, roll: (random() - 0.5) * 0.27,
+      length, width: length * (0.40 + random() * 0.10), color: broadleafColor(random, 0), phase,
+      arch: 0.17, droop: -0.36, cup: -0.02, keel: 0.06, wave: 0.014,
+      twist: (random() - 0.5) * 0.2, roll: (random() - 0.5) * 0.3,
     });
   }
 }
@@ -387,7 +435,7 @@ function growBlossom(leaves: BotanicalGeometry, stems: BotanicalGeometry, pollen
     for (let petal = 0; petal < 6; petal++) {
       const petalAngle = angle + (petal / 6) * TAU;
       const petalAxis = new THREE.Vector3(Math.sin(petalAngle), 0.10 + random() * 0.08, Math.cos(petalAngle));
-      const petalColor = new THREE.Color().setHSL(0.73 + random() * 0.035, 0.14 + random() * 0.12, 0.71 + random() * 0.14);
+      const petalColor = new THREE.Color().setHSL(0.72 + random() * 0.04, 0.24 + random() * 0.14, 0.56 + random() * 0.12);
       addLeaf(leaves, {
         root: top.clone().addScaledVector(petalAxis, 0.004), direction: petalAxis,
         length: 0.105 + random() * 0.025, width: 0.073 + random() * 0.012,
@@ -480,9 +528,9 @@ function createMaterial(uniforms: BotanyUniforms, kind: 'leaf' | 'stem' | 'polle
   const material = new THREE.MeshPhysicalMaterial({
     color: 0xffffff,
     vertexColors: true,
-    roughness: kind === 'leaf' ? 0.58 : kind === 'pollen' ? 0.5 : 0.78,
+    roughness: kind === 'leaf' ? 0.62 : kind === 'pollen' ? 0.5 : 0.78,
     metalness: 0,
-    specularIntensity: kind === 'leaf' ? 0.45 : 0.4,
+    specularIntensity: kind === 'leaf' ? 0.28 : 0.4,
     side: kind === 'leaf' ? THREE.DoubleSide : THREE.FrontSide,
   });
   material.name = `Cosmic garden ${kind}`;
@@ -517,6 +565,20 @@ function createMaterial(uniforms: BotanyUniforms, kind: 'leaf' | 'stem' | 'polle
         // Older, sun-bleached tips and a slightly darker rim, like real laminae.
         diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.25, 1.12, 0.72), smoothstep(0.72, 1.0, leafY) * 0.35);
         diffuseColor.rgb *= 1.0 - 0.12 * pow(leafX, 4.0);
+        // Broad leaves carry a pale, waxy midrib band and wine-red undersides,
+        // like shade-garden understorey plants.
+        if (leafFamily < 0.5) {
+          diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(1.45, 1.6, 1.2), (1.0 - smoothstep(0.06, 0.18, leafX)) * 0.45);
+          if (!gl_FrontFacing) diffuseColor.rgb *= vec3(1.35, 0.7, 0.95);
+          // A few leaves are nibbled or torn at the margin, with a dry brown rim.
+          float leafDamage = step(0.78, fract(vBotanyData.x * 3.71));
+          float leafBite = botanyNoise(vec2(leafY * 9.0 + vBotanyData.x * 5.0, vBotanyUv.x > 0.5 ? 3.0 : 7.0));
+          float leafEdge = 0.62 + 0.5 * leafBite;
+          if (leafDamage > 0.5 && leafX > leafEdge && leafY > 0.15 && leafY < 0.9) discard;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.16, 0.10, 0.04), leafDamage * smoothstep(leafEdge - 0.12, leafEdge, leafX) * 0.8);
+          // Mottled ageing on the older blades.
+          diffuseColor.rgb *= 0.9 + 0.2 * botanyNoise(vBotanyUv * vec2(6.0, 13.0) + vBotanyData.x * 2.0);
+        }
       `).replace('#include <roughnessmap_fragment>', /* glsl */ `
         #include <roughnessmap_fragment>
         roughnessFactor *= 0.93 + leafGrain * 0.12 - leafVeins * 0.12;
@@ -537,10 +599,12 @@ function createMaterial(uniforms: BotanyUniforms, kind: 'leaf' | 'stem' | 'polle
         // Distant islands must not sparkle: the glow fades out beyond a few metres.
         float leafNear = 1.0 - smoothstep(6.0, 14.0, length(vViewPosition));
         float leafTips = (leafFamily > 0.5 && leafFamily < 1.5) ? smoothstep(0.65, 1.0, leafY) * step(0.8, leafSeed) * leafNear : 0.0;
-        float leafVeinGlow = leafFamily < 0.5 ? leafVeins * step(0.5, leafSeed) * 0.5 : 0.0;
+        float leafVeinGlow = leafFamily < 0.5 ? leafVeins * step(0.45, leafSeed) * 0.5 : 0.0;
+        // A slow wave of light runs up the glowing veins (no flashing).
+        leafVeinGlow *= 0.55 + 0.45 * sin(uBotanyTime * 0.42 - leafY * 2.5 + vBotanyData.x * 1.7);
         float leafHeart = leafFamily > 2.5 ? (1.0 - smoothstep(0.0, 0.45, leafY)) * 0.8 : 0.0;
         vec3 leafGlowColor = leafFamily > 2.5 ? vec3(0.60, 0.42, 0.95) : vec3(0.16, 0.85, 0.62);
-        outgoingLight += leafGlowColor * (leafTips * 0.10 + leafVeinGlow * 0.08 + leafHeart * 0.22) * leafBreath;
+        outgoingLight += leafGlowColor * (leafTips * 0.16 + leafVeinGlow * 0.30 * leafNear + leafHeart * 0.42) * leafBreath;
         outgoingLight += vec3(0.30, 0.95, 0.72) * vBotanyTouch * 0.55;
         #include <opaque_fragment>
       `);
@@ -560,7 +624,7 @@ function createMaterial(uniforms: BotanyUniforms, kind: 'leaf' | 'stem' | 'polle
       `);
     }
   };
-  material.customProgramCacheKey = () => `cosmic-botany-v3-${kind}`;
+  material.customProgramCacheKey = () => `cosmic-botany-v5-${kind}`;
   return material;
 }
 
@@ -569,7 +633,7 @@ export function createBotanyMaterials(): BotanyMaterialSet {
   const uniforms: BotanyUniforms = {
     uBotanyTime: { value: 0 },
     uBotanyPulse: { value: new THREE.Vector4(0, 0, 0, -1) },
-    uBotanyKeyDir: { value: new THREE.Vector3(-0.74, 0.42, -0.52).normalize() },
+    uBotanyKeyDir: { value: COSMIC_SUN_DIRECTION.clone() },
     uBotanyKeyColor: { value: new THREE.Vector3(1.0, 0.93, 0.84).multiplyScalar(3.4 / Math.PI) },
   };
   const materials = [createMaterial(uniforms, 'leaf'), createMaterial(uniforms, 'stem'), createMaterial(uniforms, 'pollen')] as const;
@@ -589,8 +653,11 @@ function createModel(placements: PlantPlacement[], label: string, shared?: Botan
   const group = new THREE.Group();
   group.name = label;
   group.userData.botanical = true;
-  const batches = [new BotanicalGeometry(), new BotanicalGeometry(), new BotanicalGeometry()];
-  for (const placement of placements) {
+  let batches = [new BotanicalGeometry(), new BotanicalGeometry(), new BotanicalGeometry()];
+  const single = placements.length === 1 ? placements[0] : null;
+  // A lone plant at the origin needs no copy into a batch.
+  if (single && !single.x && !single.z && (single.scale ?? 1) === 1 && !single.rotation) batches = buildPlant(single.kind, single.seed);
+  else for (const placement of placements) {
     const pieces = buildPlant(placement.kind, placement.seed);
     const scale = placement.scale ?? 1;
     const matrix = new THREE.Matrix4().compose(

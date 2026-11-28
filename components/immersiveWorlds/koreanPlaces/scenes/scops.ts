@@ -7,14 +7,16 @@ import { createRockMaterial } from '../../shared/render/rockSurface';
 import { boulderGeometry } from '../../shared/render/rockGeometry';
 import { fbm3, seeded } from '../../shared/render/noise';
 import { applyFoliage, applyWeathering, applyWood, bakeStatic, glowTexture, KP_NOISE, lathe, taperedTube } from './kit';
-import { buildOwl, forestFloor, leafClusterTexture, NIGHT_SKY_GLSL, oakBark } from './scopsParts';
+import { broadleafClusterTexture, fernFrondTexture, litterTexture } from '../../shared/render/foliageTextures';
+import { cardCrown, grassClump, plantMaterial } from './ruralParts';
+import { buildOwl, forestFloor, NIGHT_SKY_GLSL, oakBark } from './scopsParts';
 
 /** Toward the moon: low over the far ridge, up and to the left of the stream. */
-const MOON = new THREE.Vector3(-.17, .25, -.95).normalize();
+const MOON = new THREE.Vector3(-.07, .25, -.97).normalize();
 const MOON_COLOR = new THREE.Color('#a9c2ff');
 // Meanders right near the porch, then bends left under the moon so its light can lie on the water.
-const riverX = (z: number) => 3.3 + Math.sin((-z - 10) * .074) * 2.6 + Math.max(0, z + 12) * .22 - 9 * THREE.MathUtils.smoothstep(-z, 16, 45);
-const RIVER_GLSL = 'float riverX(float z) { return 3.3 + sin((-z - 10.0) * 0.074) * 2.6 + max(0.0, z + 12.0) * 0.22 - 9.0 * smoothstep(16.0, 45.0, -z); }';
+const riverX = (z: number) => 1.0 + Math.sin(-z * .11 - 1) * 1.1 - 5 * THREE.MathUtils.smoothstep(-z, 26, 50);
+const RIVER_GLSL = 'float riverX(float z) { return 1.0 + sin(-z * 0.11 - 1.0) * 1.1 - 5.0 * smoothstep(26.0, 50.0, -z); }';
 
 const SKY_FRAGMENT = /* glsl */ `
 ${KP_NOISE}
@@ -39,38 +41,92 @@ void main() {
 const WATER_FRAGMENT = /* glsl */ `
 ${KP_NOISE}
 ${NIGHT_SKY_GLSL}
+${RIVER_GLSL}
 uniform float uTime;
 uniform vec3 uLantern;
 uniform vec3 uLanternColor;
 uniform float uFog;
 uniform vec3 uFogColor;
+uniform vec4 uRocks[8];
 varying vec3 vWorld;
-float waterHeight(vec2 p) {
+// Downstream (toward the porch) along the stream's local direction.
+vec2 flowDir(float z) { return normalize(vec2((riverX(z + 0.25) - riverX(z - 0.25)) * 2.0, 1.0)); }
+float waterHeight(vec2 p, vec2 f, float footprint) {
+  vec2 across = vec2(-f.y, f.x);
+  float a = dot(p, across), l = dot(p, f);
   float t = uTime;
-  return bwNoise(vec3(p * vec2(1.4, 0.55) + vec2(0.0, t * 0.32), t * 0.05)) * 0.6
-       + bwNoise(vec3(p * vec2(4.2, 2.0) + vec2(t * 0.05, t * 0.55), 1.7)) * 0.25
-       + bwNoise(vec3(p * 11.0 + vec2(0.0, t * 0.8), 3.1)) * 0.08;
+  // Long streaks combed out by the current, carried downstream at different speeds.
+  float h = bwNoise(vec3(a * 2.6, l * 0.75 - t * 0.55, t * 0.06)) * 0.55;
+  h += bwNoise(vec3(a * 6.5, l * 2.2 - t * 1.1, 2.0 + t * 0.1)) * 0.3 / (1.0 + footprint * 6.0);
+  h += bwNoise(vec3(a * 15.0, l * 9.0 - t * 1.7, 5.0)) * 0.12 / (1.0 + footprint * 25.0);
+  // Standing waves and riffles behind each stone.
+  for (int i = 0; i < 8; i++) {
+    vec2 d = p - uRocks[i].xy;
+    float r = uRocks[i].z;
+    float down = dot(d, f), side = dot(d, across);
+    float wake = exp(-side * side / (r * r * 0.9)) * smoothstep(-r, 0.0, down) * exp(-max(down, 0.0) / (r * 4.0));
+    h += wake * sin(down * 9.0 / r - t * 0.6) * 0.5;
+  }
+  return h;
+}
+float foamAmount(vec2 p, vec2 f) {
+  vec2 across = vec2(-f.y, f.x);
+  float foam = 0.0;
+  for (int i = 0; i < 8; i++) {
+    vec2 d = p - uRocks[i].xy;
+    float r = uRocks[i].z;
+    float down = dot(d, f), side = dot(d, across);
+    float bow = exp(-pow((length(d) - r * 1.05) / (r * 0.25), 2.0)) * smoothstep(0.3 * r, -0.6 * r, down);
+    float wake = exp(-side * side / (r * r * (0.5 + max(down, 0.0) * 0.8))) * smoothstep(0.0, r * 0.6, down) * exp(-max(down, 0.0) / (r * 5.0));
+    foam += bow * 1.3 + wake * 1.1;
+  }
+  // Foam breaks into drifting flecks and lines.
+  float flecks = smoothstep(0.05, 0.55, bwNoise(vec3(dot(p, across) * 7.0, dot(p, f) * 2.5 - uTime * 0.9, uTime * 0.15)) + 0.2);
+  return clamp(foam, 0.0, 1.0) * flecks;
 }
 void main() {
   vec3 V = normalize(cameraPosition - vWorld);
   vec2 p = vWorld.xz;
-  const float e = 0.03;
-  float h0 = waterHeight(p);
-  vec2 g = vec2(waterHeight(p + vec2(e, 0.0)) - h0, waterHeight(p + vec2(0.0, e)) - h0) / e;
+  vec2 f = flowDir(p.y);
+  float footprint = max(length(dFdx(p)), length(dFdy(p)));
+  float e = clamp(footprint, 0.02, 0.2);
+  float h0 = waterHeight(p, f, footprint);
+  vec2 g = vec2(waterHeight(p + vec2(e, 0.0), f, footprint) - h0, waterHeight(p + vec2(0.0, e), f, footprint) - h0) / e;
   float dist = length(cameraPosition - vWorld);
-  vec3 n = normalize(vec3(-g.x * 0.05, 1.0, -g.y * 0.05) * vec3(1.0 / (1.0 + dist * 0.04), 1.0, 1.0 / (1.0 + dist * 0.04)));
+  vec3 n = normalize(vec3(-g.x * 0.07, 1.0, -g.y * 0.07));
   vec3 R = reflect(-V, n);
+  R.y = abs(R.y);
   float fres = 0.02 + 0.98 * pow(1.0 - max(dot(n, V), 0.0), 5.0);
   // Overhanging canopy darkens most reflected sky; gaps let the moonlit sky through.
   float canopy = smoothstep(0.1, 0.55, bwFbm3(vec3(vWorld.xz * 0.18 + R.xz * 3.0, 1.0)));
-  vec3 refl = nightSky(normalize(R), 0.0) * mix(0.45, 1.0, canopy);
+  vec3 refl = nightSky(normalize(R), 0.0) * mix(0.5, 1.15, canopy);
   // The moonlit mist lying over the stream is mirrored as a soft silver band.
-  refl += vec3(0.045, 0.06, 0.095) * smoothstep(0.35, 0.0, R.y) * (0.6 + 0.4 * canopy);
-  float moonGlint = pow(max(dot(R, uMoonDir), 0.0), 900.0) * 6.0 + pow(max(dot(R, uMoonDir), 0.0), 60.0) * 0.12;
-  refl += vec3(0.75, 0.85, 1.0) * moonGlint * canopy;
+  refl += vec3(0.03, 0.04, 0.062) * smoothstep(0.35, 0.0, R.y) * (0.6 + 0.4 * canopy);
+  // The far bank's trees fill the low reflections with darkness; their crowns break up toward the sky.
+  float bank = 1.0 - smoothstep(0.1, 0.34, R.y + (canopy - 0.5) * 0.16);
+  refl = mix(refl, vec3(0.003, 0.0045, 0.006), bank * 0.88);
+  // Moon glitter: small facets on the moving surface flash where they face the moon.
+  vec2 gq = vec2(dot(p, vec2(-f.y, f.x)) * 18.0, dot(p, f) * 7.0 - uTime * 2.2);
+  vec2 cell = floor(gq), inCell = fract(gq) - 0.5;
+  vec3 facet = bwHash3(vec3(cell, 4.0));
+  // Each facet lives a moment, then another takes its place: a soft spot, offset within its cell.
+  float life = sin(fract(uTime * (0.6 + facet.z) + facet.x) * 3.14159);
+  vec2 spotOffset = (facet.xy - 0.5) * 0.5;
+  float spot = exp(-dot((inCell - spotOffset) * vec2(2.6, 1.3), (inCell - spotOffset) * vec2(2.6, 1.3)) * 9.0) * life;
+  vec3 nf = normalize(n + vec3((facet.x - 0.5) * 0.95, 0.0, (facet.y - 0.5) * 0.95));
+  vec3 Rf = reflect(-V, nf);
+  float glitter = pow(max(dot(Rf, uMoonDir), 0.0), 110.0) * spot * step(0.4, facet.z) / (1.0 + footprint * 10.0);
+  float moonGlint = pow(max(dot(R, uMoonDir), 0.0), 900.0) * 6.0 + pow(max(dot(R, uMoonDir), 0.0), 60.0) * 0.14;
+  refl += vec3(0.75, 0.85, 1.0) * (moonGlint + glitter * 9.0) * mix(0.6, 1.0, canopy) * (1.0 - bank * 0.5);
   vec3 toLamp = uLantern - vWorld;
-  float lamp = pow(max(dot(R, normalize(toLamp)), 0.0), 220.0) * 3.0 / (1.0 + dot(toLamp, toLamp) * 0.08);
-  vec3 col = vec3(0.004, 0.008, 0.01) + refl * fres + uLanternColor * lamp * fres;
+  float lamp = pow(max(dot(R, normalize(toLamp)), 0.0), 120.0) * 3.5 / (1.0 + dot(toLamp, toLamp) * 0.06);
+  // Shallow, clear water over a stony bed near the banks.
+  float edge = smoothstep(0.35, 1.25, abs(p.x - riverX(p.y)));
+  vec3 bed = mix(vec3(0.003, 0.005, 0.006), vec3(0.01, 0.011, 0.009) * (0.6 + 0.8 * bwValue(vec3(p * 6.0, 1.0))), edge);
+  vec3 col = bed * (1.0 - fres) + refl * fres + uLanternColor * lamp * fres;
+  // Moon- and sky-lit foam.
+  float foam = foamAmount(p, f);
+  col = mix(col, vec3(0.15, 0.17, 0.21) * (0.7 + 0.6 * canopy) + uLanternColor * 0.08 / (1.0 + dot(toLamp, toLamp) * 0.1), foam * 0.9);
   col = mix(col, uFogColor, uFog * (1.0 - exp(-dist * 0.022)));
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -181,8 +237,8 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   });
   const stars = new THREE.Points(starGeo, starMat); stars.renderOrder = -9; stars.frustumCulled = false; scene.add(stars);
 
-  const hemi = new THREE.HemisphereLight('#2c3e60', '#0b0d0a', .22); scene.add(hemi);
-  const moonLight = new THREE.DirectionalLight(MOON_COLOR, .95);
+  const hemi = new THREE.HemisphereLight('#3a5280', '#0b0d0a', .55); scene.add(hemi);
+  const moonLight = new THREE.DirectionalLight(MOON_COLOR, 1.9);
   moonLight.target.position.set(0, 0, -6); moonLight.position.copy(moonLight.target.position).addScaledVector(MOON, 40);
   moonLight.castShadow = true; moonLight.shadow.mapSize.set(2048, 2048);
   Object.assign(moonLight.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 10, far: 80 });
@@ -192,10 +248,10 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   const envCtx = envCanvas.getContext('2d')!; const envGradient = envCtx.createLinearGradient(0, 0, 0, 128);
   envGradient.addColorStop(0, '#1b2740'); envGradient.addColorStop(.46, '#41506a'); envGradient.addColorStop(.52, '#1f2a24'); envGradient.addColorStop(1, '#0d100c');
   envCtx.fillStyle = envGradient; envCtx.fillRect(0, 0, 256, 128);
-  const moonGlow = envCtx.createRadialGradient(57, 54, 1, 57, 54, 40); moonGlow.addColorStop(0, 'rgba(200,215,255,.9)'); moonGlow.addColorStop(1, 'rgba(200,215,255,0)');
+  const moonGlow = envCtx.createRadialGradient(61, 54, 1, 61, 54, 16); moonGlow.addColorStop(0, 'rgba(200,215,255,.6)'); moonGlow.addColorStop(1, 'rgba(200,215,255,0)');
   envCtx.fillStyle = moonGlow; envCtx.fillRect(0, 0, 256, 128);
   const envTexture = new THREE.CanvasTexture(envCanvas); envTexture.colorSpace = THREE.SRGBColorSpace; envTexture.mapping = THREE.EquirectangularReflectionMapping;
-  const checkedEnvironment = createCheckedEnvironment(renderer, envTexture, 'scops'); scene.environment = checkedEnvironment.texture; scene.environmentIntensity = .35;
+  const checkedEnvironment = createCheckedEnvironment(renderer, envTexture, 'scops'); scene.environment = checkedEnvironment.texture; scene.environmentIntensity = .4;
 
   /* ---------------------------------------------------------- materials */
   const deckWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'z', plank: { across: 'x', width: .48, offset: 4.59 }, light: '#6f5a46', dark: '#3e3126', polish: .5, rings: 26, roughness: [.55, .72], key: 'porch-deck' });
@@ -203,7 +259,8 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   const postWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'y', light: '#5d4c3c', dark: '#33281f', rings: 9, roughness: [.7, .85], key: 'porch-post' });
   const tableWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'x', light: '#7a5a3d', dark: '#3f2c1d', polish: 1, rings: 14, roughness: [.35, .5], key: 'scops-table' });
   const bark = oakBark('scops');
-  const stone = createRockMaterial('#7f8279', { key: 'scops-stream-stone', scale: 1.6, bump: .9, stainAmount: .1, cavity: .55, waterY: -.66, wetBand: .35, wetRoughness: .18, algae: '#2e3a22', algaeAmount: .5, moss: { color: '#3b4a24', amount: .55 } });
+  const stone = createRockMaterial('#8d8e86', { key: 'scops-stream-stone-v3', scale: 1.6, bump: 1.1, stain: '#b4b5a2', stainAmount: .28, cavity: .6, waterY: -.66, wetBand: .14, wetness: 0, dryRoughness: .78, wetRoughness: .07, algae: '#2e3a22', algaeAmount: .35, moss: { color: '#3b4a24', amount: .3 } });
+  const mossyStone = createRockMaterial('#7d8076', { key: 'scops-stream-stone-moss', scale: 1.3, bump: 1.2, stain: '#a9ab98', stainAmount: .18, cavity: .65, waterY: -.66, wetBand: .14, wetness: 0, dryRoughness: .85, wetRoughness: .08, algae: '#2e3a22', algaeAmount: .45, moss: { color: '#41522a', amount: .7 } });
 
   /* ------------------------------------------------------------- porch */
   for (let i = 0; i < 19; i++) {
@@ -230,8 +287,8 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     let height = -.8 + Math.sin(x * .31 + z * .17) * .18 + Math.cos(z * .27) * .12 + fbm3(x * .15, 0, z * .15, 3) * .15;
     if (z < 1 && z > -90) {
       const distance = Math.abs(x - riverX(z));
-      height += Math.exp(-Math.pow((distance - 1.15) / .65, 2)) * .2;
-      height = THREE.MathUtils.lerp(height, -1.1, 1 - THREE.MathUtils.smoothstep(distance, .57, 1.07));
+      height += Math.exp(-Math.pow((distance - 1.55) / .65, 2)) * .2;
+      height = THREE.MathUtils.lerp(height, -1.1, 1 - THREE.MathUtils.smoothstep(distance, .8, 1.45));
     }
     return height + Math.max(0, -z - 45) * .05 * (1 + fbm3(x * .05, 3, z * .05, 2));
   };
@@ -251,26 +308,42 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   add(staticRoot, groundGeo, forestFloor(RIVER_GLSL), [0, 0, 0], false);
   const riverVertices: number[] = [], riverIndices: number[] = [];
   for (let i = 0; i <= 140; i++) {
-    const z = 1 - i * .65, width = .84 + Math.sin(i * .091) * .12 + Math.sin(i * .73) * .055;
+    const z = 1 - i * .65, width = 1.5 + Math.sin(i * .091) * .12 + Math.sin(i * .73) * .055;
     for (let k = 0; k <= 4; k++) riverVertices.push(riverX(z) - width + k / 4 * width * 2, -.66, z);
     if (i < 140) for (let k = 0; k < 4; k++) { const a = i * 5 + k; riverIndices.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
   }
   const riverGeo = new THREE.BufferGeometry(); riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverVertices, 3)); riverGeo.setIndex(riverIndices); riverGeo.computeVertexNormals();
   const lanternWorld = new THREE.Vector3(1.15, 1.0, 1.5);
+  // Stones standing in the current: each throws a bow wave and a foaming wake.
+  const midRocks = [[-2.6, .3, .34], [-5.2, -.35, .42], [-8.4, .2, .3], [-11.6, -.25, .46], [-15, .3, .36], [-18.6, -.1, .5], [-23, .25, .4], [-28, -.3, .45]].map(([z, o, r]) => new THREE.Vector4(riverX(z) + o, z, r, 0));
   const waterMaterial = new THREE.ShaderMaterial({
-    uniforms: { uTime: { value: 0 }, uMoonDir: { value: MOON.clone() }, uLantern: { value: lanternWorld }, uLanternColor: { value: new THREE.Vector3(1, .55, .2) }, uFog: { value: 1 }, uFogColor: { value: new THREE.Color('#142235').convertSRGBToLinear() } },
+    uniforms: { uTime: { value: 0 }, uMoonDir: { value: MOON.clone() }, uLantern: { value: lanternWorld }, uLanternColor: { value: new THREE.Vector3(1, .55, .2) }, uFog: { value: 1 }, uFogColor: { value: new THREE.Color('#142235').convertSRGBToLinear() }, uRocks: { value: midRocks } },
     vertexShader: 'varying vec3 vWorld; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
     fragmentShader: WATER_FRAGMENT,
   });
   const water = add(staticRoot, riverGeo, waterMaterial, [0, 0, 0], false); water.receiveShadow = false; water.userData.keep = true;
   // Stream stones and a few larger mossy boulders.
   const stoneGeos = [0, 1, 2, 3, 4].map(s => boulderGeometry(s + 11, 2));
-  for (let i = 0; i < 70; i++) {
+  // Angular blocks keep hard facets.
+  const blockGeos = [0, 1].map(s => { const g = boulderGeometry(s + 51, 1).toNonIndexed(); g.computeVertexNormals(); return g; });
+  for (let i = 0; i < 90; i++) {
     const z = 1 - random() * 60, side = random() > .5 ? 1 : -1;
-    const s = .18 + random() * .3;
-    const m = add(staticRoot, stoneGeos[i % 5].clone(), stone, [riverX(z) + side * (.8 + random() * .4), -.62, z]);
-    m.scale.set(s * 1.4, s * .55, s * (.8 + random() * .5)); m.rotation.y = random() * 6.28;
+    const s = .16 + random() * .32, kind = i % 3;
+    const geometry = kind === 2 ? blockGeos[i % 2] : stoneGeos[i % 5];
+    const m = add(staticRoot, geometry.clone(), random() < .4 ? mossyStone : stone, [riverX(z) + side * (1.25 + random() * .55), -.66 + s * (kind === 1 ? .05 : .12), z]);
+    if (kind === 1) m.scale.set(s * 2.0, s * (.32 + random() * .12), s * (1.4 + random() * .5));
+    else if (kind === 2) m.scale.set(s * 1.2, s * (.8 + random() * .3), s * (.9 + random() * .4));
+    else m.scale.set(s * 1.3, s * (.7 + random() * .25), s * (.85 + random() * .45));
+    m.rotation.set((random() - .5) * (kind === 1 ? .15 : .4), random() * 6.28, (random() - .5) * (kind === 1 ? .15 : .4));
   }
+  blockGeos.forEach(g => g.dispose());
+  const bigStoneGeos = [0, 1, 2].map(k => boulderGeometry(k + 31, 3));
+  midRocks.forEach(({ x, y: z, z: r }, i) => {
+    const m = add(staticRoot, bigStoneGeos[i % 3].clone(), stone, [x, -.7 + r * .18, z]);
+    m.scale.set(r * 2.2, r * (.75 + random() * .3), r * 1.8); m.rotation.set((random() - .5) * .35, random() * 6.28, (random() - .5) * .35);
+    m.material = i % 3 === 1 ? mossyStone : stone;
+  });
+  bigStoneGeos.forEach(g => g.dispose());
   for (let i = 0; i < 10; i++) {
     const z = -2 - random() * 20, x = (random() - .5) * 18;
     if (Math.abs(x - riverX(z)) < 2) continue;
@@ -279,6 +352,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   }
   stoneGeos.forEach(g => g.dispose());
   // Distant ridges stand as dark layered silhouettes above the trees.
+  const ridgeCrowns: THREE.Matrix4[] = [];
   for (let layer = 0; layer < 3; layer++) {
     const positions: number[] = [], indices: number[] = [];
     const nx = 160, nz = 10;
@@ -290,22 +364,41 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); g.setIndex(indices); g.computeVertexNormals();
     add(staticRoot, g, new THREE.MeshStandardMaterial({ color: ['#1c2a22', '#223230', '#2a3c40'][layer], roughness: 1 }), [0, 0, 0], false);
+    if (layer < 2) {
+      // Crowns along the crest give the ridge a wooded skyline.
+      for (let x = -95; x < 95; x += layer ? 3.4 : 2.6) {
+        const crest = 9 + layer * 6 + Math.sin(x * .035 + layer * 1.7) * (4 + layer) + Math.sin(x * .09 + layer) * 1.6 + fbm3(x * .05, layer, 0, 3) * 3;
+        for (let k = 0; k < 3; k++) {
+          const dz = 2 + k * 3.5 + random() * 2, z = -70 - layer * 28 + dz;
+          const top = -1 + crest * Math.exp(-Math.pow(dz / 14, 2));
+          const s = (1.4 + random() * .9) * (1 + layer * .3);
+          ridgeCrowns.push(new THREE.Matrix4().compose(new THREE.Vector3(x + (random() - .5) * 2, top + s * 1.1, z), new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), (random() - .5) * .5), new THREE.Vector3(s, s * (.9 + random() * .4), s)));
+        }
+      }
+    }
   }
 
   /* ------------------------------------------------------------- forest */
-  const leafMaps = [own(leafClusterTexture(31)), own(leafClusterTexture(77))];
-  const leafMats = leafMaps.map((map, i) => applyFoliage(new THREE.MeshStandardMaterial({ map, color: '#ffffff', roughness: .75, side: THREE.DoubleSide, alphaTest: .45, alphaToCoverage: true }), { translucency: '#7ea86a', wrap: .5, key: `scops-leaves-${i}` }));
+  const leafMaps = [
+    own(broadleafClusterTexture({ seed: 31, palette: { base: '#3d5a2a', light: '#52703a', dark: '#283d1c', stem: '#463a2b' }, round: .35, leafScale: .55, density: 2.3 })),
+    own(broadleafClusterTexture({ seed: 77, palette: { base: '#425e2e', light: '#57743c', dark: '#2a401d', stem: '#4a3c2c' }, round: .5, leafScale: .55, density: 2.3 })),
+  ];
+  const leafMats = leafMaps.map((map, i) => crownShaded(applyFoliage(new THREE.MeshStandardMaterial({ map, color: '#ffffff', roughness: .95, side: THREE.DoubleSide, alphaTest: .5, alphaToCoverage: true }), { translucency: '#3f5530', wrap: .45, key: `scops-leaves-v3-${i}` }), `scops-${i}`));
   const cardGeo = new THREE.PlaneGeometry(1, 1);
-  const leafMatrices: THREE.Matrix4[][] = [[], []], leafColors: THREE.Color[][] = [[], []];
+  { const uv = cardGeo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * .5); }
+  const leafMatrices: THREE.Matrix4[][] = [[], []], leafColors: THREE.Color[][] = [[], []], leafCrowns: THREE.Vector4[][] = [[], []];
   const o = new THREE.Object3D();
-  const cluster = (centre: THREE.Vector3, radius: number, count: number, size: number) => {
+  const cluster = (centre: THREE.Vector3, radius: number, baseCount: number, baseSize: number) => {
+    const count = Math.round(baseCount * 1.7), size = baseSize * .68;
     for (let j = 0; j < count; j++) {
       const a = random() * Math.PI * 2, r = Math.pow(random(), .6) * radius;
       o.position.set(centre.x + Math.cos(a) * r, centre.y + (random() - .4) * radius * .7, centre.z + Math.sin(a) * r * .8);
-      o.rotation.set(-Math.PI / 2 + (random() - .5) * 1.8, random() * Math.PI * 2, (random() - .5) * 1.2, 'YXZ');
+      o.rotation.set((random() - .5) * 1.1, (random() - .5) * 1.2, random() * Math.PI * 2, 'YXZ');
       const s = size * (.7 + random() * .6); o.scale.set(s, s, s); o.updateMatrix();
-      const k = j % 2; leafMatrices[k].push(o.matrix.clone());
-      leafColors[k].push(new THREE.Color().setHSL(.23 + random() * .07, .25 + random() * .25, .2 + random() * .14));
+      const k = j % 2; leafMatrices[k].push(o.matrix.clone()); leafCrowns[k].push(new THREE.Vector4(centre.x, centre.y, centre.z, radius));
+      // Outer leaves catch more moonlight than the shaded crown interior.
+      const outer = Math.min(1, r / Math.max(radius, .01));
+      leafColors[k].push(new THREE.Color().setHSL(.22 + random() * .08, .28 + random() * .22, .14 + outer * .14 + random() * .1));
     }
   };
   const limb = (a: THREE.Vector3, b: THREE.Vector3, r1: number, r2: number, sides = 9) => {
@@ -360,11 +453,17 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     cluster(new THREE.Vector3(x, h, z), 1.8 + random() * .8, 30, 1.6);
     cluster(new THREE.Vector3(x + .6, h - 1.4, z - .3), 1.9, 24, 1.5);
   }
+  {
+    const crownGeo = cardCrown(91, 70, new THREE.Vector3(2.2, 1.9, 2.2), 1.2, { view: new THREE.Vector3(0, .1, 1).normalize() });
+    const crowns = new THREE.InstancedMesh(crownGeo, applyFoliage(new THREE.MeshStandardMaterial({ map: leafMaps[0], vertexColors: true, roughness: .85, side: THREE.DoubleSide, alphaTest: .5, alphaToCoverage: true }), { translucency: '#7fa45e', wrap: .4, key: 'scops-ridge-crowns' }), ridgeCrowns.length);
+    ridgeCrowns.forEach((m, i) => { crowns.setMatrixAt(i, m); crowns.setColorAt(i, new THREE.Color().setHSL(.24 + random() * .06, .25, .18 + random() * .1)); });
+    crowns.computeBoundingSphere(); crowns.name = 'Ridge crowns'; scene.add(crowns);
+  }
   // Keep a natural opening around the perch so the owl reads in both compositions.
   const sightlines = [new THREE.Vector3(0, 1.33, 4.05), new THREE.Vector3(.22, 1.22, 3.6)];
   const owlAt = new THREE.Vector3(-1.28, 2.55, -4.84);
   leafMatrices.forEach((list, k) => {
-    const kept: THREE.Matrix4[] = [], keptColors: THREE.Color[] = [];
+    const kept: THREE.Matrix4[] = [], keptColors: THREE.Color[] = [], keptCrowns: number[] = [];
     list.forEach((matrix, i) => {
       const e = matrix.elements, x = e[12], y = e[13], z = e[14], size = Math.hypot(e[0], e[1], e[2]);
       const blocks = sightlines.some(eye => {
@@ -372,55 +471,69 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
         const dx = x - THREE.MathUtils.lerp(eye.x, owlAt.x, t), dy = y - THREE.MathUtils.lerp(eye.y, owlAt.y, t);
         const rx = .32 * t + size * .5, ry = .45 * t + size * .4; return dx * dx / (rx * rx) + dy * dy / (ry * ry) < 1;
       });
-      if (!blocks) { kept.push(matrix); keptColors.push(leafColors[k][i]); }
+      if (!blocks) { kept.push(matrix); keptColors.push(leafColors[k][i]); keptCrowns.push(...leafCrowns[k][i].toArray()); }
     });
     const canopyMesh = new THREE.InstancedMesh(cardGeo, leafMats[k], kept.length);
     kept.forEach((m, i) => { canopyMesh.setMatrixAt(i, m); canopyMesh.setColorAt(i, keptColors[i]); });
+    canopyMesh.geometry = cardGeo.clone();
+    canopyMesh.geometry.setAttribute('aCrown', new THREE.InstancedBufferAttribute(new Float32Array(keptCrowns), 4));
     canopyMesh.castShadow = true; canopyMesh.receiveShadow = true; canopyMesh.name = `canopy-${k}`; scene.add(canopyMesh);
   });
+  cardGeo.dispose();
   // Grass and ferns frame the view below the decking.
-  const grassGeo = new THREE.BufferGeometry(); grassGeo.setAttribute('position', new THREE.Float32BufferAttribute([-.03, 0, 0, .03, 0, 0, .014, .3, -.012, .026, .6, -.06], 3)); grassGeo.setIndex([0, 1, 2, 1, 3, 2]); grassGeo.computeVertexNormals();
-  const grassMat = applyFoliage(new THREE.MeshStandardMaterial({ color: '#ffffff', side: THREE.DoubleSide, roughness: .9 }), { translucency: '#26381c', wrap: .4, key: 'scops-grass' });
-  const grasses = new THREE.InstancedMesh(grassGeo, grassMat, 4200);
-  for (let i = 0; i < 4200; i++) {
-    const cl = Math.floor(i / 35), cx = Math.sin(cl * 13.61) * 14, cz = -1 - (Math.cos(cl * 7.23) * .5 + .5) * 34;
-    let x = cx + (random() - .5) * 2.4; const z = cz + (random() - .5) * 2;
-    if (Math.abs(x - riverX(z)) < 1.2) x += 3.2;
-    o.position.set(x, groundHeight(x, z), z); o.rotation.set(0, random() * Math.PI * 2, (random() - .5) * .8); o.scale.setScalar(.35 + random() * .75); o.updateMatrix();
-    grasses.setMatrixAt(i, o.matrix); grasses.setColorAt(i, new THREE.Color().setHSL(.22 + random() * .07, .3, .16 + random() * .12));
+  const grassTime = { value: 0 };
+  const grassMat = plantMaterial('scops-grass', grassTime, { height: .5, sway: .025, translucency: '#7fa05a', roughness: .65 });
+  const grassCount = 1500;
+  const grasses = new THREE.InstancedMesh(grassClump(41, 12, .5), grassMat, grassCount);
+  for (let i = 0; i < grassCount; i++) {
+    const cl = Math.floor(i / 12), cx = Math.sin(cl * 13.61) * 14, cz = -1 - (Math.cos(cl * 7.23) * .5 + .5) * 34;
+    let x = cx + (random() - .5) * 3; const z = cz + (random() - .5) * 2.6;
+    if (Math.abs(x - riverX(z)) < 1.6) x += 3.4;
+    o.position.set(x, groundHeight(x, z) - .02, z); o.rotation.set(0, random() * Math.PI * 2, 0); o.scale.setScalar(.6 + random() * .8); o.updateMatrix();
+    grasses.setMatrixAt(i, o.matrix); grasses.setColorAt(i, new THREE.Color().setHSL(.2 + random() * .07, .3, .28 + random() * .16));
   }
   grasses.receiveShadow = true; scene.add(grasses);
+  // Ferns: arching fronds on bent cards, several crowns along the stream banks.
   const fernMatrices: THREE.Matrix4[] = [];
-  for (const [x, z, s] of [[-2.7, -1.2, 1], [2.9, -2, .9], [-4.1, -2.7, 1.2], [5, -3.5, 1.3], [-1.6, -1.7, .8], [-6, -4.5, 1.1], [6.5, -6, 1]]) {
-    for (let frond = 0; frond < 7; frond++) {
-      const a = frond * .9 + .4, start = new THREE.Vector3(x, groundHeight(x, z), z), end = new THREE.Vector3(x + Math.sin(a) * s, groundHeight(x, z) + .7 + frond * .04, z + Math.cos(a) * s);
-      for (let k = 1; k < 10; k++) for (const side of [-1, 1]) {
-        const t = k / 11, pos = start.clone().lerp(end, t); pos.y += Math.sin(t * Math.PI) * .25 * s - t * t * .3 * s;
-        const sz = Math.sin(t * Math.PI) * .3 * s;
-        o.position.set(pos.x + Math.cos(a) * sz * .5 * side, pos.y, pos.z - Math.sin(a) * sz * .5 * side);
-        o.rotation.set(-Math.PI / 2 + .3, a + (side > 0 ? .7 : -.7), 0); o.scale.set(sz, .3, .4); o.updateMatrix(); fernMatrices.push(o.matrix.clone());
-      }
+  const fernSpots: Array<[number, number, number]> = [[-2.7, -1.2, 1], [2.9, -2, .9], [-4.1, -2.7, 1.2], [-1.6, -1.7, .8], [-6, -4.5, 1.1], [6.5, -6, 1], [1.6, -7.5, .9], [-3.2, -9.5, 1.1], [6.8, -11, 1], [1.2, -14, 1.1], [-5.5, -13, 1.2]];
+  for (const [x, z, s] of fernSpots) {
+    if (Math.abs(x - riverX(z)) < 1.7) continue;
+    const fronds = 9 + Math.floor(random() * 4);
+    for (let frond = 0; frond < fronds; frond++) {
+      const a = frond / fronds * Math.PI * 2 + random() * .3;
+      o.position.set(x, groundHeight(x, z) - .02, z);
+      o.rotation.set(0, a, 0, 'YXZ'); o.rotateX(-.35 - random() * .35);
+      const length = s * (.75 + random() * .45); o.scale.set(length * .34, length, length);
+      o.updateMatrix(); fernMatrices.push(o.matrix.clone());
     }
   }
   // Fallen leaves in drifts break up the moonlit floor (flat, so they never stand as hairlines).
-  const litterMat = new THREE.MeshStandardMaterial({ map: leafMaps[1], color: '#ffffff', roughness: .9, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide });
-  const litterCount = 1800, litter = new THREE.InstancedMesh(cardGeo, litterMat, litterCount);
+  const litterMap = own(litterTexture({ seed: 23, colors: ['#5a4030', '#6b5534', '#3a2c22', '#7a6a4a'] }));
+  const litterMat = new THREE.MeshStandardMaterial({ map: litterMap, color: '#ffffff', roughness: .85, alphaTest: .5, alphaToCoverage: true, side: THREE.DoubleSide });
+  const litterCard = new THREE.PlaneGeometry(1, 1);
+  { const uv = litterCard.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setXY(i, uv.getX(i) * .5, uv.getY(i) * .5); }
+  const litterCount = 2600, litter = new THREE.InstancedMesh(litterCard, litterMat, litterCount);
   for (let i = 0; i < litterCount; i++) {
     let x = (random() - .5) * 24; const z = -.6 - Math.pow(random(), .8) * 24;
     if (Math.abs(x - riverX(z)) < 1.3) x += x < riverX(z) ? -1.6 : 1.6;
     o.position.set(x, groundHeight(x, z) + .012, z); o.rotation.set(-Math.PI / 2 + (random() - .5) * .25, 0, random() * 6.28);
-    o.scale.setScalar(.35 + random() * .45); o.updateMatrix(); litter.setMatrixAt(i, o.matrix);
-    litter.setColorAt(i, new THREE.Color().setHSL(.07 + random() * .07, .35 + random() * .2, .32 + random() * .18));
+    o.scale.setScalar(.16 + random() * .14); o.updateMatrix(); litter.setMatrixAt(i, o.matrix);
+    litter.setColorAt(i, new THREE.Color().setHSL(.07 + random() * .05, .3 + random() * .2, .3 + random() * .25));
   }
   litter.receiveShadow = true; scene.add(litter);
-  const ferns = new THREE.InstancedMesh(cardGeo, leafMats[0], fernMatrices.length); fernMatrices.forEach((m, i) => ferns.setMatrixAt(i, m)); ferns.receiveShadow = true; scene.add(ferns);
+  const fernMap = own(fernFrondTexture({ seed: 19, palette: { base: '#3c6326', light: '#5f8a38', dark: '#223b16', stem: '#4b5a2a' } }));
+  const fernMat = applyFoliage(new THREE.MeshStandardMaterial({ map: fernMap, color: '#ffffff', roughness: .7, side: THREE.DoubleSide, alphaTest: .5, alphaToCoverage: true }), { translucency: '#8fb46a', wrap: .5, key: 'scops-fern' });
+  // A frond card that rises and arches over: base at the origin, tip curling down.
+  const frondGeo = new THREE.PlaneGeometry(1, 1, 1, 8).translate(0, .5, 0);
+  { const fp = frondGeo.attributes.position as THREE.BufferAttribute; for (let i = 0; i < fp.count; i++) { const t = fp.getY(i); fp.setXYZ(i, fp.getX(i) * (1 - t * .3), Math.sin(t * 1.9) * .62, -(1 - Math.cos(t * 1.9)) * .62); } frondGeo.computeVertexNormals(); }
+  const ferns = new THREE.InstancedMesh(frondGeo, fernMat, fernMatrices.length); fernMatrices.forEach((m, i) => ferns.setMatrixAt(i, m)); ferns.receiveShadow = true; ferns.castShadow = true; scene.add(ferns);
 
   /* ---------------------------------------------------------------- owl */
   const owl = buildOwl();
-  owl.group.position.set(-1.28, 2.29, -4.84); owl.group.rotation.y = .12; owl.group.scale.setScalar(1.22);
+  owl.group.position.set(-1.28, 2.29, -4.84); owl.group.rotation.y = .12; owl.group.scale.setScalar(.82);
   scene.add(owl.group);
   // Soft moonlit-sky bounce from the open stream side: reveals plumage without a spotlight.
-  const owlFill = new THREE.PointLight('#8fa6d8', .5, 2.6, 2); owlFill.position.set(-.7, 2.75, -3.7); scene.add(owlFill);
+  const owlFill = new THREE.PointLight('#8fa6d8', .08, 2.6, 2); owlFill.position.set(-.7, 2.75, -3.7); scene.add(owlFill);
   const lidMeshes = owl.lids;
   // Merge the static plumage (wings, tail, feet); the body and head keep animating.
   owl.body.userData.keep = true;
@@ -470,7 +583,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   };
   function resize(aspect: number) {
     camera.aspect = aspect;
-    if (aspect < .8) { camera.fov = 58; camera.position.set(.22, 1.22, 3.6); camera.lookAt(.2, 1.35, -5.8); table.position.set(.37, 0, .84); lanternLight.position.set(.37, 1.3, 1.12); }
+    if (aspect < .8) { camera.fov = 58; camera.position.set(.22, 1.22, 3.6); camera.lookAt(.2, 1.35, -5.8); table.position.set(.78, 0, 1.0); lanternLight.position.set(.78, 1.3, 1.28); }
     else { camera.fov = 52; camera.position.set(0, 1.33, 4.05); camera.lookAt(.2, 1.15, -10); table.position.set(1.15, 0, 1.5); lanternLight.position.set(1.15, 1.3, 1.78); }
     lanternWorld.set(table.position.x, 1.0, table.position.z);
     starMat.uniforms.uScale.value = Math.max(1, Math.min(2, (renderer.domElement.height || 720) / 720));
@@ -479,7 +592,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   resize(1.6);
   const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   function update(time: number, dt: number) {
-    lastTime = time; waterMaterial.uniforms.uTime.value = time; skyUniforms.uTime.value = time; starMat.uniforms.uTime.value = time;
+    lastTime = time; waterMaterial.uniforms.uTime.value = time; skyUniforms.uTime.value = time; starMat.uniforms.uTime.value = time; grassTime.value = time;
     brightness = THREE.MathUtils.damp(brightness, targetBrightness, 5, Math.min(dt, .1)); applyBrightness();
     // A slow, gentle flame breath: never a flicker or flash.
     flame.scale.set(.55, 1.6 + Math.sin(time * 1.3) * .05 + Math.sin(time * 2.1) * .03, .55);
@@ -487,7 +600,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     const closing = time < blinkUntil ? Math.sin((blinkUntil - time) / .18 * Math.PI) : 0;
     lidMeshes.forEach(lid => { lid.scale.y = .05 + closing; });
     const callAge = time - callStart, callWeight = callAge >= 0 && callAge < 1.35 ? Math.sin(callAge / 1.35 * Math.PI) : 0;
-    owl.head.rotation.y = Math.sin(time * .12) * .12 + Math.sin(time * .047) * .08;
+    owl.head.rotation.y = Math.sin(time * .07) * .05 + Math.sin(time * .031) * .04;
     owl.head.rotation.x = callWeight * -.065;
     owl.body.scale.y = 1 + callWeight * .03;
     owl.tufts.forEach((t, i) => { t.rotation.x = -.15 + Math.sin(time * .2 + i) * .03; });
@@ -506,7 +619,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); },
     audioEvent(type: 'scops-call') { if (type === 'scops-call') callStart = lastTime; },
     post: {
-      exposure: 1.45, bloomStrength: .12, bloomThreshold: 0, aoStrength: .9, aoRadius: .6,
+      exposure: 1.5, bloomStrength: .12, bloomThreshold: 0, aoStrength: .85, aoRadius: .6,
       saturation: .95, contrast: 1.08, shadowTint: [.86, .95, 1.16], highlightTint: [1.1, 1.0, .86], vignette: .55, grain: .03,
     },
     setPostActive(active) {
@@ -521,9 +634,33 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
         uniforms: {
           uMoonDir: { value: MOON.clone() }, uMoonColor: { value: new THREE.Vector3(MOON_COLOR.r, MOON_COLOR.g, MOON_COLOR.b).multiplyScalar(.32) },
           uAmbient: { value: new THREE.Vector3(.012, .018, .03) }, uLantern: { value: lanternWorld }, uLanternColor: { value: volumeLantern },
-          uHaze: { value: .005 }, uMist: { value: .035 },
+          uHaze: { value: .0022 }, uMist: { value: .03 },
         },
       }) };
     },
   };
+}
+
+/** Shades instanced leaf cards with their clump's normal (per-instance aCrown = centre, radius), so a clump reads as one soft volume. */
+function crownShaded<T extends THREE.MeshStandardMaterial>(material: T, key: string): T {
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 aCrown;\nvarying vec3 vCrownN;')
+      .replace('#include <worldpos_vertex>', `#include <worldpos_vertex>
+{
+  vec4 crownW = vec4(transformed, 1.0);
+  #ifdef USE_INSTANCING
+    crownW = instanceMatrix * crownW;
+  #endif
+  crownW = modelMatrix * crownW;
+  vCrownN = normalize(crownW.xyz - aCrown.xyz + vec3(0.0, aCrown.w * 0.3, 0.0));
+}`);
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vCrownN;')
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+normal = normalize(mix(normal, (viewMatrix * vec4(vCrownN, 0.0)).xyz, 0.85));`);
+  };
+  const base = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${base()}|kp-crown-${key}`;
+  return material;
 }

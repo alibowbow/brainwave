@@ -10,10 +10,10 @@ import type { Crown } from './foliage';
  */
 
 /** A tapered tube along a curve, with bark ridges and an optional root flare. */
-export function limbGeometry(points: THREE.Vector3[], radius: number, taper: number, sides: number, seed: number, flare = 0) {
+export function limbGeometry(points: THREE.Vector3[], radius: number, taper: number, sides: number, seed: number, flare = 0, minStep = .12) {
   const curve = new THREE.CatmullRomCurve3(points, false, 'centripetal');
   const length = curve.getLength();
-  const rings = Math.max(3, Math.min(24, Math.round(length / Math.max(radius * 2.2, .12))));
+  const rings = Math.max(3, Math.min(24, Math.round(length / Math.max(radius * 2.2, minStep))));
   const frames = curve.computeFrenetFrames(rings, false);
   const positions: number[] = [], indices: number[] = [];
   const point = new THREE.Vector3();
@@ -56,6 +56,13 @@ export interface TreeSpec {
   spread?: number;
   /** Lean direction and amount (radians-ish). */
   lean?: THREE.Vector2;
+  /**
+   * Shortest ring spacing along branches and twigs, metres (default 0.12). Thin
+   * limbs are nearly straight and their bark ridges vary over ~0.6 m, so a
+   * longer step keeps their shape with far fewer rings where they are seen
+   * from metres away.
+   */
+  ringStep?: number;
 }
 
 export function growTree(spec: TreeSpec, random: () => number, limbs: THREE.BufferGeometry[], crowns: Crown[]) {
@@ -75,20 +82,20 @@ export function growTree(spec: TreeSpec, random: () => number, limbs: THREE.Buff
     const end = start.clone().add(new THREE.Vector3(Math.cos(angle) * reach, rise, Math.sin(angle) * reach));
     const elbow = start.clone().lerp(end, .45).add(new THREE.Vector3(0, rise * .18, 0));
     const r = radius * (.42 - t * .12);
-    limbs.push(limbGeometry([start, elbow, end], r, .7, 6, seed + b));
+    limbs.push(limbGeometry([start, elbow, end], r, .7, 6, seed + b, 0, spec.ringStep));
     const tips = 2 + Math.floor(random() * 2);
     for (let k = 0; k < tips; k++) {
       const from = start.clone().lerp(end, .55 + random() * .35);
       const a = angle + (random() - .5) * 1.6;
       const twig = from.clone().add(new THREE.Vector3(Math.cos(a) * reach * .45, rise * (.2 + random() * .35), Math.sin(a) * reach * .45));
-      limbs.push(limbGeometry([from, from.clone().lerp(twig, .5).add(new THREE.Vector3(0, .1, 0)), twig], r * .4, .75, 4, seed + b * 7 + k));
+      limbs.push(limbGeometry([from, from.clone().lerp(twig, .5).add(new THREE.Vector3(0, .1, 0)), twig], r * .4, .75, 4, seed + b * 7 + k, 0, spec.ringStep));
       const size = spec.crown * (.75 + random() * .5);
       crowns.push({ centre: twig.clone().add(new THREE.Vector3(0, size * .15, 0)), radii: new THREE.Vector3(size, size * (.62 + random() * .2), size), cards: Math.round(spec.cardsPerCrown * (.8 + random() * .4)), size: spec.cardSize, tint: spec.tint });
     }
   }
   // A crown over the leader closes the top of the canopy.
   const top = trunkTop.clone().add(new THREE.Vector3(0, height * .3, 0));
-  limbs.push(limbGeometry([trunkTop, trunkTop.clone().lerp(top, .5), top], radius * .35, .8, 5, seed + 99));
+  limbs.push(limbGeometry([trunkTop, trunkTop.clone().lerp(top, .5), top], radius * .35, .8, 5, seed + 99, 0, spec.ringStep));
   crowns.push({ centre: top, radii: new THREE.Vector3(spec.crown * 1.1, spec.crown * .8, spec.crown * 1.1), cards: spec.cardsPerCrown, size: spec.cardSize, tint: spec.tint });
 }
 

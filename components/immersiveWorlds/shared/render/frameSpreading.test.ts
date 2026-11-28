@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { describe, expect, it } from 'vitest';
-import { dealSlices } from './rollingMirror';
+import { Reflector } from 'three/addons/objects/Reflector.js';
+import { dealSlices, RollingMirror } from './rollingMirror';
+import { MirrorCulling } from './viewCulling';
 import { ShadowRegions } from './shadowRegions';
 import { showForShadows, splitBySeatFacing } from './seatFacing';
 
@@ -197,5 +199,81 @@ describe('seat facing', () => {
     renderer.shadowMap.render([], new THREE.Scene(), new THREE.PerspectiveCamera());
     expect(seen).toEqual([true]);
     expect(object.visible).toBe(false);
+  });
+});
+
+describe('RollingMirror', () => {
+  /** A pool at y = 0 seen from a seat, six boxes above it, and a renderer double that records mirror passes. */
+  function setup(options: { parts?: number; turnParts?: number } = {}) {
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0, 0, 0);
+    const camera = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
+    camera.position.set(0, 1.5, 6); camera.lookAt(0, 0, 0); camera.updateMatrixWorld();
+    const water = new Reflector(new THREE.PlaneGeometry(8, 8), { textureWidth: 64, textureHeight: 64, clipBias: 0.003, multisample: 0 });
+    water.rotation.x = -Math.PI / 2; scene.add(water);
+    const boxes = Array.from({ length: 6 }, (_, i) => { const b = box(); b.position.set(i - 2.5, 1, -2); scene.add(b); return b; });
+    scene.updateMatrixWorld(true);
+    const footprint = [[-4, -4], [4, -4], [-4, 4], [4, 4]].map(([x, z]) => new THREE.Vector3(x, 0, z));
+    const passes: Array<{ target: THREE.WebGLRenderTarget | null; drawn: number[]; clears: boolean[] }> = [];
+    let target: THREE.WebGLRenderTarget | null = null;
+    const renderer = {
+      autoClear: true, autoClearColor: true, autoClearDepth: true, autoClearStencil: true,
+      xr: { enabled: false }, shadowMap: { autoUpdate: true },
+      state: { buffers: { depth: { setMask: () => {} } } },
+      getRenderTarget: () => target, getActiveCubeFace: () => 0, getActiveMipmapLevel: () => 0,
+      setRenderTarget: (next: THREE.WebGLRenderTarget | null) => { target = next; },
+      clear: () => {},
+      render(rendered: THREE.Scene) {
+        const drawn: number[] = [];
+        rendered.traverseVisible((o) => { const i = (boxes as THREE.Object3D[]).indexOf(o); if (i >= 0) drawn.push(i); });
+        passes.push({ target, drawn, clears: [renderer.autoClear, renderer.autoClearColor, renderer.autoClearDepth] });
+      },
+    };
+    const back = new THREE.WebGLRenderTarget(64, 64);
+    let time = 0;
+    const mirror = new RollingMirror(water, { back, parts: options.parts ?? 3, turnParts: options.turnParts, clipBias: 0.003, time: () => time, culling: new MirrorCulling({ level: 0, footprint }) });
+    const frame = (dt = 1 / 60) => { time += dt; water.onBeforeRender(renderer as unknown as THREE.WebGLRenderer, scene, camera, water.geometry, water.material as THREE.Material, null as unknown as THREE.Group); };
+    const material = water.material as THREE.ShaderMaterial;
+    return { water, back, mirror, frame, passes, camera, material, setTime: (t: number) => { time = t; } };
+  }
+
+  it('draws a whole image first, then one slice a frame, and swaps when the last slice is in', () => {
+    const { mirror, frame, passes, back, material, water } = setup();
+    const own = water.getRenderTarget();
+    frame(0);
+    expect(passes).toHaveLength(1);
+    expect(passes[0].drawn).toEqual([0, 1, 2, 3, 4, 5]);
+    expect(material.uniforms.tDiffuse.value).toBe(back.texture);
+    frame(); frame();
+    expect(material.uniforms.tDiffuse.value).toBe(back.texture);
+    frame();
+    expect(material.uniforms.tDiffuse.value).toBe(own.texture);
+    expect(mirror.report).toMatchObject({ whole: 1, refreshes: 2, slices: 4 });
+    // Every box drawn exactly once across the three slices, all into the hidden target.
+    const slices = passes.slice(1);
+    expect(slices.every((p) => p.target === own)).toBe(true);
+    expect(slices.flatMap((p) => p.drawn).sort()).toEqual([0, 1, 2, 3, 4, 5]);
+    // The first slice clears; later ones draw over its colour and depth.
+    expect(slices.map((p) => p.clears)).toEqual([[true, true, true], [false, false, false], [false, false, false]]);
+  });
+
+  it('keeps the shown image on frames whose clock did not advance, and redraws whole for a new projection', () => {
+    const { frame, passes, camera } = setup();
+    frame(0); frame(0); frame(0);
+    expect(passes).toHaveLength(1);
+    camera.fov = 60; camera.updateProjectionMatrix();
+    frame(0);
+    expect(passes).toHaveLength(2);
+    expect(passes[1].drawn).toHaveLength(6);
+  });
+
+  it('takes refreshes started while the view turns in fewer slices, with a wider frustum', () => {
+    const { mirror, frame, camera } = setup({ parts: 4, turnParts: 2 });
+    frame(0);
+    camera.rotateY(0.02); camera.updateMatrixWorld();
+    frame();
+    expect(mirror.report.wide).toBe(true);
+    frame();
+    expect(mirror.report.refreshes).toBe(2);
   });
 });

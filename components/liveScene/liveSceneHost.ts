@@ -54,6 +54,30 @@ const afterPaint = (task: () => void) => {
 };
 const painted = () => new Promise<void>((resolve) => afterPaint(resolve));
 
+/**
+ * Resolve once the GPU has finished what the scene has drawn so far: a WebGL2
+ * fence on the engine's own context, polled between tasks. A first frame can
+ * take the GPU a long time; drawing the next one on top of it only makes the
+ * page wait for the command queue. No context (tests, other kinds): at once.
+ */
+async function gpuIdle(canvas: HTMLCanvasElement | null, alive: () => boolean) {
+  let gl: WebGL2RenderingContext | null = null;
+  try { gl = canvas?.getContext('webgl2') as WebGL2RenderingContext | null; } catch { return; }
+  if (!gl || typeof gl.fenceSync !== 'function' || gl.isContextLost()) return;
+  const sync = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0);
+  if (!sync) return;
+  gl.flush();
+  const started = performance.now();
+  try {
+    while (alive() && !gl.isContextLost() && performance.now() - started < 20_000) {
+      if (gl.clientWaitSync(sync, 0, 0) !== gl.TIMEOUT_EXPIRED) return;
+      await new Promise((resolve) => window.setTimeout(resolve, 16));
+    }
+  } finally {
+    if (!gl.isContextLost()) gl.deleteSync(sync);
+  }
+}
+
 /** Bubbling event each view's mount receives with every status change, so a
  * surrounding slot can reveal or replace the scene without knowing its views. */
 export const LIVE_SCENE_STATUS_EVENT = 'livescene:status';
@@ -225,21 +249,27 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     }
   }
 
-  /** Compile without blocking, draw the first frames while still hidden, and
-   * report ready only once they have had a frame to reach the screen. */
+  /** Compile without blocking, draw the first frame while still hidden, and
+   * report ready only once the GPU has finished it and it has reached the screen. */
   private async warm(engine: E) {
     try { await engine.prepare!(); }
     catch { /* not fatal: the first frame compiles whatever is missing */ }
     if (this.engine !== engine) return;
     mark('prepared');
-    // The first draw fills shadow maps and uploads anything left; the second
-    // is the settled picture the reveal starts from.
+    // One warmed frame, drawn while still covered. Wait for the GPU to finish
+    // it (and anything an engine draws on its own next animation frame), and
+    // give the compositor two frames to present it, before the reveal. A second
+    // draw would only queue more GPU work behind the first: measured on a
+    // software GPU it doubled the time to the reveal and blocked the page.
+    const alive = () => this.engine === engine;
+    engine.renderFrame(0);
+    if (!alive()) return;
+    mark('first-frame');
     for (let frame = 0; frame < 2; frame++) {
-      engine.renderFrame(0);
-      if (this.engine !== engine) return;
-      if (!frame) mark('first-frame');
+      await gpuIdle(this.canvas, alive);
+      if (!alive()) return;
       await painted();
-      if (this.engine !== engine) return;
+      if (!alive()) return;
     }
     this.becomeReady(REVEAL_HOLD_MS);
   }

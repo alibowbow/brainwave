@@ -145,6 +145,10 @@ export async function prepareWorld(renderer: THREE.WebGLRenderer, options: Prepa
   const cancelled = options.cancelled ?? (() => false);
   // A renderer double (unit tests) has nothing to compile or wait for.
   if (cancelled() || typeof renderer.compileAsync !== 'function') return;
+  // three r186 swaps a requested PCFSoftShadowMap for PCFShadowMap at the first
+  // shadow pass. Make that same swap now, or every program compiled here would
+  // carry the old shadow type and be compiled again by the first frame.
+  if (renderer.shadowMap?.type === THREE.PCFSoftShadowMap) renderer.shadowMap.type = THREE.PCFShadowMap;
   const waits: Array<Promise<unknown>> = [...(options.extra ?? [])];
   const seen = new Set<string>();
   for (const pass of options.passes) {

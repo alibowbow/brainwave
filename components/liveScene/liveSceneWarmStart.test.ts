@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe('warm start in a browser', () => {
-  it('paints before creating and initializing, prepares, then reports ready after two presented frames', async () => {
+  it('paints before creating and initializing, prepares, then reports ready once its first frame is presented', async () => {
     const { host, engines, create } = setup();
     const view = holder();
     host.acquire(view.holder);
@@ -87,9 +87,9 @@ describe('warm start in a browser', () => {
     expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
     expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
     await frame();
-    expect(engines[0].order).toEqual(['init', 'prepare', 'frame', 'frame']);
     expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
     await frame();
+    expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
     expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
     // The first frame holds while the poster over it dissolves, then animates.
     expect(engines[0].start).not.toHaveBeenCalled();
@@ -151,7 +151,7 @@ describe('warm start in a browser', () => {
     const view = holder();
     host.acquire(view.holder);
     await frame(); await frame(); await frame(); await frame();
-    expect(engines[0].renderFrame).toHaveBeenCalledTimes(2);
+    expect(engines[0].renderFrame).toHaveBeenCalledOnce();
     expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
   });
 

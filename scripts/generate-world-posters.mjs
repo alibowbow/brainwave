@@ -53,6 +53,9 @@ const capture = async ({ world, variant }) => {
       return document.querySelector('[data-state="failed"]') ? 'failed' : false;
     }, undefined, { polling: 250, timeout: 1_800_000 }).then(handle => handle.jsonValue());
     if (status !== 'ready') throw new Error(`world ${status}`);
+    // The poster is the rendered world only: the view's own controls and
+    // status text are live DOM over it in the app.
+    await page.addStyleTag({ content: '#stage button,#stage a,#stage input,#stage [role="button"],#stage [role="status"]{visibility:hidden!important}' });
     // Two more frames for the compositor, then capture what is on screen.
     await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     await page.waitForTimeout(300);

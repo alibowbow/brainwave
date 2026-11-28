@@ -1,5 +1,5 @@
 {
-  "tool": "components/immersiveWorlds/forest/qa/capture-hdr.mjs (isolated harness, vite build + preview on port 4320)",
+  "tool": "components/immersiveWorlds/forest/qa/capture-hdr.mjs (isolated harness, vite build + preview on port 4331)",
   "browser": "Headless Chromium 1243 (/opt/pw-browsers/chromium), --use-angle=swiftshader --enable-unsafe-swiftshader --ignore-gpu-blocklist",
   "viewports": {
     "desktop": [
@@ -55,130 +55,83 @@
     "errors": []
   },
   "after": {
-    "path": "HDR pipeline",
-    "query": "",
+    "path": "HDR pipeline, living brook and old-growth detail pass (2026-11-28)",
+    "query": "t=20",
     "activeFrames": 0,
     "captures": [
       {
         "viewport": "desktop",
         "width": 1280,
         "height": 800,
-        "file": "final3/hdr/forest-desktop.png",
-        "sha256": "f5301a92d46051f2a444169e9225f886ea9336d677373718ca4effbe7e64c8f2",
-        "elapsedMs": 174157,
+        "file": "brook/t20/forest-desktop.png",
+        "sha256": "26097a410193824f4996162739f3caeaa1eda7e3dc9cacc8740ca827c0c98664",
+        "elapsedMs": 135215,
         "frames": "1",
-        "time": "0.0000",
-        "canopyClusters": "27438",
+        "time": "20.0000",
+        "canopyClusters": "26954",
         "postReason": "native-half-float",
-        "post": {
-          "type": "half-float",
-          "msaa": 4,
-          "ao": true,
-          "volume": true,
-          "bloomLevels": 6
-        },
+        "post": "{\"type\":\"half-float\",\"msaa\":4,\"ao\":true,\"volume\":true,\"bloomLevels\":6,\"scale\":1}",
         "targetMode": "native-half-float",
-        "drawCalls": "119",
-        "triangles": "1852581"
+        "drawCalls": "125",
+        "triangles": "2266769"
       },
       {
         "viewport": "portrait",
         "width": 390,
         "height": 844,
-        "file": "final3/hdr/forest-portrait.png",
-        "sha256": "00795b9d7479779147e2e398b2cfe7efa1a734bfd06caa3ec17290252d06cf2f",
-        "elapsedMs": 116632,
+        "file": "brook/t20/forest-portrait.png",
+        "sha256": "e2381ea182a778198e694bd7f2681df6c081083f0212fee17d1076dddbfa62d3",
+        "elapsedMs": 77278,
         "frames": "1",
-        "time": "0.0000",
-        "canopyClusters": "27438",
+        "time": "20.0000",
+        "canopyClusters": "26954",
         "postReason": "native-half-float",
-        "post": {
-          "type": "half-float",
-          "msaa": 4,
-          "ao": true,
-          "volume": true,
-          "bloomLevels": 5
-        },
+        "post": "{\"type\":\"half-float\",\"msaa\":4,\"ao\":true,\"volume\":true,\"bloomLevels\":5,\"scale\":1}",
         "targetMode": "native-half-float",
-        "drawCalls": "95",
-        "triangles": "1820871"
-      }
-    ],
-    "errors": []
-  },
-  "afterDirectComparison": {
-    "path": "same scene, harness ?post=off (preferDirect)",
-    "query": "post=off",
-    "activeFrames": 0,
-    "captures": [
-      {
-        "viewport": "desktop",
-        "width": 1280,
-        "height": 800,
-        "file": "final3/direct/forest-desktop.png",
-        "sha256": "fcbc608a0b1c7ac24f28060337c14c6cb242af22cac8eb31790b9603325b35b7",
-        "elapsedMs": 179817,
-        "frames": "1",
-        "time": "0.0000",
-        "canopyClusters": "27438",
-        "postReason": "preferred-direct",
-        "post": "direct",
-        "targetMode": "native-half-float",
-        "drawCalls": "121",
-        "triangles": "1852603"
-      },
-      {
-        "viewport": "portrait",
-        "width": 390,
-        "height": 844,
-        "file": "final3/direct/forest-portrait.png",
-        "sha256": "09d06ff0b2fd8ad21e149b96e1ca2f59b39e8b1a632bc38df3576b3057ec5cfd",
-        "elapsedMs": 120201,
-        "frames": "1",
-        "time": "0.0000",
-        "canopyClusters": "27438",
-        "postReason": "preferred-direct",
-        "post": "direct",
-        "targetMode": "native-half-float",
-        "drawCalls": "99",
-        "triangles": "1820895"
+        "drawCalls": "105",
+        "triangles": "2251231"
       }
     ],
     "errors": []
   },
   "afterAnimated": {
-    "path": "HDR pipeline, animated",
-    "query": "",
-    "activeFrames": 8,
+    "path": "HDR pipeline, scene clock started later through the harness ?t= query (motion graded between two static frames)",
+    "query": "t=27",
+    "activeFrames": 0,
     "captures": [
+      {
+        "viewport": "desktop",
+        "width": 1280,
+        "height": 800,
+        "file": "brook/t27/forest-desktop.png",
+        "sha256": "fd2c8822034cfefa81582a3f6c3bf408e7519f4b4396f462f0464e1b46d6a41f",
+        "elapsedMs": 128448,
+        "frames": "1",
+        "time": "27.0000",
+        "canopyClusters": "26954",
+        "postReason": "native-half-float",
+        "post": "{\"type\":\"half-float\",\"msaa\":4,\"ao\":true,\"volume\":true,\"bloomLevels\":6,\"scale\":1}",
+        "targetMode": "native-half-float",
+        "drawCalls": "125",
+        "triangles": "2266769"
+      },
       {
         "viewport": "portrait",
         "width": 390,
         "height": 844,
-        "file": "final3/active/forest-portrait.png",
-        "sha256": "de49a0744da0ef91bf889dd040345d5b0ae4d1196b1cf8d73f2e4281ac6e697b",
-        "elapsedMs": 944308,
-        "frames": "12",
-        "time": "0.5000",
-        "canopyClusters": "27438",
+        "file": "brook/t27/forest-portrait.png",
+        "sha256": "68da7596e90ff501af1a5d4e853dd1021f5476325b21a4f9cf863b29ee39a04e",
+        "elapsedMs": 66846,
+        "frames": "1",
+        "time": "27.0000",
+        "canopyClusters": "26954",
         "postReason": "native-half-float",
-        "post": {
-          "type": "half-float",
-          "msaa": 4,
-          "ao": true,
-          "volume": true,
-          "bloomLevels": 5
-        },
+        "post": "{\"type\":\"half-float\",\"msaa\":4,\"ao\":true,\"volume\":true,\"bloomLevels\":5,\"scale\":1}",
         "targetMode": "native-half-float",
-        "drawCalls": "68",
-        "triangles": "1569925"
+        "drawCalls": "105",
+        "triangles": "2251231"
       }
     ],
-    "errors": [],
-    "changedPixelsVsStaticPortrait": {
-      "metric": "ImageMagick compare -metric AE -fuzz 2%",
-      "value": 67132,
-      "of": 329160
-    }
+    "errors": []
   }
 }

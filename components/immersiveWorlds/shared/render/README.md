@@ -12,7 +12,7 @@ console quality. Nothing here loads external models or textures.
 | `fabricSurface.ts` | Plain, twill, knit and velvet weaves in uv space with sheen and an anti-aliasing fade. |
 | `interiorSurface.ts` | Plaster and ceramic glaze, plus the `patchSurface` bump helper the other surfaces share. |
 | `barkSurface.ts` | Furrowed, plated bark with lichen, moss and rain wetness, for `treeGeometry` trunks. |
-| `treeGeometry.ts` / `foliageShading.ts` / `foliageTextures.ts` | Procedural branching trees with root flare and leaf-cluster cards; shared canopy-transmittance function (ground dapples and volume shafts agree), slow unsynchronised wind, leaf translucency, alpha that stays dense at distance; leaf, frond and bamboo atlases drawn in code. |
+| `treeGeometry.ts` / `foliageShading.ts` / `foliageTextures.ts` | Procedural branching trees with root flare and leaf-cluster cards; shared canopy-transmittance function (ground dapples and volume shafts agree), slow unsynchronised wind, leaf translucency, alpha that stays dense at distance; leaf, frond and bamboo atlases drawn in code. `layerCanopy` takes an optional `flicker` for fine, drifting leaf-scale dapples (off by default). |
 | `translucentSurface.ts` | Wrap light, thin-sheet transmission and back-glow for membranes, petals and fabric. |
 | `wetSurface.ts` / `rainStreaks.ts` | Rain-wet surfaces (darkening, puddles with ripple rings, dry zones under shelter); GPU rain at several depths with drips, splashes and eave runoff. |
 | `snowSurface.ts` / `snowFall.ts` | Settled snow with blue shade and facet glints; GPU snowfall in depth layers. |

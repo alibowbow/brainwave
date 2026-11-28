@@ -6,12 +6,12 @@ import { HdrPipeline } from '../shared/render/hdrPipeline';
 import { createTarget, disposeTarget } from '../shared/render/targets';
 import type { ForestInteraction } from './forestHost';
 import { createForestMaterials, createBroadleafPlant, createForegroundMaterials } from './botany';
-import { forestRandom, groundHeight, forestPixelRatio, FOREST_LOOK, FOREST_FEEL } from './forestMath';
+import { forestRandom, forestQaStartTime, groundHeight, forestPixelRatio, streamDistance, streamMask, FOREST_LOOK, FOREST_FEEL } from './forestMath';
 import { ForestFrameScheduler } from './forestFrameScheduler';
 import { createForestTargetPolicy, createForestEnvironment, configureForestReflectionTarget, checkForestFramebuffer, type ForestFramebufferCheck, type ForestTargetPolicy } from './forestRenderTargets';
 import { applyForestSurface, createCanopyCookie, createForestLightUniforms, createMistNoise, GLSL_CANOPY_LIGHT, SUN_COLOR, SUN_DIRECTION, SUN_INTENSITY, type CanopyCookie, type ForestLightUniforms } from './forestLight';
 import { createProbeScene, createSky, createForestVolume, disposeProbeScene, FOREST_POST, forestFog } from './forestAtmosphere';
-import { CanopyBuilder, WoodBuilder, createBarkMaterial, createCanopyMaterial, growLog, growSapling, growTree, type TreeSpec } from './forestTrees';
+import { CanopyBuilder, WoodBuilder, createBarkMaterial, createCanopyMaterial, growFallenBranches, growLog, growSapling, growTree, type TreeSpec } from './forestTrees';
 import { createCanopyAtlas, leafClusterGeometry } from './forestFoliage';
 import { createFloatingLeaves, createGroundGeometry, createGroundMaterial, createUndergrowth } from './forestUndergrowth';
 import { createForestStones } from './forestStones';
@@ -34,7 +34,7 @@ export class ForestEngine implements LiveSceneEngine {
   private look = new LookSpring(FOREST_LOOK, FOREST_FEEL);
   private rng = forestRandom();
   private clock = { value: 0 };
-  private time = 0;
+  private time = forestQaStartTime();
   private frame = 0;
   private scheduler: ForestFrameScheduler<{ dataUrl: string; width: number; height: number; time: number; method: 'same-task-webgl-png'; readbackMs: number }>;
   private requestedSize: { width: number; height: number; ratio: number } | null = null;
@@ -65,6 +65,7 @@ export class ForestEngine implements LiveSceneEngine {
   private cookie: CanopyCookie | null = null;
   private mist: THREE.Texture | null = null;
   private directOnly: THREE.Object3D[] = [];
+  private moteMaterial: THREE.ShaderMaterial | null = null;
 
   constructor(private canvas: HTMLCanvasElement, onContextLost: () => void, private options: ForestEngineOptions = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -239,7 +240,7 @@ export class ForestEngine implements LiveSceneEngine {
     const understory = forestRandom(3307);
     for (let i = 0; i < 26; i++) {
       const z = -7 - understory() * 34, x = (understory() - 0.5) * (16 + (-z) * 0.9);
-      if (Math.abs(x) < 1.2 && z > -12) continue;
+      if ((Math.abs(x) < 1.2 && z > -12) || (streamMask(z) > 0 && streamDistance(x, z) < 1.3)) continue;
       specs.push({ x, z, height: 6 + understory() * 6, radius: .1 + understory() * .1, detail: 1, seed: 3401 + i * 13, crownStart: 0.3 });
     }
     // The surrounding stand closes the woodland beyond the frustum.
@@ -255,10 +256,10 @@ export class ForestEngine implements LiveSceneEngine {
     for (let i = 0; i < 34; i++) {
       const angle = random() * Math.PI * 2, distance = 4.5 + random() * 24;
       const x = Math.cos(angle) * distance * 1.2, z = Math.sin(angle) * distance - 9;
-      if (z > 2 || Math.hypot((x + .18) / 2.55, (z + .55) / 3.45) < 1.5 || (Math.abs(x) < 2.2 && z > -6)) continue;
+      if (z > 2 || Math.hypot((x + .18) / 2.55, (z + .55) / 3.45) < 1.5 || (Math.abs(x) < 2.2 && z > -6) || (streamMask(z) > 0 && streamDistance(x, z) < 1.1)) continue;
       growSapling(x, z, 1.4 + random() * 3.2, 7001 + i, wood, canopy);
     }
-    const bark = createBarkMaterial(light, { key: 'trees', color: '#8a7f6c', moss: 0.8, upMoss: 0.7 });
+    const bark = createBarkMaterial(light, { key: 'trees', color: '#8a7f6c', moss: 0.55, upMoss: 0.7 });
     const trees = new THREE.Mesh(wood.build(), bark); trees.name = 'forest-trees';
     trees.castShadow = true; trees.receiveShadow = true; this.scene.add(trees);
     const atlas = createCanopyAtlas();
@@ -271,6 +272,7 @@ export class ForestEngine implements LiveSceneEngine {
     growLog(V(-4.7, groundHeight(-4.7, -5.95) + .1, -5.95), V(-0.85, groundHeight(-.85, -4.7) + .12, -4.7), .27, 61, logs);
     growLog(V(4.4, groundHeight(4.4, -11.5) + .15, -11.5), V(8.8, groundHeight(8.8, -9.2) + .2, -9.2), .34, 67, logs);
     growLog(V(-6.2, groundHeight(-6.2, -1.6) + .08, -1.6), V(-4.6, groundHeight(-4.6, 1.4) + .1, 1.4), .2, 71, logs, 1);
+    growFallenBranches(logs, forestRandom(5519), (x, z) => Math.hypot((x + .18) / 2.55, (z + .55) / 3.45) < 1.25 || (streamMask(z) > 0 && streamDistance(x, z) < 0.8) || (z > 1.6 && Math.abs(x) < 1.6));
     const logMesh = new THREE.Mesh(logs.build(), createBarkMaterial(light, { key: 'logs', color: '#7a6d58', moss: 0.6, upMoss: 1 }));
     logMesh.name = 'forest-fallen-wood'; logMesh.castShadow = true; logMesh.receiveShadow = true;
     this.scene.add(logMesh); this.solidSurfaces.push(logMesh);
@@ -279,7 +281,7 @@ export class ForestEngine implements LiveSceneEngine {
     this.scene.add(stones); this.solidSurfaces.push(stones.children[0]);
     this.addWater(light);
     this.scene.add(createFloatingLeaves(light, 811));
-    const undergrowth = createUndergrowth(light, 4411);
+    const undergrowth = createUndergrowth(light, 4411, layout.slice(0, 12).map(([x, z, , radius]) => [x, z, radius] as const));
     this.scene.add(undergrowth.group);
 
     // Large, physically near leaves frame the sitting place without blocking
@@ -414,21 +416,49 @@ export class ForestEngine implements LiveSceneEngine {
     }
   }
 
+  /**
+   * Dust, pollen and spores drifting through the sun shafts: they glow only
+   * inside a shaft, brightest looking into the sun (forward scattering), and
+   * the nearest few blur into soft discs. Slow, unsynchronised drift.
+   */
   private addMotes(light: ForestLightUniforms) {
+    const random=forestRandom(6151);
     const pos:number[]=[], phase:number[]=[];
-    for(let i=0;i<160;i++){pos.push((this.rng()-.5)*14,this.rng()*5+.4,1.5-this.rng()*22);phase.push(this.rng()*6.28);}
+    const shafts=[[0.35,-1.0],[2.4,-8.6],[-3.4,-12.8],[1.0,1.1],[-1.6,1.9],[1.9,2.6],[5.6,-16.5],[-1.0,-21.5]];
+    for(let i=0;i<900;i++){
+      // Most motes start inside a canopy gap's column of light; the rest anywhere near the seat.
+      let x:number,y:number,z:number;
+      if(i<640){
+        const [gx,gz]=shafts[i%shafts.length];const h=random()*6+.2;
+        x=gx+(random()-.5)*2.2+SUN_DIRECTION.x/SUN_DIRECTION.y*h;z=gz+(random()-.5)*2.2+SUN_DIRECTION.z/SUN_DIRECTION.y*h;y=h;
+      }else{x=(random()-.5)*9;y=random()*3.2+.3;z=3.6-random()*12;}
+      pos.push(x,y,z);phase.push(random()*6.28);
+    }
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('phase',new THREE.Float32BufferAttribute(phase,1));
     const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-      uniforms:{time:this.clock,uForestCookie:light.uForestCookie,uForestCookieRect:light.uForestCookieRect,uForestSun:light.uForestSun},
-      vertexShader:`uniform float time;attribute float phase;varying float fade;${GLSL_CANOPY_LIGHT}
-        void main(){vec3 p=position;p.x+=sin(time*.05+phase)*.4;p.y+=sin(time*.07+phase*1.3)*.25;p.z+=cos(time*.045+phase)*.35;
-        vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(16./-mv.z,1.,2.4);
-        fade=forestCanopyCookie(p)*(.35+.65*pow(max(0.,sin(phase*3.+time*.21)),2.));}`,
-      fragmentShader:`varying float fade;void main(){float a=1.-smoothstep(.1,.5,length(gl_PointCoord-.5));gl_FragColor=vec4(vec3(2.4,2.1,1.5)*a*fade,1.);
+      uniforms:{time:this.clock,uForestCookie:light.uForestCookie,uForestCookieRect:light.uForestCookieRect,uForestSun:light.uForestSun,uPixel:{value:1}},
+      vertexShader:`uniform float time;uniform float uPixel;attribute float phase;varying float fade;varying float soft;${GLSL_CANOPY_LIGHT}
+        void main(){vec3 p=position;
+          // A few centimetres a second: slow loops plus a faint updraft in the warm shafts.
+          float t=time+phase*40.;
+          p+=vec3(sin(t*.043+phase)*.45+sin(t*.11+phase*2.)*.08,mod(t*.012+phase*.3,1.)*.5-.25+sin(t*.07+phase*1.3)*.18,cos(t*.037+phase)*.4+cos(t*.13+phase*3.)*.07);
+          vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+          float dist=-mv.z;
+          // A 1-3 mm mote; out-of-focus close to the eye, where it spreads into a dim disc.
+          float size=(0.004+0.003*fract(phase*7.1))*projectionMatrix[1][1]*uPixel*0.5/dist*800.;
+          float blur=smoothstep(2.2,.5,dist)*14.;
+          gl_PointSize=clamp(size+blur,1.3,18.);
+          soft=clamp(blur/(size+blur),0.,1.);
+          vec3 view=normalize(p-cameraPosition);
+          float forward=pow(max(dot(view,uForestSun),0.),5.)*3.+.35;
+          float glint=.4+.6*pow(max(0.,sin(phase*3.+time*.31)),3.);
+          fade=forestCanopyCookie(p)*forward*glint*smoothstep(.4,3.,dist+.8)*mix(1.,.12,soft)/max(1.,gl_PointSize*gl_PointSize/9.);}`,
+      fragmentShader:`varying float fade;varying float soft;void main(){float r=length(gl_PointCoord-.5);float a=1.-smoothstep(mix(.12,.38,soft),.5,r);gl_FragColor=vec4(vec3(4.4,3.7,2.7)*a*fade,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
     });
+    this.moteMaterial=mat;
     const motes=new THREE.Points(g,mat);motes.name='forest-sunlit-motes';motes.frustumCulled=false;this.scene.add(motes);
   }
 
@@ -459,6 +489,7 @@ export class ForestEngine implements LiveSceneEngine {
     // Preserve the near pool + canopy in narrow folded screens, without zooming into a trunk.
     this.camera.fov=this.camera.aspect<.8?66:this.camera.aspect>2?45:55;this.camera.updateProjectionMatrix();
     this.canvas.dataset.dpr=String(this.renderer.getPixelRatio());
+    if(this.moteMaterial)this.moteMaterial.uniforms.uPixel.value=this.renderer.getPixelRatio()*next.height/800;
   }
 
   renderFrame(dt:number){

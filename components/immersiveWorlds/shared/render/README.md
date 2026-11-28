@@ -20,6 +20,8 @@ console quality. Nothing here loads external models or textures.
 | `skyNight.ts` | HDR night sky (gradient, Milky Way, phased moon, stars) and a radiance probe built from it. |
 | `noise.ts` / `glsl.ts` | The same PCG-hashed gradient noise on the CPU (geometry displacement) and GPU (shading), plus fBm and ridged variants. `GLSL_DEPTH` snaps depth reads to texel centres so half-resolution passes stay stable. |
 | `targets.ts` | Full-screen pass, render-target helpers, bloom chain sizes, MSAA choice. |
+| `chunks.ts` | Splits a merged or instanced mesh into compact pieces with the same triangles, attributes and material (`chunkMesh`, `chunkInstances`), so each pass culls what it cannot see. With `eye`, pieces are wedges around a seated camera's eye. |
+| `viewCulling.ts` | Culling for passes that can only show a known part of the scene: `EyeCulling` (a camera that turns but never moves: per-piece azimuth/elevation bounds, exact against the frustum's side planes; `attach` keeps shadow maps complete), `MirrorCulling` (a planar water mirror: scissors the reflection target to the water's mirrored screen rectangle and hides what cannot reach it or lies under the water) and `PortalCulling` (what is seen only through a window). |
 
 ## Adopting it in an engine
 

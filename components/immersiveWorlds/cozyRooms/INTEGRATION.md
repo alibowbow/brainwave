@@ -75,3 +75,5 @@ Daylight: a strong warm key sun (8.4) against the sky's fill, so sunlit and shad
 ## Source / rights
 
 All meshes, GLSL and CanvasTexture maps are authored for this group. No generated-image service was used and no external scene assets were downloaded. The public asset folder is intentionally empty. Both requested JEV galleries were actually inspected; concrete adopted and rejected principles, observations and rights limitations are recorded in `REFERENCES.md`. Existing installed Three.js/React are reused under the repository dependency licenses.
+
+Frame cost (2026-11-28): the winter lodge redraws its three shadow maps only when a resize moves props (the portrait switch), not on every same-layout resize, so the first frame no longer repeats the 1.6 M-triangle shadow pass drawn while the room probe was captured. Exterior meshes (snowfield, ranges, spruce stands) are split into compact pieces and each pass draws only those inside the window's screen rectangle (`shared/render/viewCulling.ts` `PortalCulling`).

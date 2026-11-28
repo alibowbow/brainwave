@@ -11,6 +11,8 @@ import { barkMaterial, growTree, limbGeometry } from '../render/trees';
 import { pebbleGeometry, streamBoulderGeometry, trimBuried } from '../render/stones';
 import { mossMaterial, mossShellGeometry } from '../render/moss';
 import { radianceProbe } from '../render/surfaces';
+import { chunkMesh } from '../../shared/render/chunks';
+import { EyeCulling } from '../../shared/render/viewCulling';
 
 /*
  * Original procedural Korean woodland stream (계곡) on a summer morning. The
@@ -23,6 +25,8 @@ import { radianceProbe } from '../render/surfaces';
  */
 
 const WATER_Y = 0.08;
+/** Ring spacing of branches and twigs (see TreeSpec.ringStep): every tree stands metres from the seat. */
+const LIMB_STEP = .35;
 const SUN_DIR = new THREE.Vector3(-0.42, 0.66, -0.62).normalize();
 const SUN = new THREE.Color(1.0, 0.9, 0.72);
 const SUN_TARGET = new THREE.Vector3(.4, 0, -7);
@@ -165,6 +169,9 @@ export function createSummerValley(renderer: THREE.WebGLRenderer): WorldScene {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color(1.2, 1.5, 1.7);
   const camera = new THREE.PerspectiveCamera(53, 1, 0.08, 120);
+  // The seat: the view turns a few degrees but never moves (resize() picks the seat per aspect).
+  const seat = new THREE.Vector3(.32, 1.3, 6.65);
+  const cones = new EyeCulling(seat);
   const clock = { value: 0 };
   const ripple = new THREE.Vector4(0, 0, -100, 0);
 
@@ -368,7 +375,10 @@ roughnessFactor = mix(0.95, 0.35, wet * shore);`)
   }
   const ground = new THREE.Mesh(groundGeometry, groundMaterial);
   ground.name = 'summer-valley-bed-and-banks'; ground.receiveShadow = true;
-  scene.add(ground);
+  // Large meshes are split into compact pieces with the same triangles, so the
+  // view (and the sun's shadow camera) draws only the pieces it can see.
+  const groundPieces = chunkMesh(ground, 2, { eye: seat });
+  scene.add(groundPieces); cones.add(groundPieces);
 
   // --- Stones. ----------------------------------------------------------------
   section(11);
@@ -438,19 +448,19 @@ roughnessFactor = mix(0.95, 0.35, wet * shore);`)
     const x = streamCenter(z) + side * (streamWidth(z) + 1.4 + random() * (i < 10 ? 4.5 : 17));
     const h = 8 + Math.pow(random(), .8) * 7;
     growTree({ base: new THREE.Vector3(x, groundHeight(x, z) - .05, z), height: h, radius: (i < 14 ? .22 : .14) + random() * (i < 14 ? .26 : .18), branches: 6,
-      crown: 1.5 + random() * .9, cardsPerCrown: 54, cardSize: [.55, .85], tint: canopyTint, spread: .3, lean: new THREE.Vector2(-side * (.05 + random() * .1), (random() - .5) * .1) }, random, limbs, crowns);
+      crown: 1.5 + random() * .9, cardsPerCrown: 54, cardSize: [.55, .85], tint: canopyTint, spread: .3, ringStep: LIMB_STEP, lean: new THREE.Vector2(-side * (.05 + random() * .1), (random() - .5) * .1) }, random, limbs, crowns);
   }
   for (let i = 0; i < 18; i++) {
     const z = -40 - random() * 12, x = streamCenter(z) + (random() * 2 - 1) * 14;
     growTree({ base: new THREE.Vector3(x, groundHeight(x, z) - .05, z), height: 9 + random() * 6, radius: .14 + random() * .14, branches: 5,
-      crown: 1.8 + random() * .8, cardsPerCrown: 30, cardSize: [.8, 1.2], tint: canopyTint, spread: .3 }, random, limbs, crowns);
+      crown: 1.8 + random() * .8, cardsPerCrown: 30, cardSize: [.8, 1.2], tint: canopyTint, spread: .3, ringStep: LIMB_STEP }, random, limbs, crowns);
   }
   // Hillside forest above the banks, so no bare slope shows between trunks.
   for (let i = 0; i < 70; i++) {
     const side = i % 2 ? 1 : -1, z = 8 - random() * 58;
     const x = streamCenter(z) + side * (streamWidth(z) + 11 + random() * 19);
     growTree({ base: new THREE.Vector3(x, groundHeight(x, z) - .05, z), height: 10 + random() * 6, radius: .16 + random() * .12, branches: 5,
-      crown: 2 + random() * .8, cardsPerCrown: 26, cardSize: [.9, 1.3], tint: canopyTint, spread: .32 }, random, limbs, crowns);
+      crown: 2 + random() * .8, cardsPerCrown: 26, cardSize: [.9, 1.3], tint: canopyTint, spread: .32, ringStep: LIMB_STEP }, random, limbs, crowns);
   }
   // Understory where the stream bends out of sight upstream.
   for (let i = 0; i < 40; i++) {
@@ -479,18 +489,20 @@ roughnessFactor = mix(0.95, 0.35, wet * shore);`)
   const trunks = new THREE.Mesh(mergeGeometries(limbs), bark);
   limbs.forEach(g => g.dispose());
   trunks.name = 'summer-valley-trees'; trunks.castShadow = true; trunks.receiveShadow = true;
-  scene.add(trunks);
+  const trunkPieces = chunkMesh(trunks, 3, { eye: seat });
+  scene.add(trunkPieces); cones.add(trunkPieces);
   const atlas = leafAtlas({ seed: 314, variants: 2, hsl: [.24, .55, .42], jitter: [.05, .15, .12], twigColor: '#5a4a34', leavesPerTwig: 10 });
   const sunThroughLeaves = SUN.clone().multiplyScalar(5);
   // Sprig cards closer than a few metres to the seat would read as cut-outs.
-  const seat = new THREE.Vector3(.3, 1.3, 6.7);
-  const visibleCrowns = crowns.filter(crown => crown.centre.distanceTo(seat) > 5.5 + crown.radii.x * .5);
+  const cardSeat = new THREE.Vector3(.3, 1.3, 6.7);
+  const visibleCrowns = crowns.filter(crown => crown.centre.distanceTo(cardSeat) > 5.5 + crown.radii.x * .5);
   const leaves = new THREE.Mesh(crownGeometry(visibleCrowns, 977, 2), applyFoliage(
     new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, alphaTest: .45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .72 }),
     { key: 'valley-crowns', time: clock, lightDirection: SUN_DIR, lightColor: sunThroughLeaves, translucency: .9, wind: .06, crownNormals: true, specular: .5 },
   ));
   leaves.name = 'summer-valley-leaves'; leaves.receiveShadow = true;
-  scene.add(leaves);
+  const leafPieces = chunkMesh(leaves, 3, { margin: .3, eye: seat });
+  scene.add(leafPieces); cones.add(leafPieces, .3);
 
   // --- Forested ridges beyond the valley's end: layers of aerial perspective.
   section(29);
@@ -600,7 +612,9 @@ roughnessFactor = mix(0.95, 0.35, wet * shore);`)
   }));
   plantGeometries.forEach(g => g.dispose());
   plants.name = 'summer-valley-ferns-and-grass'; plants.castShadow = true; plants.receiveShadow = true;
-  scene.add(plants);
+  const plantPieces = chunkMesh(plants, 2, { margin: .15, eye: seat });
+  scene.add(plantPieces); cones.add(plantPieces, .15);
+  cones.attach(renderer, scene, camera);
 
   // --- Water: lit, flowing, clear; transmits the bed by depth and Fresnel. ---
   const wakeRocks = boulders.filter(([x, , z, sx]) => Math.abs(x - streamCenter(z)) < streamWidth(z) + sx * .5 && z > -24).slice(0, 8)
@@ -845,6 +859,7 @@ float waterAlpha;
     camera.position.set(portrait ? .2 : .32, portrait ? 1.42 : 1.3, portrait ? 6.95 : 6.65);
     camera.lookAt(portrait ? .05 : -.3, portrait ? .16 : .78, portrait ? -3 : -8);
     camera.updateProjectionMatrix();
+    cones.setEye(camera.position);
   }
   resize(16, 9);
   return {

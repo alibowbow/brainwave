@@ -18,9 +18,10 @@ const inBrook = (x: number, z: number, margin = 0.55) => streamMask(z) > 0.2 && 
 
 const TAU = Math.PI * 2;
 
-/** Ground under the seat and out to the far trees: denser near the camera. */
-export function createGroundGeometry() {
-  const columns = 220, rows = 250;
+/** Ground under the seat and out to the far trees: denser near the camera. A
+ * coarser grid of the same surface serves the pool's mirror, which sees the
+ * banks only as slivers through moving ripples. */
+export function createGroundGeometry(columns = 220, rows = 250) {
   const positions: number[] = [], indices: number[] = [];
   for (let r = 0; r <= rows; r++) {
     const v = r / rows;

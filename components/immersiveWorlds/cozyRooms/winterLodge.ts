@@ -14,6 +14,8 @@ import { createSnowfall } from '../shared/render/snowFall';
 import { roundedBlock } from './roomTrim';
 import { FROST_FRAGMENT, SPRUCE_FRAGMENT, SPRUCE_VERTEX, spruceGeometry } from './winterView';
 import { fbm3, noise3, seeded } from '../shared/render/noise';
+import { chunkInstances, chunkMesh } from '../shared/render/chunks';
+import { PortalCulling } from '../shared/render/viewCulling';
 
 /*
  * 겨울 산장: seated in a log cabin at blue hour, facing a wide window onto a
@@ -342,7 +344,12 @@ export function createWinterLodgeWorld(): WorldBuild {
     fp.setXYZ(i, x, terrainY(x, z), z);
   }
   field.computeVertexNormals();
-  const ground = new THREE.Mesh(field, snowMaterial); ground.name = 'lodge-snowfield'; scene.add(ground);
+  const ground = new THREE.Mesh(field, snowMaterial); ground.name = 'lodge-snowfield';
+  // Everything outside is seen only through the window: exterior meshes are
+  // split into compact pieces and each pass draws only those inside the
+  // window's screen rectangle (the log walls hide the rest).
+  const outside: THREE.Object3D[] = [chunkMesh(ground, 3)];
+  scene.add(outside[0]);
   const ledge = new THREE.Mesh(ledgeSnow, snowMaterial); ledge.position.set(WINDOW.cx, 0, -5.28); scene.add(ledge);
   // Mountain ranges with alpenglow on the high slopes.
   const mountainMaterial = exterior(MOUNTAIN_FRAGMENT, { uSkyLight: { value: new THREE.Vector3(SKY.r, SKY.g, SKY.b).multiplyScalar(0.5) }, uSun: { value: new THREE.Vector3(0.2, 0.25, 1).normalize() }, uGlowLow: { value: 22 }, uGlowHigh: { value: 40 } });
@@ -358,7 +365,7 @@ export function createWinterLodgeWorld(): WorldBuild {
       p.setXYZ(i, x, y, z + p.getZ(i));
     }
     g.computeVertexNormals();
-    scene.add(new THREE.Mesh(g, mountainMaterial));
+    const range = new THREE.Mesh(g, mountainMaterial); scene.add(range); outside.push(range);
   });
   // Snow-laden spruces in three depth layers: a few big trees on the shoulder, a dense
   // forest down the valley and far silhouettes on the opposite slopes, each fading into the air.
@@ -387,8 +394,10 @@ export function createWinterLodgeWorld(): WorldBuild {
     shapes.forEach((shape, i) => {
       const mesh = new THREE.InstancedMesh(shape, spruceMaterial, matrices[i].length);
       matrices[i].forEach((m, j) => mesh.setMatrixAt(j, m));
-      mesh.frustumCulled = false; mesh.castShadow = false; mesh.receiveShadow = false; mesh.name = `lodge-spruce-${li}`;
-      scene.add(mesh); spruceMeshes.push(mesh);
+      mesh.castShadow = false; mesh.receiveShadow = false; mesh.name = `lodge-spruce-${li}`;
+      // Compact stands (bounds grown for the sway) cull against the view and the window.
+      const stands = chunkInstances(mesh, li === 0 ? 2 : 3, { margin: 1 });
+      scene.add(stands); outside.push(stands); spruceMeshes.push(mesh);
     });
   });
   // Falling snow at three depths, outside the glass only; flakes near the window catch the lamplight.
@@ -623,11 +632,16 @@ export function createWinterLodgeWorld(): WorldBuild {
   // Exterior meshes and moving parts stay out of shadow casting and batching.
   for (const object of [ground, ledge, sky, flakes, pane, frost]) { object.castShadow = false; }
 
+  const portal = new PortalCulling([0, 1, 2, 3].map(i => new THREE.Vector3(WINDOW.cx + (i & 1 ? .5 : -.5) * WINDOW.width, i & 2 ? WINDOW.y1 : WINDOW.y0, WINDOW.z)), outside);
+  scene.onBeforeRender = (_renderer, _scene, camera) => portal.begin(camera);
+  scene.onAfterRender = () => portal.end();
+
   let probe: THREE.WebGLRenderTarget | null = null;
   const applyLamp = () => {
     lampDown.intensity = lampOn ? 12 : 1.5; lampGlow.intensity = lampOn ? 6 : 0.8;
     linenShade.emissiveIntensity = lampOn ? 1.1 : 0.15; bulb.visible = lampOn;
   };
+  let layout: boolean | null = null;
   function resize(aspect: number) {
     camera.aspect = aspect;
     const portrait = aspect < 0.8;
@@ -638,8 +652,9 @@ export function createWinterLodgeWorld(): WorldBuild {
     else if (aspect < 1.25) { camera.fov = 53; camera.position.set(-0.13, 1.71, 3.56); camera.lookAt(-0.14, 1.57, -3.5); }
     else { camera.fov = 50; camera.position.set(0.06, 1.73, 3.52); camera.lookAt(-0.08, 1.52, -3.6); }
     camera.updateProjectionMatrix();
-    // Moved props need their shadows redrawn once.
-    lampDown.shadow.needsUpdate = true; windowLight.shadow.needsUpdate = true; fire.light.shadow.needsUpdate = true;
+    // Moved props need their shadows redrawn once. Only the portrait switch
+    // moves them; a same-layout resize keeps the maps already drawn.
+    if (layout !== portrait) { lampDown.shadow.needsUpdate = true; windowLight.shadow.needsUpdate = true; fire.light.shadow.needsUpdate = true; layout = portrait; }
   }
   resize(1.6);
   return {

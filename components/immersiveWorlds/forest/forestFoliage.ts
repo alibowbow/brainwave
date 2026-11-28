@@ -263,9 +263,9 @@ export function grassClumpGeometry(blades = 7, seed = 3) {
 }
 
 /** A fallen leaf: ovate outline, raised midrib and a slight curl, lying on +y (unit length along z). */
-export function litterLeafGeometry(curl = 0.12) {
+/** A curled fallen leaf. `rows`/`columns` set its tessellation (fewer for leaves a few pixels wide). */
+export function litterLeafGeometry(curl = 0.12, rows = 5, columns = 4) {
   const positions: number[] = [], uvs: number[] = [], indices: number[] = [];
-  const rows = 5, columns = 4;
   for (let r = 0; r <= rows; r++) {
     const t = r / rows;
     const half = Math.pow(Math.sin(Math.PI * Math.pow(t, 0.85)), 0.9) * 0.24 + 0.004;

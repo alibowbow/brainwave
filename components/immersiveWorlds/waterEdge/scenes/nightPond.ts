@@ -10,6 +10,8 @@ import { applyFoliage, crownGeometry, leafAtlas, type Crown } from '../render/fo
 import { barkMaterial, growTree, limbGeometry } from '../render/trees';
 import { boulderGeometry, pebbleGeometry } from '../render/stones';
 import { radianceProbe, reflectiveSurface } from '../render/surfaces';
+import { chunkInstances, chunkMesh } from '../../shared/render/chunks';
+import { EyeCulling, MirrorCulling } from '../../shared/render/viewCulling';
 import { PondLife, RING_SLOTS, TAP_SLOTS, WATER_FRAGMENT, WATER_VERTEX, bakeGustTexture, bakePondMap, bakeRippleTexture, createDrift, trainField } from './nightPondWater';
 
 /*
@@ -150,6 +152,15 @@ export function createNightPond(renderer: THREE.WebGLRenderer): WorldScene {
   const camera = new THREE.PerspectiveCamera(51, 1, 0.08, 150);
   camera.position.set(0, 0.97, 4.8);
   camera.lookAt(0, -.6, -7);
+  // The seat only turns: big meshes are split by direction from it and culled
+  // by direction, for the view and for the pond's mirror (water at y = 0).
+  const seat = camera.position.clone();
+  const cones = new EyeCulling(seat, 0);
+  const pieces = (mesh: THREE.Mesh, depth: number, margin = 0) => {
+    const group = (mesh as THREE.InstancedMesh).isInstancedMesh ? chunkInstances(mesh as THREE.InstancedMesh, depth, { margin, eye: seat }) : chunkMesh(mesh, depth, { margin, eye: seat });
+    cones.add(group, margin);
+    return group;
+  };
   // Each section draws from its own stream, so tuning one never reshuffles another.
   let stream = seeded(173921);
   const random = () => stream();
@@ -268,7 +279,7 @@ material.specularColor *= mix(1.0, 0.5, grassy);`)
   groundMaterial.customProgramCacheKey = () => 'night-pond-ground-v2';
   const ground = new THREE.Mesh(groundGeometry, groundMaterial);
   ground.name = 'night-pond-banks-and-bed'; ground.receiveShadow = true;
-  scene.add(ground);
+  scene.add(pieces(ground, 2));
 
   // --- Water: planar mirror, wind ripples, rings, moon glitter (nightPondWater). -
   const mistMoon = new THREE.Vector3(MOON_LIGHT.r, MOON_LIGHT.g, MOON_LIGHT.b).multiplyScalar(.05), mistAmbient = new THREE.Vector3(.005, .008, .012), mist = .05;
@@ -300,6 +311,18 @@ material.specularColor *= mix(1.0, 0.5, grassy);`)
   water.name = 'night-pond-water';
   water.rotation.x = -Math.PI / 2; water.position.set(0, 0, -16); water.renderOrder = 2;
   scene.add(water);
+  {
+    // The mirror is sampled only where the pond shows on screen (lookups
+    // follow the rippled reflected ray, hence the wide margin).
+    water.updateMatrixWorld();
+    const footprint = [[-40, -46], [40, -46], [-40, 46], [40, 46]].map(([x, y]) => new THREE.Vector3(x, y, 0).applyMatrix4(water.matrixWorld));
+    const mirror = new MirrorCulling({ level: 0, footprint, margin: .25 });
+    const reflect = water.onBeforeRender;
+    water.onBeforeRender = function (live, liveScene, view, ...rest) {
+      mirror.begin(liveScene, view, water.getRenderTarget(), object => object === water, cones);
+      try { reflect.call(this, live, liveScene, view, ...rest); } finally { mirror.end(cones); }
+    };
+  }
 
   section(11);
   // --- Stones: half-drowned boulders and a pebbled margin. --------------------
@@ -495,7 +518,7 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
   const plants = new THREE.Mesh(mergeGeometries(plantGeometries), plantMaterial);
   plantGeometries.forEach(g => g.dispose());
   plants.name = 'night-pond-reeds-and-sedges'; plants.castShadow = true; plants.receiveShadow = true;
-  scene.add(plants);
+  scene.add(pieces(plants, 2, .15));
 
   section(41);
   // --- Water lily flowers: layered cupped petals, translucent toward the moon. -
@@ -567,7 +590,7 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
   const branches = new THREE.Mesh(mergeGeometries(limbs), bark);
   limbs.forEach(g => g.dispose());
   branches.name = 'night-pond-tree-limbs'; branches.castShadow = true; branches.receiveShadow = true;
-  scene.add(branches);
+  scene.add(pieces(branches, 2));
   const atlas = leafAtlas({ seed: 77, variants: 2, hsl: [.25, .38, .36], jitter: [.04, .12, .1], twigColor: '#3a3226' });
   const foliageMaterial = applyFoliage(new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, alphaTest: .45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .78 }), {
     key: 'night-pond-crowns', time, lightDirection: MOON, lightColor: MOON_LIGHT.clone().multiplyScalar(2.6), translucency: 1.2, wind: .05, crownNormals: true, specular: .12,
@@ -575,7 +598,8 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
   const foliage = new THREE.Mesh(crownGeometry(crowns, 4401, 2), foliageMaterial);
   foliage.name = 'night-pond-leaf-crowns'; foliage.castShadow = true; foliage.receiveShadow = true;
   foliage.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map: atlas, alphaTest: .45, side: THREE.DoubleSide });
-  scene.add(foliage);
+  scene.add(pieces(foliage, 2, .3));
+  cones.attach(renderer, scene, camera);
 
   section(67);
   // --- Fireflies: slow, unsynchronised breathing glows. -----------------------
@@ -651,6 +675,7 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
       camera.position.set(0, portrait ? 1.02 : .97, 4.8);
       camera.lookAt(portrait ? .1 : 0, portrait ? -1.35 : -.6, portrait ? -5 : -7);
       camera.updateProjectionMatrix();
+      cones.setEye(camera.position);
     },
     update(t) {
       time.value = t; waterUniforms.uTime.value = t;

@@ -35,3 +35,5 @@ Audio recommendations for the shared engine:
 ## QA separation
 
 `qa/` contains the isolated harness, screenshot tests, evidence and build instructions. It is not a production asset directory or an application route. Do not import it into the app or copy its PNG evidence into the production public tree. App `build` alone cannot test these unintegrated entries; use the isolated harness build as well. See `qa/README.md` and the final evidence JSON for exact commands, source hashes and limitations.
+
+Frame cost (2026-11-28): the temple's sun shadow no longer redraws every frame. Its map refreshes at 8 Hz while the bell, striker, chime and maple sway by centimetres (millimetre steps, under a texel), every frame while a struck bell or chime swings, and on resize. The baked static meshes are split into wedges around the seat (`shared/render/chunks.ts`) and culled by direction (`EyeCulling`). A typical frame went from about 1.13 M triangles (shadow included) to about 0.61 M; captures match the previous ones to the pixel.

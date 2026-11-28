@@ -4,10 +4,10 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createBotanyMaterials, createPlant, type PlantKind } from './botany';
 import { createRockMaterial } from '../shared/render/rockSurface';
 import { boulderGeometry } from '../shared/render/rockGeometry';
-import { fbm3, noise3, ridged3 } from '../shared/render/noise';
+import { vfbm3 as fbm3, vnoise3 as noise3, vridged3 as ridged3, vfbm3 } from './fastNoise';
 import { COSMIC_SUN_COLOR, COSMIC_SUN_DIRECTION, COSMIC_SUN_IRRADIANCE } from './sky';
-import { createIslandSet, type IslandSpec } from './islands';
-import { createVegetationMaterials, createGlowLights, addGlowLighting, addGrass, addVine, VegetationBuffer } from './vegetation';
+import { buildIslandSet, type IslandSpec } from './islands';
+import { createVegetationMaterials, createGlowLights, addGlowLighting, addGrass, addVine, GrassField, VegetationBuffer, type GrassSample } from './vegetation';
 import { createGlowFlora, type GlowPlanting } from './glowFlora';
 
 /** Every texture and mesh here is generated locally; no downloaded artwork. */
@@ -198,8 +198,13 @@ export interface CosmicGardenOptions {
   noise: THREE.Data3DTexture;
 }
 
-/** A seated terrace: stone continues behind the camera; the basin is below eye level. */
-export function createGarden(options: CosmicGardenOptions) {
+/**
+ * A seated terrace: stone continues behind the camera; the basin is below eye
+ * level. Built in stages: the generator yields a stage name after each step,
+ * so `createGardenAsync` can give the browser a frame in between (no long
+ * main-thread stall while the world loads). `createGarden` runs it at once.
+ */
+function* buildGarden(options: CosmicGardenOptions) {
   const group = new THREE.Group(); group.name = 'cosmic-living-terrace';
   const glow = createGlowLights();
   const terraceRock = addGlowLighting(createRockMaterial('#7f7a6f', {
@@ -224,12 +229,25 @@ export function createGarden(options: CosmicGardenOptions) {
   const random = seededRandom(81102);
   const sunRadiance = COSMIC_SUN_COLOR.clone().multiplyScalar(COSMIC_SUN_IRRADIANCE / Math.PI);
   const vegetation = createVegetationMaterials({ sun: COSMIC_SUN_DIRECTION, sunRadiance, glow });
+  let flora: ReturnType<typeof createGlowFlora> | null = null;
+  let water: Reflector | null = null;
+  let completed = false;
+  const release = () => {
+    plants.forEach(p => p.dispose()); botany.dispose();
+    flora?.dispose(); vegetation.dispose();
+    geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose());
+    water?.dispose(); group.clear();
+  };
+  try {
+  yield 'materials';
 
-  // Boulder shapes at three levels of detail, normalised to a unit box.
-  const big = [11, 12, 13].map(seed => boulderGeometry(seed, 4));
-  const medium = [21, 22, 23, 24].map(seed => boulderGeometry(seed, 3));
-  const small = [31, 32, 33].map(seed => boulderGeometry(seed, 2));
+  // Boulder shapes at three levels of detail, normalised to a unit box
+  // (device-independent, so kept for the next visit).
+  const big = [11, 12, 13].map(seed => cachedBoulder(seed, 3));
+  const medium = [21, 22, 23, 24].map(seed => cachedBoulder(seed, 3));
+  const small = [31, 32, 33].map(seed => cachedBoulder(seed, 2));
   geometries.push(...big, ...medium, ...small);
+  yield 'boulders';
   const rock = (parent: THREE.Object3D, position: number[], scale: number[], material: THREE.Material, seed: number) => {
     const size = Math.max(scale[0], scale[2]);
     const shapes = size > .9 ? big : size > .28 ? medium : small;
@@ -239,10 +257,18 @@ export function createGarden(options: CosmicGardenOptions) {
     m.castShadow = true; m.receiveShadow = true; m.userData.cosmicStone = true; parent.add(m); return m;
   };
   let ground: ((x: number, z: number) => number) | null = null;
+  // Each species is grown in two variants; repeats share their geometry,
+  // turned and scaled differently (growing every plant took a third of the load).
+  const grown = new Map<string, ReturnType<typeof createPlant>>();
   const plant = (kind: PlantKind, x: number, z: number, scale: number, seed: number) => {
     // Plants follow the actual ground height and cast (baked) shadows across it.
     const y = (ground ? ground(x, z) : 0) - .03;
-    const p = createPlant(kind, seed, botany); p.group.position.set(x, y, z); p.group.scale.setScalar(scale); p.group.rotation.y = seed * .79;
+    // Ferns are the most numerous and get two variants; the others one.
+    const variant = kind === 'fern' ? `${kind}-${seed % 2}` : kind;
+    let p = grown.get(variant);
+    if (p) p = sharePlant(p);
+    else { p = createPlant(kind, 120 + (seed % 2) + KIND_SEED[kind], botany); grown.set(variant, p); }
+    p.group.position.set(x, y, z); p.group.scale.setScalar(scale); p.group.rotation.y = seed * .79;
     group.add(p.group);
     p.group.userData.nearPosition = { x, z }; p.group.traverse(o => { o.castShadow = true; });
     // Plants on the near side of the pond never appear in its reflection.
@@ -263,9 +289,10 @@ export function createGarden(options: CosmicGardenOptions) {
   ground = (x, z) => terraceShape.heightAt(x, z - .8);
   // Planting samples the ground tens of thousands of times: a baked height
   // grid (bilinear) keeps start-up cheap; placement only needs centimetres.
-  const GRID = 160, GX0 = -7.6, GZ0 = -7.0, GSTEP = 15.2 / (GRID - 1);
+  const GRID = 112, GX0 = -7.6, GZ0 = -7.0, GSTEP = 15.2 / (GRID - 1);
   const heights = new Float32Array(GRID * GRID);
   for (let j = 0; j < GRID; j++) for (let i = 0; i < GRID; i++) heights[j * GRID + i] = terraceShape.heightAt(GX0 + i * GSTEP, GZ0 + j * GSTEP - .8);
+  yield 'terrace';
   const groundAt = (x: number, z: number) => {
     const u = THREE.MathUtils.clamp((x - GX0) / GSTEP, 0, GRID - 1.001), v = THREE.MathUtils.clamp((z - GZ0) / GSTEP, 0, GRID - 1.001);
     const i = Math.floor(u), j = Math.floor(v), fu = u - i, fv = v - j, k = j * GRID + i;
@@ -292,6 +319,7 @@ export function createGarden(options: CosmicGardenOptions) {
     rock(group, [POND.x + Math.cos(a) * r, -.56 + random() * .05, POND.z + Math.sin(a) * r * 1.1],
       [.07 + random() * .12, .03 + random() * .03, .06 + random() * .12], rimRock, i + 3);
   }
+  yield 'stones';
   // Close, asymmetric foreground: ferns and broad fronds frame the seat; the
   // glowing flora gathers at the water's edge.
   const near: [PlantKind, number, number, number][] = [
@@ -313,53 +341,64 @@ export function createGarden(options: CosmicGardenOptions) {
     rock(group, [x, groundAt(x, z) + .01, z], [.22 + random() * .3, .07 + random() * .07, .2 + random() * .32], terraceRock, i + 7);
   }
 
+  yield 'plants';
   // A living carpet on the terrace: short, dense grass that follows the ground,
   // thinning to moss and bare stone in patches and leaving the rim stones clear.
   const inPond = (x: number, z: number, margin: number) => ((x - POND.x) / (POND.rx + margin)) ** 2 + ((z - POND.z) / (POND.rz + margin)) ** 2 < 1;
-  const terraceGrass = (u: number, v: number) => {
+  const terraceGrass = (u: number, v: number, out: GrassSample) => {
     const x = (u - .5) * 14.6, z = -6.9 + v * 12.6;
-    if (terraceShape.inside(x, z - .8) > .965 || inPond(x, z, .32)) return null;
-    const y = groundAt(x, z);
-    const e = .05;
-    const normal = new THREE.Vector3(groundAt(x - e, z) - groundAt(x + e, z), 2 * e, groundAt(x, z - e) - groundAt(x, z + e)).normalize();
-    const patch = fbm3(x * .42 + 3.1, 0.7, z * .42, 3);
+    if (terraceShape.inside(x, z - .8) > .965 || inPond(x, z, .32)) return false;
+    const e = .08;
+    const gx = groundAt(x - e, z) - groundAt(x + e, z), gz = groundAt(x, z - e) - groundAt(x, z + e), inv = 1 / Math.hypot(gx, 2 * e, gz);
+    const patch = vfbm3(x * .42 + 3.1, 0.7, z * .42, 3);
     // Thinner on the damp basin slope, fuller toward the plantings.
     const nearWater = inPond(x, z, .9) ? .55 : 1;
-    return { position: new THREE.Vector3(x, y - .02, z), normal, density: THREE.MathUtils.clamp((.95 - patch * 1.2) * nearWater, .12, 1), dry: THREE.MathUtils.clamp(patch + .15, 0, 1) };
+    out.x = x; out.y = groundAt(x, z) - .02; out.z = z;
+    out.nx = gx * inv; out.ny = 2 * e * inv; out.nz = gz * inv;
+    out.density = THREE.MathUtils.clamp((.95 - patch * 1.2) * nearWater, .12, 1); out.dry = THREE.MathUtils.clamp(patch + .15, 0, 1);
+    return true;
   };
-  const farGrass = new VegetationBuffer(), nearGrass = new VegetationBuffer();
+  const farGrass = new GrassField(), nearGrass = new GrassField(), farVines = new VegetationBuffer();
   const grassPalette = {
     root: new THREE.Color(.020, .034, .016), mid: new THREE.Color(.070, .125, .042),
     tip: new THREE.Color(.17, .24, .08), dry: new THREE.Color(.25, .22, .10),
   };
   // Beyond the pond (and so in its reflection) and in front of it (not reflected).
-  addGrass(farGrass, { seed: 71, count: 11000, sample: (u, v) => { const hit = terraceGrass(u, v * .42); return hit && hit.position.z < POND.z - .4 ? hit : null; }, height: [.06, .22], width: [.02, .036], sway: .025, palette: grassPalette });
-  addGrass(nearGrass, { seed: 72, count: 15000, sample: (u, v) => { const hit = terraceGrass(u, .3 + v * .7); return hit && hit.position.z >= POND.z - .4 ? hit : null; }, height: [.06, .24], width: [.02, .036], sway: .025, palette: grassPalette });
+  addGrass(farGrass, { seed: 71, count: 11000, sample: (u, v, out) => terraceGrass(u, v * .42, out) && out.z < POND.z - .4, height: [.06, .22], width: [.02, .036], sway: .025, palette: grassPalette });
+  addGrass(nearGrass, { seed: 72, count: 15000, sample: (u, v, out) => terraceGrass(u, .3 + v * .7, out) && out.z >= POND.z - .4, height: [.06, .24], width: [.02, .036], sway: .025, palette: grassPalette });
   // The terrace's own far edge: a ragged fringe and vines spill into the void.
   for (let i = 0; i < 26; i++) {
     const angle = -Math.PI * (.12 + .76 * i / 26) + (random() - .5) * .05;
     const r = terraceShape.outlineAt(angle) * .99;
     const x = Math.cos(angle) * r, z = Math.sin(angle) * r + .8;
     const outward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-    addVine(farGrass, { seed: 900 + i, start: new THREE.Vector3(x, groundAt(x, z) - .08, z), outward, length: 1.2 + random() * 3.2, leafSize: .07, sway: .05,
+    addVine(farVines, { seed: 900 + i, start: new THREE.Vector3(x, groundAt(x, z) - .08, z), outward, length: 1.2 + random() * 3.2, leafSize: .07, sway: .05,
       leafColor: new THREE.Color(.035, .07, .03), stemColor: new THREE.Color(.045, .055, .03), wallDistance: t => -.08 * Math.min(1, t * 4) + .1 * t });
   }
   addGrass(farGrass, {
     seed: 73, count: 1400, height: [.16, .36], width: [.016, .028], sway: .04, palette: grassPalette,
-    sample: (u, v) => {
+    sample: (u, v, out) => {
       const angle = -Math.PI * (.08 + .84 * u), rr = .955 + .04 * v;
-      const r = terraceShape.outlineAt(angle) * rr;
-      const x = Math.cos(angle) * r, z = Math.sin(angle) * r + .8;
-      return { position: new THREE.Vector3(x, groundAt(x, z) - .02, z), normal: new THREE.Vector3(Math.cos(angle) * .7, .7, Math.sin(angle) * .7).normalize() };
+      const r = terraceShape.outlineAt(angle) * rr, c = Math.cos(angle), sn = Math.sin(angle);
+      out.x = c * r; out.z = sn * r + .8; out.y = groundAt(out.x, out.z) - .02;
+      out.nx = c * Math.SQRT1_2; out.ny = Math.SQRT1_2; out.nz = sn * Math.SQRT1_2;
+      return true;
     },
-    lean: p => new THREE.Vector3(p.x, -1.2, p.z - .8).normalize(),
+    lean: (x, _y, z, out) => { out.set(x, -1.2, z - .8).normalize(); return true; },
   });
-  for (const [buffer, layer, name] of [[farGrass, 0, 'cosmic-terrace-grass-far'], [nearGrass, COSMIC_DETAIL_LAYER, 'cosmic-terrace-grass-near']] as const) {
-    const geometry = buffer.geometry(); geometries.push(geometry);
-    const mesh = new THREE.Mesh(geometry, vegetation.foliage);
+  for (const [field, layer, name] of [[farGrass, 0, 'cosmic-terrace-grass-far'], [nearGrass, COSMIC_DETAIL_LAYER, 'cosmic-terrace-grass-near']] as const) {
+    const geometry = field.geometry(); geometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, vegetation.grass);
     mesh.name = name; mesh.receiveShadow = true; mesh.layers.set(layer);
     group.add(mesh);
   }
+  {
+    const geometry = farVines.geometry(); geometries.push(geometry);
+    const mesh = new THREE.Mesh(geometry, vegetation.foliage);
+    mesh.name = 'cosmic-terrace-edge-vines'; mesh.receiveShadow = true;
+    group.add(mesh);
+  }
+  yield 'grass';
 
   // Bioluminescent flora along the water's edge and among the foreground plants.
   const plantings: GlowPlanting[] = [
@@ -377,9 +416,14 @@ export function createGarden(options: CosmicGardenOptions) {
     { kind: 'tendrils', x: -3.65, z: -1.65, scale: 1.2, seed: 33, hue: 3 },
     { kind: 'tendrils', x: 3.45, z: -.25, scale: 1.1, seed: 34, hue: 0 },
     { kind: 'tendrils', x: -.55, z: 2.95, scale: .9, seed: 35, hue: 1 },
+    // The left side of the frame faces away from the star: a warm lantern and
+    // cool caps there light it from within instead of a flat fill.
+    { kind: 'lantern', x: -2.55, z: 1.75, scale: 1.15, seed: 16, hue: 2 },
+    { kind: 'caps', x: -3.4, z: .25, scale: 1.2, seed: 25, hue: 0 },
+    { kind: 'tendrils', x: -2.2, z: 2.35, scale: 1.0, seed: 36, hue: 0 },
   ];
   plantings.forEach(p => { p.y = groundAt(p.x, p.z) - .02; });
-  const flora = createGlowFlora({
+  flora = createGlowFlora({
     plantings, material: vegetation.glow, glow, time: timeUniform,
     // Flora beyond the pond appears in its reflection; nearer flora cannot.
     // The far corner lanterns stay out of it: on a phone their reflection
@@ -388,6 +432,7 @@ export function createGarden(options: CosmicGardenOptions) {
   });
   group.add(flora.group);
   interactables.push(...flora.interactables);
+  yield 'flora';
 
   // Hanging gardens occupy distinct depths, never a rotating tabletop diorama.
   const sunLight = new THREE.Vector3(COSMIC_SUN_COLOR.r, COSMIC_SUN_COLOR.g, COSMIC_SUN_COLOR.b).multiplyScalar(COSMIC_SUN_IRRADIANCE / Math.PI * .55);
@@ -399,14 +444,14 @@ export function createGarden(options: CosmicGardenOptions) {
     { x: -18, y: -1.4, z: -44, scale: 1.45, seed: 94, rotation: 0, detail: .55 },
     { x: 5, y: 7.4, z: -57, scale: .8, seed: 112, rotation: 0, detail: .4 },
   ];
-  const islandSet = createIslandSet(specs, {
+  const islandSet = yield* buildIslandSet(specs, {
     noise: options.noise, vegetation, time: timeUniform, sunLight, viewpoint: VIEWPOINT, detailLayer: COSMIC_DETAIL_LAYER,
-  });
+  }, { geometries, materials });
   islandSet.islands.forEach(island => group.add(island.group));
   islandSet.islands[3].group.rotation.z = -.08;
 
   const waterGeometry = new THREE.CircleGeometry(1, 96); geometries.push(waterGeometry);
-  const water = new Reflector(waterGeometry, {
+  water = new Reflector(waterGeometry, {
     textureWidth: 1024, textureHeight: 1024, clipBias: .003, multisample: 0,
     shader: {
       name: 'CosmicGardenWater',
@@ -448,16 +493,19 @@ export function createGarden(options: CosmicGardenOptions) {
   }
   const falls = islandSet.islands.filter(island => island.mist);
   const scratch = new THREE.Vector3();
+  const pond = water;
+  const liveFlora = flora;
   let disposed = false;
+  completed = true;
   return {
-    group, interactables, water,
+    group, interactables, water: pond,
     update(time: number, pulse?: { position: THREE.Vector3; age: number } | null) {
       if (disposed) return;
       timeUniform.value = time;
       vegetation.time.value = time;
       plants.forEach(p => p.update(time, pulse));
       islandSet.update(time);
-      flora.update(time);
+      liveFlora.update(time);
       waterUniforms.uTime.value = time; waterUniforms.uAge.value = pulse?.age ?? 20;
       if (pulse) waterUniforms.uPulse.value.copy(pulse.position);
     },
@@ -489,10 +537,63 @@ export function createGarden(options: CosmicGardenOptions) {
     },
     dispose() {
       if (disposed) return; disposed = true;
-      plants.forEach(p => p.dispose()); botany.dispose();
-      islandSet.dispose(); flora.dispose(); vegetation.dispose();
-      geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose());
-      water.dispose(); group.clear();
+      release();
     },
   };
+  } finally {
+    // A build stopped part-way (the world closed while loading) frees what it made.
+    if (!completed) release();
+  }
 }
+
+/** Builds the whole garden synchronously (tests, tools). */
+export function createGarden(options: CosmicGardenOptions) {
+  const steps = buildGarden(options);
+  for (;;) { const step = steps.next(); if (step.done) return step.value; }
+}
+
+export type CosmicGarden = ReturnType<typeof createGarden>;
+
+/**
+ * Builds the garden in stages, awaiting `pause()` (e.g. the next frame)
+ * between them. Returns null, having released everything, if `cancelled()`
+ * turns true. `timings` receives the milliseconds each stage took.
+ */
+export async function createGardenAsync(options: CosmicGardenOptions, pause: () => Promise<void>, cancelled: () => boolean, timings?: Record<string, number>): Promise<CosmicGarden | null> {
+  const steps = buildGarden(options);
+  let start = performance.now();
+  for (;;) {
+    const step = steps.next();
+    const now = performance.now();
+    if (step.done) {
+      if (timings) timings.finish = now - start;
+      if (cancelled()) { step.value.dispose(); return null; }
+      return step.value;
+    }
+    if (timings) timings[step.value as string] = now - start;
+    if (cancelled()) { steps.return(undefined as never); return null; }
+    await pause();
+    if (cancelled()) { steps.return(undefined as never); return null; }
+    start = performance.now();
+  }
+}
+
+const KIND_SEED: Record<PlantKind, number> = { fern: 0, broadleaf: 10, grass: 20, blossom: 30 };
+
+/** A second plant sharing another's geometry and materials (only the original disposes them). */
+function sharePlant(source: ReturnType<typeof createPlant>): ReturnType<typeof createPlant> {
+  const group = source.group.clone();
+  const interactables: THREE.Object3D[] = [];
+  group.traverse(o => { if (o instanceof THREE.Mesh && o.name.endsWith(' leaf')) interactables.push(o); });
+  return { group, interactables, update: () => {}, dispose: () => {} };
+}
+
+const boulders = new Map<string, THREE.BufferGeometry>();
+/** Boulder shapes are device-independent: built once per page, reused on the next visit. */
+function cachedBoulder(seed: number, detail: number) {
+  const key = `${seed}:${detail}`;
+  let geometry = boulders.get(key);
+  if (!geometry) { geometry = boulderGeometry(seed, detail); boulders.set(key, geometry); }
+  return geometry;
+}
+

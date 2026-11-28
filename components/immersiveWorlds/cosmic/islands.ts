@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import { fbm3, noise3, ridged3, seeded } from '../shared/render/noise';
+import { seeded } from '../shared/render/noise';
+import { vfbm3, vnoise3, vridged3 } from './fastNoise';
 import { buildTree } from '../shared/render/treeGeometry';
 import { boulderGeometry } from '../shared/render/rockGeometry';
-import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { applyBarkSurface } from '../shared/render/barkSurface';
 import {
-  VegetationBuffer, addGrass, addLeafCluster, addStrand, addVine,
-  type VegetationMaterials,
+  VegetationBuffer, GrassField, addGrass, addLeafCluster, addStrand, addVine,
+  type GrassSample, type VegetationMaterials,
 } from './vegetation';
 import { growGlowPlanting, type GlowKind } from './glowFlora';
 
@@ -78,90 +78,105 @@ interface IslandMass {
 function buildMass(seed: number, R: number, D: number, detail = 1): IslandMass {
   // Distant islands need fewer rings; their silhouettes are a few hundred pixels.
   const segments = detail < .7 ? 96 : 120, capRings = 13, sideRings = detail < .7 ? 36 : 46;
-  const outline = new Float32Array(segments);
-  for (let i = 0; i < segments; i++) {
-    const a = i / segments * TAU, c = Math.cos(a), s = Math.sin(a);
-    outline[i] = R * (1 + .19 * fbm3(c * 1.1 + seed * .37, s * 1.1, seed * .11, 3) + .05 * noise3(c * 4.1, s * 4.1, seed + 2.3));
-  }
+  // Everything that depends only on the angle around the island is computed
+  // once per angle (per segment for the mesh), not once per vertex.
+  interface Around { a: number; c: number; s: number; outline: number; lobe: number; rim: number; layer: number; drop: number; top: number; spread: number }
+  const outlineRaw = (c: number, s: number) => R * (1 + .19 * vfbm3(c * 1.1 + seed * .37, s * 1.1, seed * .11, 3) + .05 * vnoise3(c * 4.1, s * 4.1, seed + 2.3));
+  const around = (a: number, outline?: number): Around => {
+    const c = Math.cos(a), s = Math.sin(a);
+    const lobe = vfbm3(c * .9 + seed * .21, s * .9, seed * .5, 3);
+    const buttressEnd = .13 * vnoise3(c * 2.2 + seed, 1.6, s * 2.2) + .07 * vnoise3(c * 5.1, 3.0 + seed, s * 5.1);
+    const crag = vridged3(c * 1.15 + seed * .31, s * 1.15, seed * .9, 2);
+    const lobes = .5 + .5 * Math.cos(a * (3 + (seed % 3)) + seed + 1.3 * vnoise3(c, s, seed));
+    return {
+      a, c, s, outline: outline ?? outlineRaw(c, s), lobe,
+      // The lip itself rises and dips around the island, so the edge never reads as a plate.
+      rim: R * .10 * vfbm3(c * 1.3 + seed * .7, s * 1.3, 4.4, 3),
+      layer: .45 * vnoise3(c * 1.4, s * 1.4, seed * .7) + .25 * lobe,
+      drop: .08 * vnoise3(c * 1.3, seed, s * 1.3),
+      top: (1 - .02 - .24 * (.7 + .6 * (lobe + .5))) * (1 + .025) * (1 + buttressEnd),
+      spread: THREE.MathUtils.clamp(.25 + crag * .55 + lobes * .45, 0, 1.2),
+    };
+  };
+  const ring: Around[] = [];
+  for (let i = 0; i < segments; i++) { const a = i / segments * TAU; ring.push(around(a, outlineRaw(Math.cos(a), Math.sin(a)))); }
   const outlineAt = (angle: number) => {
     const u = ((angle / TAU) % 1 + 1) % 1 * segments;
     const i = Math.floor(u) % segments, f = u - Math.floor(u);
-    return THREE.MathUtils.lerp(outline[i], outline[(i + 1) % segments], f);
+    return THREE.MathUtils.lerp(ring[i].outline, ring[(i + 1) % segments].outline, f);
+  };
+  const rimAt = (angle: number) => {
+    const u = ((angle / TAU) % 1 + 1) % 1 * segments;
+    const i = Math.floor(u) % segments, f = u - Math.floor(u);
+    return THREE.MathUtils.lerp(ring[i].rim, ring[(i + 1) % segments].rim, f);
   };
   const dome = R * .07;
   // A rolling cap: a broad rise to one side, hummocks and a shallow hollow.
   const hillAngle = seed * 2.39, hx = Math.cos(hillAngle) * R * .35, hz = Math.sin(hillAngle) * R * .35;
-  // The lip itself rises and dips around the island, so the edge never reads as a plate.
-  const rimLift = (a: number) => R * .10 * fbm3(Math.cos(a) * 1.3 + seed * .7, Math.sin(a) * 1.3, 4.4, 3);
-  const capY = (x: number, z: number, s: number) =>
-    rimLift(Math.atan2(z, x)) * smooth(.45, 1, s)
-    + dome * (1 - s * s) + fbm3(x * .32 + seed, 1.7, z * .32, 3) * .30 + noise3(x * 1.7, 3.1, z * 1.7) * .03
-    + R * .11 * Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (R * R * .22))
+  const capY = (x: number, z: number, s: number, rim = rimAt(Math.atan2(z, x))) =>
+    rim * smooth(.45, 1, s)
+    + dome * (1 - s * s) + vfbm3(x * .32 + seed, 1.7, z * .32, 3) * .20 + vnoise3(x * 1.7, 3.1, z * 1.7) * .03
+    + R * .08 * Math.exp(-((x - hx) ** 2 + (z - hz) ** 2) / (R * R * .22))
     // A rounded soil shoulder instead of a knife edge.
     - Math.pow(smooth(.84, 1, s), 2) * R * .055;
   // Side profile: soil shoulder, stepped strata cliff, crag-split underside.
   const SOIL_T = .05, CLIFF_T = .44;
-  const side = (a: number, t: number) => {
-    const c = Math.cos(a), s = Math.sin(a);
-    const lobe = fbm3(c * .9 + seed * .21, s * .9, seed * .5, 3);
-    let r = outlineAt(a);
-    let y = rimLift(a) * (1 - smooth(0, .35, t)) - R * .055 - t * D * (1 + .2 * lobe + .08 * noise3(c * 1.3, seed, s * 1.3));
+  const side = (g: Around, t: number, out = new THREE.Vector3()) => {
+    const { c, s, lobe } = g;
+    let r = g.outline;
+    let y = g.rim * (1 - smooth(0, .35, t)) - R * .055 - t * D * (1 + .2 * lobe + g.drop);
     if (t < SOIL_T) {
       // Overhanging turf and soil, bulging a little over the rock below.
       r *= 1 + .035 * Math.sin(t / SOIL_T * Math.PI) - .02 * t / SOIL_T;
     } else if (t < CLIFF_T) {
       const k = (t - SOIL_T) / (CLIFF_T - SOIL_T);
-      const layer = k * 7.5 + .45 * noise3(c * 1.4, s * 1.4, seed * .7) + .25 * lobe;
+      const layer = k * 7.5 + g.layer;
       const bed = Math.floor(layer), u = layer - bed;
       const hardness = .55 + .9 * hash(bed + seed * 13.1);
       // Hard beds hold a ledge, soft beds beneath them erode back.
       const recess = .10 * hardness * smooth(.12, .78, u) - .025 * hardness;
       // Buttresses and bays: the wall bulges and recedes with angle and depth.
-      const buttress = .13 * noise3(c * 2.2 + seed, k * 1.6, s * 2.2) + .07 * noise3(c * 5.1, k * 3.0 + seed, s * 5.1);
+      const buttress = .13 * vnoise3(c * 2.2 + seed, k * 1.6, s * 2.2) + .07 * vnoise3(c * 5.1, k * 3.0 + seed, s * 5.1);
       r *= (1 - .02 - .24 * k * (.7 + .6 * (lobe + .5))) * (1 - recess) * (1 + buttress * smooth(0, .25, k));
     } else {
-      const k = (t - CLIFF_T) / (1 - CLIFF_T);
-      const buttressEnd = .13 * noise3(c * 2.2 + seed, 1.6, s * 2.2) + .07 * noise3(c * 5.1, 3.0 + seed, s * 5.1);
-      const top = (1 - .02 - .24 * (.7 + .6 * (lobe + .5))) * (1 + .025) * (1 + buttressEnd);
       // Star-shaped cross-section: three to five crags hang below the mass.
-      const crag = ridged3(c * 1.15 + seed * .31, s * 1.15, seed * .9, 2);
-      const lobes = .5 + .5 * Math.cos(a * (3 + (seed % 3)) + seed + 1.3 * noise3(c, s, seed));
-      const spread = THREE.MathUtils.clamp(.25 + crag * .55 + lobes * .45, 0, 1.2);
+      const k = (t - CLIFF_T) / (1 - CLIFF_T), spread = g.spread;
       const taper = Math.pow(Math.max(0, 1 - k), .62 + .55 * (1 - spread));
-      r *= top * taper * (1 - .3 * k * (1 - spread));
+      r *= g.top * taper * (1 - .3 * k * (1 - spread));
       y -= Math.pow(k, 1.8) * D * .42 * (spread - .45);
     }
     // Vertical runnels cut by water draining off the cap.
-    const groove = 1 - .17 * Math.pow(ridged3(c * 3.1 + seed, t * 1.4, s * 3.1, 3), 1.6) * smooth(.03, .25, t);
+    const groove = 1 - .17 * Math.pow(vridged3(c * 3.1 + seed, t * 1.4, s * 3.1, 2), 1.6) * smooth(.03, .25, t);
     r *= groove;
     let x = c * r, z = s * r;
     const amplitude = .16 * R / 3 * (.35 + t);
-    x += fbm3(x * .45 + seed, y * .45, z * .45, 3) * amplitude;
-    z += fbm3(x * .45, y * .45 + 7.1, z * .45 + seed, 3) * amplitude;
-    y += noise3(x * .8, y * .8, z * .8 + seed) * .1 * R / 3 * Math.min(1, t * 6);
-    return new THREE.Vector3(x, y, z);
+    x += vfbm3(x * .45 + seed, y * .45, z * .45, 2) * amplitude;
+    z += vfbm3(x * .45, y * .45 + 7.1, z * .45 + seed, 2) * amplitude;
+    y += vnoise3(x * .8, y * .8, z * .8 + seed) * .1 * R / 3 * Math.min(1, t * 6);
+    return out.set(x, y, z);
   };
 
   const positions: number[] = [], tValues: number[] = [], indices: number[] = [];
   const push = (p: THREE.Vector3, t: number) => { positions.push(p.x, p.y, p.z); tValues.push(t); return positions.length / 3 - 1; };
+  const scratch = new THREE.Vector3();
   const rows: number[] = [];
   const centre = push(new THREE.Vector3(0, capY(0, 0, 0), 0), -1);
   for (let k = 1; k <= capRings; k++) {
     const s = Math.pow(k / capRings, .85);
     rows.push(positions.length / 3);
     for (let i = 0; i < segments; i++) {
-      const a = i / segments * TAU;
-      const x = Math.cos(a) * outline[i] * s, z = Math.sin(a) * outline[i] * s;
-      push(new THREE.Vector3(x, capY(x, z, s), z), -1 + s);
+      const g = ring[i];
+      const x = g.c * g.outline * s, z = g.s * g.outline * s;
+      push(scratch.set(x, capY(x, z, s, g.rim), z), -1 + s);
     }
   }
   for (let j = 1; j < sideRings; j++) {
     // Denser rows near the lip, where strata ledges need resolution.
     const t = Math.pow(j / sideRings, 1.25);
     rows.push(positions.length / 3);
-    for (let i = 0; i < segments; i++) push(side(i / segments * TAU, t), t);
+    for (let i = 0; i < segments; i++) push(side(ring[i], t, scratch), t);
   }
-  const tip = push(new THREE.Vector3(fbm3(seed, 0, 0, 2) * R * .12, -R * .055 - D * 1.05, fbm3(0, seed, 0, 2) * R * .12), 1);
+  const tip = push(new THREE.Vector3(vfbm3(seed, 0, 0, 2) * R * .12, -R * .055 - D * 1.05, vfbm3(0, seed, 0, 2) * R * .12), 1);
   const next = (i: number) => (i + 1) % segments;
   for (let i = 0; i < segments; i++) indices.push(centre, rows[0] + next(i), rows[0] + i);
   for (let row = 0; row < rows.length - 1; row++) {
@@ -172,6 +187,31 @@ function buildMass(seed: number, R: number, D: number, detail = 1): IslandMass {
   }
   const last = rows[rows.length - 1];
   for (let i = 0; i < segments; i++) indices.push(last + i, last + next(i), tip);
+
+  // Two or three rock outcrops break through the turf, in the same strata.
+  // Their vertices go straight into the mass (no geometry merge).
+  const OUTCROP = -2;
+  const outcrops: { x: number; z: number; r: number }[] = [];
+  const pick = seeded(seed * 53 + 1);
+  const outcropCount = 2 + Math.floor(pick() * 2);
+  const matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), corner = new THREE.Vector3();
+  for (let k = 0; k < outcropCount; k++) {
+    const a = pick() * TAU, rr = .3 + pick() * .5;
+    const x = Math.cos(a) * rr * outlineAt(a), z = Math.sin(a) * rr * outlineAt(a);
+    const size = new THREE.Vector3(.32 + pick() * .35, .16 + pick() * .2, .3 + pick() * .3).multiplyScalar(R / 3);
+    const shape = outcropShape((seed + k) % 4);
+    e.set((pick() - .5) * .5, pick() * TAU, (pick() - .5) * .5);
+    matrix.compose(new THREE.Vector3(x, capY(x, z, rr) - size.y * .1, z), q.setFromEuler(e), size);
+    const source = shape.getAttribute('position'), sourceIndex = shape.getIndex()!;
+    const offset = positions.length / 3;
+    for (let i = 0; i < source.count; i++) {
+      corner.fromBufferAttribute(source, i).applyMatrix4(matrix);
+      positions.push(corner.x, corner.y, corner.z); tValues.push(OUTCROP);
+    }
+    for (let i = 0; i < sourceIndex.count; i++) indices.push(sourceIndex.getX(i) + offset);
+    outcrops.push({ x, z, r: Math.max(size.x, size.z) * .8 });
+  }
+
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geometry.setIndex(indices);
@@ -185,9 +225,13 @@ function buildMass(seed: number, R: number, D: number, detail = 1): IslandMass {
   for (let v = 0; v < count; v++) {
     const x = positions[v * 3], y = positions[v * 3 + 1], z = positions[v * 3 + 2];
     const t = tValues[v], ny = normals.getY(v);
-    const n = noise3(x * .9, y * .9, z * .9 + seed);
+    const n = vnoise3(x * .9, y * .9, z * .9 + seed);
     let mossAmount = 0;
-    if (t < 0) {
+    if (t === OUTCROP) {
+      color.setRGB(.6, .6, .6);
+      strata[v] = 1;
+      mossAmount = smooth(.2, .7, ny);
+    } else if (t < 0) {
       color.copy(TURF).multiplyScalar(.85 + .3 * n);
       mossAmount = 1;
     } else if (t < SOIL_T + .015) {
@@ -211,33 +255,8 @@ function buildMass(seed: number, R: number, D: number, detail = 1): IslandMass {
   geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
   geometry.setAttribute('aMoss', new THREE.BufferAttribute(moss, 1));
   geometry.setAttribute('aStrata', new THREE.BufferAttribute(strata, 1));
-
-  // Two or three rock outcrops break through the turf, in the same strata.
-  const outcrops: { x: number; z: number; r: number }[] = [];
-  const parts: THREE.BufferGeometry[] = [geometry];
-  const pick = seeded(seed * 53 + 1);
-  const outcropCount = 2 + Math.floor(pick() * 2);
-  const matrix = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler();
-  for (let k = 0; k < outcropCount; k++) {
-    const a = pick() * TAU, rr = .3 + pick() * .5;
-    const x = Math.cos(a) * rr * outlineAt(a), z = Math.sin(a) * rr * outlineAt(a);
-    const size = new THREE.Vector3(.32 + pick() * .35, .16 + pick() * .2, .3 + pick() * .3).multiplyScalar(R / 3);
-    const boulder = boulderGeometry(seed * 10 + k, 2);
-    e.set((pick() - .5) * .5, pick() * TAU, (pick() - .5) * .5);
-    matrix.compose(new THREE.Vector3(x, capY(x, z, rr) - size.y * .1, z), q.setFromEuler(e), size);
-    boulder.applyMatrix4(matrix);
-    const n = boulder.getAttribute('normal');
-    const vc = new Float32Array(n.count * 3).fill(.6), vm = new Float32Array(n.count), vs = new Float32Array(n.count).fill(1);
-    for (let i = 0; i < n.count; i++) vm[i] = smooth(.2, .7, n.getY(i));
-    boulder.setAttribute('color', new THREE.BufferAttribute(vc, 3));
-    boulder.setAttribute('aMoss', new THREE.BufferAttribute(vm, 1));
-    boulder.setAttribute('aStrata', new THREE.BufferAttribute(vs, 1));
-    parts.push(boulder);
-    outcrops.push({ x, z, r: Math.max(size.x, size.z) * .8 });
-  }
-  const merged = mergeGeometries(parts);
-  parts.forEach(part => part.dispose());
-  merged.computeBoundingSphere();
+  geometry.computeBoundingSphere();
+  const merged = geometry;
 
   return {
     geometry: merged,
@@ -249,14 +268,24 @@ function buildMass(seed: number, R: number, D: number, detail = 1): IslandMass {
       return s > 1 ? null : capY(x, z, s);
     },
     wall(angle, t) {
-      const p = side(angle, t);
+      const g = around(angle, outlineAt(angle));
+      const p = side(g, t);
       const e = .01;
-      const pa = side(angle + e, t), pt = side(angle, Math.min(1, t + e));
+      const pa = side(around(angle + e, outlineAt(angle + e)), t), pt = side(g, Math.min(1, t + e));
       const normal = new THREE.Vector3().crossVectors(pa.sub(p), pt.sub(p)).normalize();
       if (normal.x * p.x + normal.z * p.z < 0) normal.negate();
       return { point: p, normal };
     },
   };
+}
+
+// Outcrop shapes are device-independent: four are built once per page and
+// shared (copied, then placed) by every island.
+const outcropShapes = new Map<number, THREE.BufferGeometry>();
+function outcropShape(variant: number) {
+  let shape = outcropShapes.get(variant);
+  if (!shape) { shape = boulderGeometry(400 + variant, 2); outcropShapes.set(variant, shape); }
+  return shape;
 }
 
 /** Object-space rock shading for the island masses: grain, laminations, moss, derivative bump. */
@@ -461,9 +490,18 @@ export interface IslandSetOptions {
   detailLayer: number;
 }
 
-export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) {
-  const geometries: THREE.BufferGeometry[] = [];
-  const materials: THREE.Material[] = [];
+export interface IslandSet {
+  islands: FloatingIsland[];
+  update(time: number): void;
+}
+
+/**
+ * Builds the islands one at a time, yielding after each so a loader can give
+ * the browser a frame between them. Geometries and materials are recorded in
+ * the caller's lists, which own their disposal (also if the build is stopped).
+ */
+export function* buildIslandSet(specs: IslandSpec[], options: IslandSetOptions, track: { geometries: THREE.BufferGeometry[]; materials: THREE.Material[] }): Generator<string, IslandSet, void> {
+  const { geometries, materials } = track;
   const rock = islandRockMaterial(options.noise); materials.push(rock);
   const bark = applyBarkSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9 }), {
     key: 'cosmic-island-bark', scale: 2.2, stretch: 4, depth: .02, plate: '#5d5246', fissure: '#1d1814',
@@ -471,7 +509,6 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
   });
   materials.push(bark);
   const islands: FloatingIsland[] = [];
-  const sprays: { material: THREE.ShaderMaterial }[] = [];
   const skyTint = new THREE.Vector3(.010, .014, .022);
 
   for (const spec of specs) {
@@ -492,31 +529,38 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
     const foliage = new VegetationBuffer();
     const wood = new VegetationBuffer();
     // Grass carpet over the cap, thinning in a few bare, mossy patches.
-    const cap = (u: number, v: number) => {
+    const grass = new GrassField();
+    const cap = (u: number, v: number, out: GrassSample) => {
       const angle = u * TAU, rr = Math.sqrt(v) * .985;
-      const x = Math.cos(angle) * rr * mass.outlineAt(angle), z = Math.sin(angle) * rr * mass.outlineAt(angle);
+      const c = Math.cos(angle), sn = Math.sin(angle), outline = mass.outlineAt(angle);
+      const x = c * rr * outline, z = sn * rr * outline;
       const y = mass.heightAt(x, z);
-      if (y === null || mass.outcrops.some(o => (x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r)) return null;
+      if (y === null) return false;
+      for (const o of mass.outcrops) if ((x - o.x) ** 2 + (z - o.z) ** 2 < o.r * o.r) return false;
       // The cap is a gentle dome: its normal leans outward toward the shoulder.
-      const lean = .05 + .5 * Math.pow(rr, 6);
-      const normal = new THREE.Vector3(Math.cos(angle) * lean, 1, Math.sin(angle) * lean).normalize();
-      const patch = fbm3(x * .5 + spec.seed, 1.1, z * .5, 3);
-      return { position: new THREE.Vector3(x, y - .015, z), normal, density: THREE.MathUtils.clamp(.9 - patch * 1.3, .15, 1), dry: THREE.MathUtils.clamp(patch * 1.5 + .1, 0, 1) };
+      const lean = .05 + .5 * Math.pow(rr, 6), inv = 1 / Math.hypot(lean, 1);
+      const patch = vfbm3(x * .5 + spec.seed, 1.1, z * .5, 3);
+      out.x = x; out.y = y - .015; out.z = z;
+      out.nx = c * lean * inv; out.ny = inv; out.nz = sn * lean * inv;
+      out.density = THREE.MathUtils.clamp(.9 - patch * 1.3, .15, 1); out.dry = THREE.MathUtils.clamp(patch * 1.5 + .1, 0, 1);
+      return true;
     };
-    addGrass(foliage, { seed: spec.seed * 31 + 1, count: Math.round(2600 * detail), sample: cap, height: [.10, .30], width: [.025, .045], sway: .035 });
+    addGrass(grass, { seed: spec.seed * 31 + 1, count: Math.round(2600 * detail), sample: cap, height: [.10, .30], width: [.025, .045], sway: .035 });
     // The fringe: long blades on the shoulder lean out and droop over the edge.
-    addGrass(foliage, {
+    addGrass(grass, {
       seed: spec.seed * 31 + 2, count: Math.round(900 * detail), height: [.28, .7], width: [.03, .055], sway: .06,
-      sample: (u, v) => {
+      sample: (u, v, out) => {
         const angle = u * TAU, rr = .95 + .05 * v;
-        const r = mass.outlineAt(angle) * rr;
-        const x = Math.cos(angle) * r, z = Math.sin(angle) * r;
+        const c = Math.cos(angle), sn = Math.sin(angle), r = mass.outlineAt(angle) * rr;
+        const x = c * r, z = sn * r;
         const y = mass.heightAt(x, z);
-        if (y === null) return null;
-        const outward = new THREE.Vector3(Math.cos(angle), 0, Math.sin(angle));
-        return { position: new THREE.Vector3(x, y - .02, z), normal: outward.multiplyScalar(.75).add(new THREE.Vector3(0, .55, 0)).normalize() };
+        if (y === null) return false;
+        const inv = 1 / Math.hypot(.75, .55);
+        out.x = x; out.y = y - .02; out.z = z;
+        out.nx = c * .75 * inv; out.ny = .55 * inv; out.nz = sn * .75 * inv;
+        return true;
       },
-      lean: p => new THREE.Vector3(p.x, -1.6 * Math.hypot(p.x, p.z) * .35, p.z).normalize(),
+      lean: (x, _y, z, out) => { out.set(x, -1.6 * Math.hypot(x, z) * .35, z).normalize(); return true; },
     });
     // Shrubs and ferny clumps scattered over the cap.
     const shrubCount = Math.round((5 + random() * 4) * Math.min(1.2, detail + .2));
@@ -551,16 +595,16 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
         const centre = crown.centre.clone().add(new THREE.Vector3(Math.cos(a) * crown.radius.x * .45, (random() - .35) * crown.radius.y * .6, Math.sin(a) * crown.radius.z * .45));
         const s = Math.max(crown.radius.x, crown.radius.z) * (.55 + random() * .2);
         addLeafCluster(foliage, {
-          seed: spec.seed * 211 + k, centre, radius: new THREE.Vector3(s, s * .72, s), leaves: 230, quad: true,
-          size: [.16, .26], base: new THREE.Color(.026, .052, .024), light: new THREE.Color(.11, .18, .06), sway: .04, crown: .85, flat: .35,
+          seed: spec.seed * 211 + k, centre, radius: new THREE.Vector3(s, s * .72, s), leaves: 170, quad: true,
+          size: [.19, .30], base: new THREE.Color(.026, .052, .024), light: new THREE.Color(.11, .18, .06), sway: .04, crown: .85, flat: .35,
           accent: { color: new THREE.Color(.17, .20, .10), amount: .18 },
         });
       }
       tree.tips.forEach((tip, i) => {
         const s = .30 + random() * .2;
         addLeafCluster(foliage, {
-          seed: spec.seed * 101 + i, centre: tip.clone().add(new THREE.Vector3(0, s * .2, 0)), radius: new THREE.Vector3(s * 1.2, s * .8, s * 1.2), leaves: 70, quad: true,
-          size: [.12, .2], base: new THREE.Color(.030, .060, .028), light: new THREE.Color(.13, .20, .07), sway: .05, crown: .8,
+          seed: spec.seed * 101 + i, centre: tip.clone().add(new THREE.Vector3(0, s * .2, 0)), radius: new THREE.Vector3(s * 1.2, s * .8, s * 1.2), leaves: 46, quad: true,
+          size: [.15, .24], base: new THREE.Color(.030, .060, .028), light: new THREE.Color(.13, .20, .07), sway: .05, crown: .8,
           accent: { color: new THREE.Color(.16, .20, .12), amount: .2 },
         });
       });
@@ -582,14 +626,14 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
         const f = k / steps;
         let p: THREE.Vector3;
         if (hug) {
-          const w = mass.wall(angle + noise3(i, f * 2, spec.seed) * .05, Math.min(.42, startT + f * length / D));
+          const w = mass.wall(angle + vnoise3(i, f * 2, spec.seed) * .05, Math.min(.42, startT + f * length / D));
           p = w.point.addScaledVector(w.normal, .04 + .03 * Math.sin(f * 7 + i));
         } else {
           // Out from under the turf, then down under their own weight, tips curling.
           p = anchor.point.clone().addScaledVector(anchor.normal, .04 + .22 * Math.sin(f * 1.6) - .06 * f * f);
           p.y -= f * f * length * .8 + f * length * .2;
-          p.x += noise3(i * 1.7, f * 2.6, spec.seed) * .16 * f;
-          p.z += noise3(f * 2.6, i * 1.3, spec.seed) * .16 * f;
+          p.x += vnoise3(i * 1.7, f * 2.6, spec.seed) * .16 * f;
+          p.z += vnoise3(f * 2.6, i * 1.3, spec.seed) * .16 * f;
         }
         points.push(p);
       }
@@ -603,7 +647,7 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
       const angle = random() * TAU, t = .5 + random() * .35;
       const anchor = mass.wall(angle, t);
       const length = .4 + random() * .9;
-      const points = [0, .33, .66, 1].map(f => anchor.point.clone().addScaledVector(anchor.normal, .02 + .08 * f).add(new THREE.Vector3(noise3(i, f, 3) * .1 * f, -f * length, noise3(f, i, 5) * .1 * f)));
+      const points = [0, .33, .66, 1].map(f => anchor.point.clone().addScaledVector(anchor.normal, .02 + .08 * f).add(new THREE.Vector3(vnoise3(i, f, 3) * .1 * f, -f * length, vnoise3(f, i, 5) * .1 * f)));
       addStrand(wood, { points, radius: [.016, .003], sides: 3, segments: 6, sway: .03, phase: random() * TAU, color: (t2, out) => out.setRGB(.07, .055, .04).multiplyScalar(.9 + .3 * t2) });
     }
     // Vines spill from the lip down the strata.
@@ -625,7 +669,7 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
     // A few bioluminescent clumps on the nearer islands tie them to the garden.
     if (detail >= .7) {
       const glowBuffer = new VegetationBuffer(); glowBuffer.glow = [];
-      const kinds: GlowKind[] = ['tendrils', 'caps', 'tendrils'];
+      const kinds: GlowKind[] = ['tendrils', 'caps'];
       kinds.forEach((kind, k) => {
         const angle = random() * TAU, rr = .3 + random() * .55;
         const x = Math.cos(angle) * rr * mass.outlineAt(angle), z = Math.sin(angle) * rr * mass.outlineAt(angle);
@@ -638,6 +682,10 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
     }
     const foliageGeometry = foliage.geometry(), woodGeometry = wood.geometry();
     geometries.push(foliageGeometry, woodGeometry);
+    const grassGeometry = grass.geometry(); geometries.push(grassGeometry);
+    const grassMesh = new THREE.Mesh(grassGeometry, options.vegetation.grass);
+    grassMesh.name = 'cosmic-island-grass'; grassMesh.receiveShadow = true; grassMesh.layers.set(options.detailLayer);
+    group.add(grassMesh);
     const foliageMesh = new THREE.Mesh(foliageGeometry, options.vegetation.foliage);
     foliageMesh.name = 'cosmic-island-vegetation'; foliageMesh.receiveShadow = true;
     foliageMesh.layers.set(options.detailLayer);
@@ -691,10 +739,10 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
       spray.name = 'cosmic-waterfall-spray'; spray.renderOrder = 4; spray.layers.set(options.detailLayer);
       spray.onBeforeRender = renderer => { sprayMaterial.uniforms.uPixelRatio.value = renderer.getPixelRatio(); };
       group.add(spray);
-      sprays.push({ material: sprayMaterial });
       mist = start.clone().addScaledVector(outward, .7).add(new THREE.Vector3(0, -length * .82, 0));
     }
     islands.push({ group, spec, mist });
+    yield `island-${islands.length}`;
   }
 
   // Each island bobs on two incommensurate rhythms of its own and rocks a hair.
@@ -705,7 +753,6 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
       a1: .07 + r() * .05, a2: .025 + r() * .02, tilt: .006 + r() * .006, wt: .031 + r() * .02 + i * .003, pt: r() * TAU,
     };
   });
-  let disposed = false;
   return {
     islands,
     update(time: number) {
@@ -716,10 +763,6 @@ export function createIslandSet(specs: IslandSpec[], options: IslandSetOptions) 
         group.rotation.z = Math.cos(time * m.wt * 1.37 + m.pt * .7) * m.tilt * .8;
         group.rotation.y = spec.rotation + Math.sin(time * m.wt * .5 + m.p2) * m.tilt * .6;
       });
-    },
-    dispose() {
-      if (disposed) return; disposed = true;
-      geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose());
     },
   };
 }

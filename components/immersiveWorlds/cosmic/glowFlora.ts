@@ -107,11 +107,11 @@ function growLantern(buffer: VegetationBuffer, p: GlowPlanting, base: THREE.Vect
       base.clone().addScaledVector(out, reach).addScaledVector(UP, h * .78),
     ];
     buffer.glowState = [.04, p.hue, phase];
-    const curve = addStrand(buffer, { points, radius: [.008 * s, .004 * s], sides: 4, segments: 10, sway: .03 * s, phase, color: (t, c) => c.setRGB(.05, .09, .045).multiplyScalar(.8 + .4 * t) });
+    const { curve } = addStrand(buffer, { points, radius: [.008 * s, .004 * s], sides: 4, segments: 10, sway: .03 * s, phase, color: (t, c) => c.setRGB(.05, .09, .045).multiplyScalar(.8 + .4 * t) });
     const bells = 4 + Math.floor(random() * 3);
     for (let b = 0; b < bells; b++) {
       const t = .55 + .45 * b / bells;
-      const at = curve.getPointAt(t);
+      const at = curve.getPoint(t);
       const size = (.045 + .02 * (1 - b / bells)) * s * (.85 + random() * .3);
       const hang = at.clone().add(new THREE.Vector3((random() - .5) * .03, -size * .9, (random() - .5) * .03));
       // A short pedicel, then the bell hanging mouth-down.
@@ -302,7 +302,7 @@ export function createGlowFlora(o: GlowFloraOptions) {
         const c = ranked[i];
         if (!c) { positions[i].set(0, 0, 0, 0); colors[i].setRGB(0, 0, 0); continue; }
         positions[i].set(c.position.x, c.position.y, c.position.z, .32);
-        colors[i].copy(GLOW_HUES[c.hue]).multiplyScalar(.10 * c.strength * glowPulse(time, c.phase));
+        colors[i].copy(GLOW_HUES[c.hue]).multiplyScalar(.14 * c.strength * glowPulse(time, c.phase));
       }
     },
     dispose() {

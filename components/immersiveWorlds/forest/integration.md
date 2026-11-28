@@ -96,6 +96,48 @@ attribute. Canopy leaves do not cast shadow-map shadows (the cookie stands in);
 shadows stay static (`autoUpdate=false`) as before. Small undergrowth is hidden
 during the planar reflection pass to bound its cost.
 
+### Living brook and old-growth detail (2026-11-28)
+
+- **Brook.** A brook runs down the valley floor from the mist and spills over a
+  row of lip stones into the pool (`forestMath.ts`: analytic centreline,
+  `streamSurface`, a carved channel in `groundHeight` and its GLSL twin
+  `GLSL_STREAM`/`forestWaterSurface`). Its ribbon (`forestWater.ts`) hangs under
+  the pool's reflector, so the reflector hides it during its own mirror pass
+  (no feedback loop); it reads the pool's reflection near the lip and an
+  analytic forest reflection higher up (the planar mirror would show it its own
+  banks). Ripples are 2D gradient noise with analytic derivatives, advected
+  along the flow in two cross-faded phases; riffle bars, stone collars, V-wakes
+  and foam move with the current; leaves ride it down to the pool. The pool
+  takes the current from the inlet (spreading ripples, rings, a drifting dust
+  film, inlet foam). Underwater caustics and absorption follow whichever water
+  surface lies above (`forestWaterSurface`). Taps on the brook ripple the pool
+  like any water tap (the brook is a child of the reflector).
+- **Trunks.** Near trunks are lofted with real furrows in cylinder space
+  (`barkFurrow`, up to 4 cm deep) and carry their cylinder coordinates
+  (`aBark`, `aRelief`) so the bark shader re-evaluates the same field per pixel
+  (`GLSL_BARK_FURROW`): narrow black furrows, pale corky plates, horizontal
+  checks, moss kept to the furrows and the foot. Buttress roots are tall planks
+  that snake out over the litter and sink, with side roots.
+- **Floor.** Leaf litter is drawn as individual overlapping leaves where they
+  resolve (one leaf per cell, stacked by a layer order) over the earlier noise
+  litter; cushion-moss mounds gather between roots and along the banks; wood
+  sorrel trefoils; forked fallen branches. Stones gain a real moss mantle on
+  their crowns (a displaced shell with a frayed, discarded margin), crustose
+  lichen and a wet line where the brook touches; the brook bed has gravel,
+  cobbles and bank stones.
+- **Motes.** About 900 points, mostly seeded inside the canopy gaps' sun
+  columns; they glow only in a shaft, brighten looking into the sun, drift a
+  few centimetres a second, and the nearest blur into dim discs.
+- **QA.** `harness.html?t=<seconds>` starts the scene clock later
+  (`setForestQaStartTime`), so motion can be graded from two static captures:
+  `FOREST_QA_QUERY=t=20` and `t=27`.
+- **Cost.** First frame (shadow pass included, reflection pass included) went
+  from about 1.85 M to 2.27 M triangles; the shadow map stays static, so later
+  frames skip the shadow pass. Shader cost added: the brook (about 6 noise
+  layers per pixel on a narrow ribbon), three noise layers on the pool, the
+  per-pixel bark furrow (near trunks only) and a 3×3 leaf-cell loop on the floor
+  where leaves resolve.
+
 ```ts
 interface ForestInteraction {
   kind: 'water' | 'leaf';

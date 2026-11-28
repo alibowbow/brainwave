@@ -79,11 +79,15 @@ async function gpuIdle(canvas: HTMLCanvasElement | null, alive: () => boolean) {
 }
 
 /** Bubbling event each view's mount receives with every status change, so a
- * surrounding slot can reveal or replace the scene without knowing its views. */
+ * surrounding slot can reveal or replace the scene without knowing its views.
+ * detail: { status, presented }. A warmed world is ready (usable, its canvas
+ * shown under any cover) as soon as its first frame is drawn, and is sent
+ * ready again with presented: true once the GPU has finished that frame and
+ * it has reached the screen: the moment to reveal it. */
 export const LIVE_SCENE_STATUS_EVENT = 'livescene:status';
 
-/** A warmed world holds its first frame this long after ready, so the poster
- * over it dissolves into a still picture on an otherwise idle GPU. */
+/** A warmed world holds its first frame this long after it is presented, so
+ * a cover over it dissolves into a still picture on an otherwise idle GPU. */
 const REVEAL_HOLD_MS = 700;
 
 interface HostDisposalEvidence {
@@ -114,6 +118,9 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
   private unsupported = false;
   private disposeTimer = 0;
   private holdTimer = 0;
+  /** Drawing nothing new: a warmed first frame waiting to be presented and revealed. */
+  private holding = false;
+  private presented = false;
   private observer: ResizeObserver | null = null;
   private observed: HTMLElement | null = null;
   private disposalEvidence = new WeakMap<E, HostDisposalEvidence>();
@@ -171,8 +178,13 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
 
   private notify(holder: LiveSceneHolder, status: LiveSceneStatus) {
     holder.onStatus(status);
+    this.announce(holder, status);
+  }
+
+  private announce(holder: LiveSceneHolder, status: LiveSceneStatus) {
     try {
-      holder.mount.dispatchEvent?.(new CustomEvent(LIVE_SCENE_STATUS_EVENT, { bubbles: true, detail: { status } }));
+      const detail = { status, presented: status === 'ready' ? this.presented : undefined };
+      holder.mount.dispatchEvent?.(new CustomEvent(LIVE_SCENE_STATUS_EVENT, { bubbles: true, detail }));
     } catch { /* observation cannot alter the lifecycle */ }
   }
 
@@ -249,35 +261,45 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     }
   }
 
-  /** Compile without blocking, draw the first frame while still hidden, and
-   * report ready only once the GPU has finished it and it has reached the screen. */
+  /** Compile without blocking and draw the first frame while still covered;
+   * announce it presented once the GPU has finished it and it reached the screen. */
   private async warm(engine: E) {
     try { await engine.prepare!(); }
     catch { /* not fatal: the first frame compiles whatever is missing */ }
     if (this.engine !== engine) return;
     mark('prepared');
-    // One warmed frame, drawn while still covered. Wait for the GPU to finish
-    // it (and anything an engine draws on its own next animation frame), and
-    // give the compositor two frames to present it, before the reveal. A second
-    // draw would only queue more GPU work behind the first: measured on a
-    // software GPU it doubled the time to the reveal and blocked the page.
+    // One warmed frame. The world is usable from here, but holds that frame
+    // until it is presented and revealed. Wait for the GPU to finish it (and
+    // anything an engine draws on its own next animation frame) and give the
+    // compositor two frames to present it. A second draw would only queue more
+    // GPU work behind the first: measured on a software GPU it doubled the time
+    // to the reveal and blocked the page.
     const alive = () => this.engine === engine;
     engine.renderFrame(0);
     if (!alive()) return;
     mark('first-frame');
+    this.holding = true;
+    this.becomeReady();
     for (let frame = 0; frame < 2; frame++) {
       await gpuIdle(this.canvas, alive);
       if (!alive()) return;
       await painted();
       if (!alive()) return;
     }
-    this.becomeReady(REVEAL_HOLD_MS);
+    this.presented = true;
+    mark('presented');
+    for (const holder of this.holders) this.announce(holder, 'ready');
+    this.holdTimer = window.setTimeout(() => {
+      this.holdTimer = 0;
+      this.holding = false;
+      this.applyRunning();
+    }, REVEAL_HOLD_MS);
   }
 
-  private becomeReady(hold = 0) {
+  private becomeReady() {
+    if (!this.holding) this.presented = true;
     this.setStatus('ready');
     mark('ready');
-    if (hold > 0) this.holdTimer = window.setTimeout(() => { this.holdTimer = 0; this.applyRunning(); }, hold);
     this.applyRunning();
   }
 
@@ -308,12 +330,12 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     const height = mount.clientHeight || window.innerHeight;
     this.engine.setSize(width, height, window.devicePixelRatio || 1);
     // A resized canvas is cleared; show the current frame even while paused.
-    if (this.status === 'ready' && (!this.top?.running || this.holdTimer)) this.engine.renderFrame(0);
+    if (this.status === 'ready' && (!this.top?.running || this.holding)) this.engine.renderFrame(0);
   }
 
   private applyRunning() {
     if (!this.engine || this.status !== 'ready') return;
-    if (this.top?.running && !this.holdTimer) this.engine.start();
+    if (this.top?.running && !this.holding) this.engine.start();
     else this.engine.stop();
   }
 
@@ -371,6 +393,8 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     window.clearTimeout(this.disposeTimer);
     if (this.holdTimer) window.clearTimeout(this.holdTimer);
     this.holdTimer = 0;
+    this.holding = false;
+    this.presented = false;
     this.observe(null);
     const engine = this.engine;
     const canvas = this.canvas;

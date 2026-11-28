@@ -58,10 +58,11 @@ function WorldStage({ id, World, fallback, props }: { id: string; World: Compone
     const mounted = performance.now();
     setTall(element.clientWidth < element.clientHeight);
     const onStatus = (event: Event) => {
-      const status = (event as CustomEvent<{ status?: string }>).detail?.status;
-      // Ready at mount (a warm engine moving into a fullscreen view, a quick
-      // return) is already live: show it as before, without a poster.
-      if (status === 'ready') setReveal(r => (r === 'poster' ? (performance.now() - mounted < 50 ? 'live' : 'fading') : r));
+      const { status, presented } = (event as CustomEvent<{ status?: string; presented?: boolean }>).detail ?? {};
+      // Reveal once the first frame is on screen. Presented at mount (a warm
+      // engine moving into a fullscreen view, a quick return) is already live:
+      // show it as before, without a poster.
+      if (status === 'ready' && presented !== false) setReveal(r => (r === 'poster' ? (performance.now() - mounted < 50 ? 'live' : 'fading') : r));
       else if (status === 'failed') fail();
     };
     element.addEventListener('livescene:status', onStatus);

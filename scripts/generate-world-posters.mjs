@@ -47,9 +47,9 @@ const capture = async ({ world, variant }) => {
   page.setDefaultTimeout(1_800_000);
   try {
     await page.goto(`http://127.0.0.1:${port}/scripts/world-stage/index.html?world=${encodeURIComponent(world)}&bare=1&hdr=force`);
-    // The host reports ready only after warmed frames have been presented.
+    // The host marks a warmed first frame presented once it is on screen.
     const status = await page.waitForFunction(() => {
-      if (performance.getEntriesByName('live-scene:ready').length) return 'ready';
+      if (performance.getEntriesByName('live-scene:presented').length) return 'ready';
       return document.querySelector('[data-state="failed"]') ? 'failed' : false;
     }, undefined, { polling: 250, timeout: 1_800_000 }).then(handle => handle.jsonValue());
     if (status !== 'ready') throw new Error(`world ${status}`);

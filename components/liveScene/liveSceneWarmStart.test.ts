@@ -17,7 +17,10 @@ class TestMount {
   clientHeight = 480;
   events: string[] = [];
   appendChild(canvas: TestCanvas) { canvas.parentElement = this; }
-  dispatchEvent(event: CustomEvent<{ status: string }>) { this.events.push(`${event.type}:${event.detail.status}`); return true; }
+  dispatchEvent(event: CustomEvent<{ status: string; presented?: boolean }>) {
+    this.events.push(`${event.detail.status}${event.detail.presented === undefined ? '' : `/${event.detail.presented ? 'presented' : 'drawn'}`}`);
+    return event.type === LIVE_SCENE_STATUS_EVENT;
+  }
 }
 
 class TestEngine implements LiveSceneEngine {
@@ -71,7 +74,7 @@ afterEach(() => {
 });
 
 describe('warm start in a browser', () => {
-  it('paints before creating and initializing, prepares, then reports ready once its first frame is presented', async () => {
+  it('paints before creating and initializing, prepares, is ready at its first frame and presented once that is on screen', async () => {
     const { host, engines, create } = setup();
     const view = holder();
     host.acquire(view.holder);
@@ -85,17 +88,18 @@ describe('warm start in a browser', () => {
     engines[0].resolvePrepare();
     await vi.advanceTimersByTimeAsync(0);
     expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
-    expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
+    expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
+    expect(view.mount.events).toEqual(['loading', 'loading', 'ready/drawn']);
     await frame();
-    expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
+    expect(view.mount.events).toHaveLength(3);
     await frame();
     expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
-    expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
-    // The first frame holds while the poster over it dissolves, then animates.
+    expect(view.mount.events).toEqual(['loading', 'loading', 'ready/drawn', 'ready/presented']);
+    expect(view.holder.onStatus).toHaveBeenCalledTimes(3);
+    // The first frame holds while a cover over it dissolves, then animates.
     expect(engines[0].start).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(700);
     expect(engines[0].start).toHaveBeenCalledOnce();
-    expect(view.mount.events).toEqual([`${LIVE_SCENE_STATUS_EVENT}:loading`, `${LIVE_SCENE_STATUS_EVENT}:loading`, `${LIVE_SCENE_STATUS_EVENT}:ready`]);
   });
 
   it('never creates an engine for a view that closed before its first frame, and starts afresh later', async () => {
@@ -122,6 +126,7 @@ describe('warm start in a browser', () => {
     await frame(); await frame(); await frame();
     expect(engines[0].renderFrame).not.toHaveBeenCalled();
     expect(view.holder.onStatus).not.toHaveBeenCalledWith('ready');
+    expect(view.mount.events).not.toContain('ready/presented');
   });
 
   it('never starts an engine released while its first frame is held for the reveal', async () => {
@@ -155,13 +160,26 @@ describe('warm start in a browser', () => {
     expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
   });
 
+  it('tells a view that joins while the first frame is held when it is presented', async () => {
+    const { host, engines } = setup();
+    host.acquire(holder().holder);
+    await frame(); await frame();
+    engines[0].resolvePrepare();
+    await vi.advanceTimersByTimeAsync(0);
+    const fullscreen = holder();
+    host.acquire(fullscreen.holder);
+    expect(fullscreen.mount.events).toEqual(['ready/drawn']);
+    await frame(); await frame();
+    expect(fullscreen.mount.events).toEqual(['ready/drawn', 'ready/presented']);
+  });
+
   it('tells a view joining a ready scene at once', async () => {
     const { host, engines } = setup(engine => { engine.prepare = undefined; });
     host.acquire(holder().holder);
     await frame(); await frame();
     const fullscreen = holder();
     host.acquire(fullscreen.holder);
-    expect(fullscreen.mount.events).toEqual([`${LIVE_SCENE_STATUS_EVENT}:ready`]);
+    expect(fullscreen.mount.events).toEqual(['ready/presented']);
     expect(engines).toHaveLength(1);
   });
 });

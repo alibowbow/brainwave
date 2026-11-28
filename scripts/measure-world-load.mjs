@@ -1,6 +1,7 @@
 // Measures what choosing each immersive world costs: chunk download and
-// evaluation, engine init(), shader preparation, the first frame, total time
-// to the live picture, and the longest main-thread block on the way.
+// evaluation, engine init(), shader preparation, the first frame, the reveal
+// (the first frame presented; before warm start existed, the ready status),
+// the moment the page is free again, and the longest main-thread block.
 //   node scripts/measure-world-load.mjs                     every registered world
 //   WORLDS=amb:focus_cafe,relax node scripts/measure-world-load.mjs
 //   MEASURE_QUERY=hdr=force    keep the HDR pipeline on software rasterisers
@@ -45,7 +46,9 @@ try {
     await page.waitForTimeout(400);
     await page.evaluate(id => window.__stage.select(id), world);
     const outcome = await page.waitForFunction(() => {
-      if (performance.getEntriesByName('live-scene:ready').length) return 'ready';
+      // Warm-started worlds are revealed when presented; earlier hosts at ready.
+      const warm = performance.getEntriesByName('live-scene:prepared').length > 0;
+      if (performance.getEntriesByName(warm ? 'live-scene:presented' : 'live-scene:ready').length) return 'ready';
       if (document.querySelector('[data-state="failed"]')) return 'failed';
       return false;
     }, undefined, { polling: 50, timeout: 300_000 }).then(handle => handle.jsonValue(), () => 'timeout');
@@ -75,7 +78,8 @@ try {
       init: span('live-scene:created', 'live-scene:init'),
       prepare: span('live-scene:init', 'live-scene:prepared'),
       firstFrame: m['live-scene:prepared'] != null ? span('live-scene:prepared', 'live-scene:first-frame') : span('live-scene:init', 'live-scene:first-frame'),
-      ready: m['live-scene:ready'] ?? null,
+      ready: m['live-scene:presented'] ?? m['live-scene:ready'] ?? null,
+      usable: m['live-scene:ready'] ?? null,
       live,
       longest: result.longest,
       blocking: result.blocking,
@@ -91,7 +95,7 @@ try {
   await new Promise(resolve => server.httpServer.close(resolve));
 }
 const cell = value => (value == null ? '–' : String(value));
-const table = ['| world | chunk | create | init | prepare | first frame | ready | live | longest task | blocking |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+const table = ['| world | chunk | create | init | prepare | first frame | reveal | live | longest task | blocking |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
   ...rows.map(r => `| ${r.world}${r.outcome === 'ready' ? '' : ` (${r.outcome})`} | ${cell(r.chunk)} | ${cell(r.create)} | ${cell(r.init)} | ${cell(r.prepare)} | ${cell(r.firstFrame)} | ${cell(r.ready)} | ${cell(r.live)} | ${cell(r.longest)} | ${cell(r.blocking)} |`)].join('\n');
 await writeFile(path.join(out, 'load.json'), `${JSON.stringify({ viewport: { width, height }, query, rows }, null, 2)}\n`);
 await writeFile(path.join(out, 'load.md'), `${table}\n`);

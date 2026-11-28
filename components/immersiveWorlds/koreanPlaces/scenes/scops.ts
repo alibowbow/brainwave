@@ -3,20 +3,44 @@ import type { SceneContent, WorldInteraction } from '../types';
 import { createCheckedEnvironment } from '../environment';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
+import { beforeMain } from '../../shared/render/foliageShading';
 import { createRockMaterial } from '../../shared/render/rockSurface';
 import { boulderGeometry } from '../../shared/render/rockGeometry';
 import { fbm3, seeded } from '../../shared/render/noise';
 import { applyFoliage, applyWeathering, applyWood, bakeStatic, glowTexture, KP_NOISE, lathe, taperedTube } from './kit';
 import { broadleafClusterTexture, fernFrondTexture, litterTexture } from '../../shared/render/foliageTextures';
-import { cardCrown, grassClump, plantMaterial } from './ruralParts';
+import { grassClump, NIGHT_GRASS, plantMaterial } from './ruralParts';
+import { createWoodMaterial } from '../../shared/render/woodSurface';
+import { createCrownMassMaterial, crownMassGeometry, instanceCrowns } from './nightCanopy';
 import { buildOwl, forestFloor, NIGHT_SKY_GLSL, oakBark } from './scopsParts';
 
-/** Toward the moon: low over the far ridge, up and to the left of the stream. */
-const MOON = new THREE.Vector3(-.07, .25, -.97).normalize();
-const MOON_COLOR = new THREE.Color('#a9c2ff');
+/** Toward the moon: up and to the left of the stream (azimuth -20 deg, elevation 19 deg), so its light
+ * rakes across the banks, stones and water instead of leaving every form a silhouette. */
+const MOON = new THREE.Vector3(Math.sin(-20 * Math.PI / 180) * Math.cos(19 * Math.PI / 180), Math.sin(19 * Math.PI / 180), -Math.cos(20 * Math.PI / 180) * Math.cos(19 * Math.PI / 180)).normalize();
+const MOON_COLOR = new THREE.Color('#b8cbff');
 // Meanders right near the porch, then bends left under the moon so its light can lie on the water.
 const riverX = (z: number) => 1.0 + Math.sin(-z * .11 - 1) * 1.1 - 5 * THREE.MathUtils.smoothstep(-z, 26, 50);
 const RIVER_GLSL = 'float riverX(float z) { return 1.0 + sin(-z * 0.11 - 1.0) * 1.1 - 5.0 * smoothstep(26.0, 50.0, -z); }';
+/** Small falls where the stream drops over stone sills: [z, drop in metres]. Upstream (more negative z) is higher. */
+const FALLS: Array<[number, number]> = [[-5.6, .11], [-11.2, .14], [-18.4, .15], [-27, .17]];
+const WATER_Y = -.66;
+const sstep = (x: number, a: number, b: number) => THREE.MathUtils.smoothstep(x, a, b);
+/** Water surface height: flat pools joined by short steep drops. */
+const waterLevel = (z: number) => WATER_Y + FALLS.reduce((sum, [z0, h]) => sum + h * sstep(-z, -z0 - .22, -z0 + .22), 0);
+/** The valley floor climbs with the stream, smoothly, so the banks stay above each pool. */
+const valleyRise = (z: number) => FALLS.reduce((sum, [z0, h]) => sum + h * sstep(-z, -z0 - 3, -z0 + 3), 0);
+/** Rock material whose wet line follows the stepped stream's local pool level. */
+function streamStone(material: THREE.MeshStandardMaterial) {
+  const previous = material.onBeforeCompile;
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    shader.fragmentShader = beforeMain(shader.fragmentShader.replace(`float rockAbove = vRockWorld.y - ${WATER_Y.toFixed(5)};`, 'float rockAbove = vRockWorld.y - scopsWater(vRockWorld.z);'), WATER_GLSL);
+  };
+  const base = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${base()}|scops-pools`;
+  return material;
+}
+const WATER_GLSL = `float scopsWater(float z) { float y = ${WATER_Y.toFixed(2)}; ${FALLS.map(([z0, h]) => `y += ${h.toFixed(3)} * smoothstep(${(-z0 - .22).toFixed(2)}, ${(-z0 + .22).toFixed(2)}, -z);`).join(' ')} return y; }`;
 
 const SKY_FRAGMENT = /* glsl */ `
 ${KP_NOISE}
@@ -49,6 +73,7 @@ uniform float uFog;
 uniform vec3 uFogColor;
 uniform vec4 uRocks[8];
 varying vec3 vWorld;
+varying vec2 vFall;
 // Downstream (toward the porch) along the stream's local direction.
 vec2 flowDir(float z) { return normalize(vec2((riverX(z + 0.25) - riverX(z - 0.25)) * 2.0, 1.0)); }
 float waterHeight(vec2 p, vec2 f, float footprint) {
@@ -62,7 +87,7 @@ float waterHeight(vec2 p, vec2 f, float footprint) {
   // Standing waves and riffles behind each stone.
   for (int i = 0; i < 8; i++) {
     vec2 d = p - uRocks[i].xy;
-    float r = uRocks[i].z;
+    float r = uRocks[i].z * 1.9;
     float down = dot(d, f), side = dot(d, across);
     float wake = exp(-side * side / (r * r * 0.9)) * smoothstep(-r, 0.0, down) * exp(-max(down, 0.0) / (r * 4.0));
     h += wake * sin(down * 9.0 / r - t * 0.6) * 0.5;
@@ -74,15 +99,23 @@ float foamAmount(vec2 p, vec2 f) {
   float foam = 0.0;
   for (int i = 0; i < 8; i++) {
     vec2 d = p - uRocks[i].xy;
-    float r = uRocks[i].z;
+    float r = uRocks[i].z * 1.9;
     float down = dot(d, f), side = dot(d, across);
     float bow = exp(-pow((length(d) - r * 1.05) / (r * 0.25), 2.0)) * smoothstep(0.3 * r, -0.6 * r, down);
-    float wake = exp(-side * side / (r * r * (0.5 + max(down, 0.0) * 0.8))) * smoothstep(0.0, r * 0.6, down) * exp(-max(down, 0.0) / (r * 5.0));
-    foam += bow * 1.3 + wake * 1.1;
+    // A thin bow wave against the stone, then two narrow trailing lines that fade downstream.
+    float spread = r * (0.55 + max(down, 0.0) * 0.35);
+    float lines = exp(-pow((abs(side) - spread) / (r * 0.12 + max(down, 0.0) * 0.04), 2.0));
+    float wake = (lines + 0.35 * exp(-side * side / (r * r * 0.1))) * smoothstep(0.0, r * 0.5, down) * exp(-max(down, 0.0) / (r * 2.4));
+    foam += bow * 1.2 + wake * 0.75;
   }
   // Foam breaks into drifting flecks and lines.
-  float flecks = smoothstep(0.05, 0.55, bwNoise(vec3(dot(p, across) * 7.0, dot(p, f) * 2.5 - uTime * 0.9, uTime * 0.15)) + 0.2);
-  return clamp(foam, 0.0, 1.0) * flecks;
+  float flecks = smoothstep(0.1, 0.6, bwNoise(vec3(dot(p, across) * 7.0, dot(p, f) * 2.5 - uTime * 0.9, uTime * 0.15)) + 0.1);
+  foam = clamp(foam, 0.0, 1.0) * flecks;
+  // White water pours over each sill, then churns and spreads in the pool below.
+  float rush = bwNoise(vec3(dot(p, across) * 9.0, dot(p, f) * 1.4 - uTime * 2.4, uTime * 0.3)) * 0.5 + 0.5;
+  float white = vFall.x * (0.6 + 0.4 * rush);
+  float churn = vFall.y * smoothstep(0.3, 0.8, bwNoise(vec3(dot(p, across) * 5.0, dot(p, f) * 2.6 - uTime * 1.1, 7.0 + uTime * 0.2)) * 0.5 + 0.5 + vFall.y * 0.35);
+  return max(foam, max(white, churn * 0.9));
 }
 void main() {
   vec3 V = normalize(cameraPosition - vWorld);
@@ -104,7 +137,9 @@ void main() {
   refl += vec3(0.03, 0.04, 0.062) * smoothstep(0.35, 0.0, R.y) * (0.6 + 0.4 * canopy);
   // The far bank's trees fill the low reflections with darkness; their crowns break up toward the sky.
   float bank = 1.0 - smoothstep(0.1, 0.34, R.y + (canopy - 0.5) * 0.16);
-  refl = mix(refl, vec3(0.003, 0.0045, 0.006), bank * 0.88);
+  refl = mix(refl, vec3(0.004, 0.006, 0.008), bank * 0.6);
+  // The moon's wide glow, mirrored where the surface tilts toward it.
+  refl += vec3(0.05, 0.065, 0.1) * pow(max(dot(normalize(R), uMoonDir), 0.0), 8.0) * (1.0 - bank * 0.5);
   // Moon glitter: small facets on the moving surface flash where they face the moon.
   vec2 gq = vec2(dot(p, vec2(-f.y, f.x)) * 18.0, dot(p, f) * 7.0 - uTime * 2.2);
   vec2 cell = floor(gq), inCell = fract(gq) - 0.5;
@@ -113,20 +148,24 @@ void main() {
   float life = sin(fract(uTime * (0.6 + facet.z) + facet.x) * 3.14159);
   vec2 spotOffset = (facet.xy - 0.5) * 0.5;
   float spot = exp(-dot((inCell - spotOffset) * vec2(2.6, 1.3), (inCell - spotOffset) * vec2(2.6, 1.3)) * 9.0) * life;
-  vec3 nf = normalize(n + vec3((facet.x - 0.5) * 0.95, 0.0, (facet.y - 0.5) * 0.95));
+  vec3 nf = normalize(n + vec3((facet.x - 0.5) * 1.3, 0.0, (facet.y - 0.5) * 1.0));
   vec3 Rf = reflect(-V, nf);
-  float glitter = pow(max(dot(Rf, uMoonDir), 0.0), 110.0) * spot * step(0.4, facet.z) / (1.0 + footprint * 10.0);
+  float glitter = pow(max(dot(Rf, uMoonDir), 0.0), 70.0) * spot * step(0.4, facet.z) / (1.0 + footprint * 10.0);
   float moonGlint = pow(max(dot(R, uMoonDir), 0.0), 900.0) * 6.0 + pow(max(dot(R, uMoonDir), 0.0), 60.0) * 0.14;
-  refl += vec3(0.75, 0.85, 1.0) * (moonGlint + glitter * 9.0) * mix(0.6, 1.0, canopy) * (1.0 - bank * 0.5);
+  refl += vec3(0.75, 0.85, 1.0) * (moonGlint + glitter * 12.0) * mix(0.6, 1.0, canopy) * (1.0 - bank * 0.5) * (1.0 - vFall.x * 0.6);
   vec3 toLamp = uLantern - vWorld;
   float lamp = pow(max(dot(R, normalize(toLamp)), 0.0), 120.0) * 3.5 / (1.0 + dot(toLamp, toLamp) * 0.06);
   // Shallow, clear water over a stony bed near the banks.
   float edge = smoothstep(0.35, 1.25, abs(p.x - riverX(p.y)));
-  vec3 bed = mix(vec3(0.003, 0.005, 0.006), vec3(0.01, 0.011, 0.009) * (0.6 + 0.8 * bwValue(vec3(p * 6.0, 1.0))), edge);
+  // The moon reaches the shallow bed through clear water: pale stones near the banks, darker in the channel.
+  vec3 bed = mix(vec3(0.003, 0.0045, 0.0055), vec3(0.014, 0.015, 0.013) * (0.55 + 0.9 * bwValue(vec3(p * 6.0, 1.0))), edge);
+  bed *= 0.45 + 0.75 * max(uMoonDir.y, 0.0) * (0.7 + 0.3 * canopy);
   vec3 col = bed * (1.0 - fres) + refl * fres + uLanternColor * lamp * fres;
   // Moon- and sky-lit foam.
   float foam = foamAmount(p, f);
-  col = mix(col, vec3(0.15, 0.17, 0.21) * (0.7 + 0.6 * canopy) + uLanternColor * 0.08 / (1.0 + dot(toLamp, toLamp) * 0.1), foam * 0.9);
+  // Foam scatters the moonlight it meets (brightest facing the moon) and a little lantern glow.
+  float foamLit = 0.75 + 0.5 * max(dot(normalize(vec3(n.x, 0.6, n.z)), uMoonDir), 0.0);
+  col = mix(col, vec3(0.26, 0.29, 0.34) * foamLit * (0.7 + 0.6 * canopy) + uLanternColor * 0.08 / (1.0 + dot(toLamp, toLamp) * 0.1), foam * 0.92);
   col = mix(col, uFogColor, uFog * (1.0 - exp(-dist * 0.022)));
   gl_FragColor = vec4(col, 1.0);
 }`;
@@ -237,30 +276,49 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   });
   const stars = new THREE.Points(starGeo, starMat); stars.renderOrder = -9; stars.frustumCulled = false; scene.add(stars);
 
-  const hemi = new THREE.HemisphereLight('#3a5280', '#0b0d0a', .55); scene.add(hemi);
-  const moonLight = new THREE.DirectionalLight(MOON_COLOR, 1.9);
+  // Cool sky fill from the open moonlit sky, a little bounce from the forest floor.
+  const hemi = new THREE.HemisphereLight('#4a6496', '#1c1f18', 1.0); scene.add(hemi);
+  const moonLight = new THREE.DirectionalLight(MOON_COLOR, 2.7);
   moonLight.target.position.set(0, 0, -6); moonLight.position.copy(moonLight.target.position).addScaledVector(MOON, 40);
   moonLight.castShadow = true; moonLight.shadow.mapSize.set(2048, 2048);
-  Object.assign(moonLight.shadow.camera, { left: -14, right: 14, top: 12, bottom: -12, near: 10, far: 80 });
+  Object.assign(moonLight.shadow.camera, { left: -16, right: 16, top: 14, bottom: -14, near: 10, far: 90 });
   moonLight.shadow.radius = 3; moonLight.shadow.normalBias = .03; moonLight.shadow.bias = -.0003;
   scene.add(moonLight, moonLight.target);
-  const envCanvas = document.createElement('canvas'); envCanvas.width = 256; envCanvas.height = 128;
-  const envCtx = envCanvas.getContext('2d')!; const envGradient = envCtx.createLinearGradient(0, 0, 0, 128);
-  envGradient.addColorStop(0, '#1b2740'); envGradient.addColorStop(.46, '#41506a'); envGradient.addColorStop(.52, '#1f2a24'); envGradient.addColorStop(1, '#0d100c');
-  envCtx.fillStyle = envGradient; envCtx.fillRect(0, 0, 256, 128);
-  const moonGlow = envCtx.createRadialGradient(61, 54, 1, 61, 54, 16); moonGlow.addColorStop(0, 'rgba(200,215,255,.6)'); moonGlow.addColorStop(1, 'rgba(200,215,255,0)');
-  envCtx.fillStyle = moonGlow; envCtx.fillRect(0, 0, 256, 128);
-  const envTexture = new THREE.CanvasTexture(envCanvas); envTexture.colorSpace = THREE.SRGBColorSpace; envTexture.mapping = THREE.EquirectangularReflectionMapping;
-  const checkedEnvironment = createCheckedEnvironment(renderer, envTexture, 'scops'); scene.environment = checkedEnvironment.texture; scene.environmentIntensity = .4;
+  // Radiance probe: moonlit sky over a dark forest rim, the moon's glow where the moon is.
+  const envTexture = (() => {
+    const width = 256, height = 128, data = new Uint16Array(width * height * 4), d = new THREE.Vector3();
+    for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
+      const phi = ((i + .5) / width - .5) * Math.PI * 2, lat = ((j + .5) / height - .5) * Math.PI;
+      d.set(Math.cos(phi) * Math.cos(lat), Math.sin(lat), Math.sin(phi) * Math.cos(lat));
+      const up = Math.max(d.y, 0), c = Math.max(d.dot(MOON), 0);
+      let r = .03 + .05 * (1 - up), g = .045 + .065 * (1 - up), b = .08 + .1 * (1 - up);
+      const glow = Math.pow(c, 24) * 1.6 + Math.pow(c, 4) * .12;
+      r += glow * .75; g += glow * .82; b += glow;
+      // The forest rim: dark crowns up to ~14 degrees, a dim floor below.
+      const rim = .24 + .06 * Math.sin(phi * 7) + .04 * Math.sin(phi * 17 + 1);
+      if (d.y < 0) { r = .012; g = .014; b = .012; } else if (d.y < rim) { const k = .35 + .65 * c; r = .01 * k + .01; g = .016 * k + .012; b = .02 * k + .016; }
+      const o = (j * width + i) * 4;
+      data[o] = THREE.DataUtils.toHalfFloat(r); data[o + 1] = THREE.DataUtils.toHalfFloat(g); data[o + 2] = THREE.DataUtils.toHalfFloat(b); data[o + 3] = THREE.DataUtils.toHalfFloat(1);
+    }
+    const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.HalfFloatType);
+    texture.mapping = THREE.EquirectangularReflectionMapping; texture.colorSpace = THREE.LinearSRGBColorSpace;
+    texture.magFilter = texture.minFilter = THREE.LinearFilter; texture.needsUpdate = true;
+    return texture;
+  })();
+  const checkedEnvironment = createCheckedEnvironment(renderer, envTexture, 'scops'); scene.environment = checkedEnvironment.texture; scene.environmentIntensity = .9;
 
   /* ---------------------------------------------------------- materials */
-  const deckWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'z', plank: { across: 'x', width: .48, offset: 4.59 }, light: '#6f5a46', dark: '#3e3126', polish: .5, rings: 26, roughness: [.55, .72], key: 'porch-deck' });
+  // Weathered pine boards: fine growth rings (~9 mm), cathedral figure per board, butt joints, worn paths.
+  // The shader's board columns are aligned to the real boards (0.48 m pitch) through the seed offset.
+  const deckWood = createWoodMaterial('#7a6048', { key: 'scops-deck-v3', axis: 'z', rings: 110, figure: .9, latewood: '#3a2a1c', pores: .25, wear: .45, bump: 1.4, seed: .041, planks: { width: .48, length: 2.9, bevel: .006, tone: .34 }, roughness: .7 });
   const frameWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'x', light: '#5d4c3c', dark: '#33281f', rings: 9, roughness: [.7, .85], key: 'porch-frame-x' });
   const postWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'y', light: '#5d4c3c', dark: '#33281f', rings: 9, roughness: [.7, .85], key: 'porch-post' });
   const tableWood = applyWood(new THREE.MeshStandardMaterial({ color: '#ffffff' }), { axis: 'x', light: '#7a5a3d', dark: '#3f2c1d', polish: 1, rings: 14, roughness: [.35, .5], key: 'scops-table' });
   const bark = oakBark('scops');
-  const stone = createRockMaterial('#8d8e86', { key: 'scops-stream-stone-v3', scale: 1.6, bump: 1.1, stain: '#b4b5a2', stainAmount: .28, cavity: .6, waterY: -.66, wetBand: .14, wetness: 0, dryRoughness: .78, wetRoughness: .07, algae: '#2e3a22', algaeAmount: .35, moss: { color: '#3b4a24', amount: .3 } });
-  const mossyStone = createRockMaterial('#7d8076', { key: 'scops-stream-stone-moss', scale: 1.3, bump: 1.2, stain: '#a9ab98', stainAmount: .18, cavity: .65, waterY: -.66, wetBand: .14, wetness: 0, dryRoughness: .85, wetRoughness: .08, algae: '#2e3a22', algaeAmount: .45, moss: { color: '#41522a', amount: .7 } });
+  // Granite stream stones: moss caps on top, a dark wet band and algae toward the water, glossy where wet.
+  // The wet line follows each pool's own level (the stream steps up over its falls).
+  const stone = streamStone(createRockMaterial('#959690', { key: 'scops-stream-stone-v4', scale: 1.6, bump: 1.2, stain: '#b4b5a2', stainAmount: .24, cavity: .65, waterY: WATER_Y, wetBand: .24, wetness: 0, dryRoughness: .74, wetRoughness: .05, algae: '#28331d', algaeAmount: .5, moss: { color: '#5a6c3a', amount: .55 } }));
+  const mossyStone = streamStone(createRockMaterial('#868980', { key: 'scops-stream-stone-moss-v2', scale: 1.3, bump: 1.25, stain: '#a9ab98', stainAmount: .16, cavity: .7, waterY: WATER_Y, wetBand: .24, wetness: 0, dryRoughness: .82, wetRoughness: .06, algae: '#28331d', algaeAmount: .55, moss: { color: '#55693a', amount: .95 } }));
 
   /* ------------------------------------------------------------- porch */
   for (let i = 0; i < 19; i++) {
@@ -290,7 +348,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
       height += Math.exp(-Math.pow((distance - 1.55) / .65, 2)) * .2;
       height = THREE.MathUtils.lerp(height, -1.1, 1 - THREE.MathUtils.smoothstep(distance, .8, 1.45));
     }
-    return height + Math.max(0, -z - 45) * .05 * (1 + fbm3(x * .05, 3, z * .05, 2));
+    return height + valleyRise(z) + Math.max(0, -z - 45) * .05 * (1 + fbm3(x * .05, 3, z * .05, 2));
   };
   // Non-uniform grid: 25 cm cells near the porch and stream (the bed is ~1 m wide), coarse far away.
   const span = (ranges: Array<[number, number, number]>) => { const out: number[] = []; for (const [a, b, step] of ranges) for (let v = a; step > 0 ? v < b - 1e-6 : v > b + 1e-6; v += step) out.push(v); out.push(ranges[ranges.length - 1][1]); return out; };
@@ -306,19 +364,30 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   groundGeo.setAttribute('position', new THREE.Float32BufferAttribute(gPositions, 3)); groundGeo.setIndex(gIndices);
   groundGeo.computeVertexNormals();
   add(staticRoot, groundGeo, forestFloor(RIVER_GLSL), [0, 0, 0], false);
-  const riverVertices: number[] = [], riverIndices: number[] = [];
-  for (let i = 0; i <= 140; i++) {
-    const z = 1 - i * .65, width = 1.5 + Math.sin(i * .091) * .12 + Math.sin(i * .73) * .055;
-    for (let k = 0; k <= 4; k++) riverVertices.push(riverX(z) - width + k / 4 * width * 2, -.66, z);
-    if (i < 140) for (let k = 0; k < 4; k++) { const a = i * 5 + k; riverIndices.push(a, a + 1, a + 5, a + 1, a + 6, a + 5); }
+  const riverVertices: number[] = [], riverIndices: number[] = [], riverFall: number[] = [];
+  {
+    const rows: number[] = [];
+    for (let z = 1; z > -90; z -= z > -32 ? .12 : .6) rows.push(z);
+    rows.forEach((z, i) => {
+      const width = 1.5 + Math.sin(z * .14) * .12 + Math.sin(z * 1.12) * .055;
+      const slope = Math.abs(waterLevel(z - .05) - waterLevel(z + .05)) / .1;
+      // Below each sill the water churns white, fading over a metre or so of the pool.
+      const plunge = FALLS.reduce((m, [z0]) => Math.max(m, z > z0 ? Math.exp(-(z - z0) / .9) * sstep(z - z0, 0, .15) : 0), 0);
+      for (let k = 0; k <= 6; k++) {
+        riverVertices.push(riverX(z) - width + k / 6 * width * 2, waterLevel(z), z);
+        riverFall.push(THREE.MathUtils.clamp(slope * 1.4, 0, 1), plunge);
+      }
+      if (i < rows.length - 1) for (let k = 0; k < 6; k++) { const a = i * 7 + k; riverIndices.push(a, a + 1, a + 7, a + 1, a + 8, a + 7); }
+    });
   }
   const riverGeo = new THREE.BufferGeometry(); riverGeo.setAttribute('position', new THREE.Float32BufferAttribute(riverVertices, 3)); riverGeo.setIndex(riverIndices); riverGeo.computeVertexNormals();
+  riverGeo.setAttribute('aFall', new THREE.Float32BufferAttribute(riverFall, 2));
   const lanternWorld = new THREE.Vector3(1.15, 1.0, 1.5);
   // Stones standing in the current: each throws a bow wave and a foaming wake.
   const midRocks = [[-2.6, .3, .34], [-5.2, -.35, .42], [-8.4, .2, .3], [-11.6, -.25, .46], [-15, .3, .36], [-18.6, -.1, .5], [-23, .25, .4], [-28, -.3, .45]].map(([z, o, r]) => new THREE.Vector4(riverX(z) + o, z, r, 0));
   const waterMaterial = new THREE.ShaderMaterial({
     uniforms: { uTime: { value: 0 }, uMoonDir: { value: MOON.clone() }, uLantern: { value: lanternWorld }, uLanternColor: { value: new THREE.Vector3(1, .55, .2) }, uFog: { value: 1 }, uFogColor: { value: new THREE.Color('#142235').convertSRGBToLinear() }, uRocks: { value: midRocks } },
-    vertexShader: 'varying vec3 vWorld; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; gl_Position = projectionMatrix * viewMatrix * p; }',
+    vertexShader: 'attribute vec2 aFall; varying vec2 vFall; varying vec3 vWorld; void main(){ vec4 p = modelMatrix * vec4(position, 1.0); vWorld = p.xyz; vFall = aFall; gl_Position = projectionMatrix * viewMatrix * p; }',
     fragmentShader: WATER_FRAGMENT,
   });
   const water = add(staticRoot, riverGeo, waterMaterial, [0, 0, 0], false); water.receiveShadow = false; water.userData.keep = true;
@@ -326,11 +395,11 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   const stoneGeos = [0, 1, 2, 3, 4].map(s => boulderGeometry(s + 11, 2));
   // Angular blocks keep hard facets.
   const blockGeos = [0, 1].map(s => { const g = boulderGeometry(s + 51, 1).toNonIndexed(); g.computeVertexNormals(); return g; });
-  for (let i = 0; i < 90; i++) {
+  for (let i = 0; i < 72; i++) {
     const z = 1 - random() * 60, side = random() > .5 ? 1 : -1;
     const s = .16 + random() * .32, kind = i % 3;
     const geometry = kind === 2 ? blockGeos[i % 2] : stoneGeos[i % 5];
-    const m = add(staticRoot, geometry.clone(), random() < .4 ? mossyStone : stone, [riverX(z) + side * (1.25 + random() * .55), -.66 + s * (kind === 1 ? .05 : .12), z]);
+    const m = add(staticRoot, geometry.clone(), random() < .5 ? mossyStone : stone, [riverX(z) + side * (1.4 + random() * .6), waterLevel(z) + s * (kind === 1 ? .05 : .12), z]);
     if (kind === 1) m.scale.set(s * 2.0, s * (.32 + random() * .12), s * (1.4 + random() * .5));
     else if (kind === 2) m.scale.set(s * 1.2, s * (.8 + random() * .3), s * (.9 + random() * .4));
     else m.scale.set(s * 1.3, s * (.7 + random() * .25), s * (.85 + random() * .45));
@@ -339,7 +408,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   blockGeos.forEach(g => g.dispose());
   const bigStoneGeos = [0, 1, 2].map(k => boulderGeometry(k + 31, 3));
   midRocks.forEach(({ x, y: z, z: r }, i) => {
-    const m = add(staticRoot, bigStoneGeos[i % 3].clone(), stone, [x, -.7 + r * .18, z]);
+    const m = add(staticRoot, bigStoneGeos[i % 3].clone(), stone, [x, waterLevel(z) - .04 + r * .18, z]);
     m.scale.set(r * 2.2, r * (.75 + random() * .3), r * 1.8); m.rotation.set((random() - .5) * .35, random() * 6.28, (random() - .5) * .35);
     m.material = i % 3 === 1 ? mossyStone : stone;
   });
@@ -350,7 +419,47 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     const m = add(staticRoot, stoneGeos[i % 5].clone(), stone, [x, groundHeight(x, z) + .1, z]);
     const s = .5 + random() * .7; m.scale.set(s * 1.3, s * .6, s); m.rotation.y = random() * 6.28;
   }
+  // Sill stones across each fall: the water pours white between them.
+  FALLS.forEach(([z0], f) => {
+    for (const [o, r] of [[-1.2, .24], [-.15, .17], [1.15, .26]]) {
+      const z = z0 + .12 + (random() - .5) * .15, x = riverX(z0) + o + (random() - .5) * .15, size = r * (.85 + random() * .3);
+      const m = add(staticRoot, stoneGeos[(f + Math.round(o * 3) + 5) % 5].clone(), (f + Math.round(o * 3)) % 2 ? mossyStone : stone, [x, waterLevel(z0 + .3) + size * .22, z]);
+      m.scale.set(size * 1.5, size * (.75 + random() * .25), size * 1.1); m.rotation.set((random() - .5) * .3, random() * 6.28, (random() - .5) * .3);
+    }
+  });
   stoneGeos.forEach(g => g.dispose());
+  // Larger boulders bedded in the banks, moss on their crowns and a wet line at the water.
+  const bankGeos = [0, 1, 2].map(k => boulderGeometry(k + 61, 3));
+  for (let i = 0; i < 14; i++) {
+    const z = .4 - random() * 26, side = random() > .5 ? 1 : -1, r = .32 + random() * .45;
+    const x = riverX(z) + side * (1.45 + random() * .9);
+    const m = add(staticRoot, bankGeos[i % 3].clone(), i % 3 ? mossyStone : stone, [x, Math.max(groundHeight(x, z), waterLevel(z)) - r * .2, z]);
+    m.scale.set(r * (1.2 + random() * .5), r * (.7 + random() * .3), r * (1 + random() * .4)); m.rotation.set((random() - .5) * .3, random() * 6.28, (random() - .5) * .3);
+  }
+  bankGeos.forEach(g => g.dispose());
+  // Gravel and pebbles along the waterline: dark and glossy where the water wets them.
+  {
+    const shapes = [boulderGeometry(71, 0), boulderGeometry(72, 0)];
+    const dry = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .7 });
+    const wet = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .12 });
+    const lists: Array<{ m: THREE.Matrix4; c: THREE.Color }[]> = [[], [], [], []], po = new THREE.Object3D();
+    for (let i = 0; i < 700; i++) {
+      const z = 1 - Math.pow(random(), 1.4) * 32, side = random() > .5 ? 1 : -1, x = riverX(z) + side * (1.1 + random() * .75);
+      const size = .025 + Math.pow(random(), 2.5) * .08, ground = groundHeight(x, z), level = waterLevel(z);
+      const y = Math.max(ground, level - .02) + size * .2;
+      const isWet = y < level + .06;
+      po.position.set(x, y, z); po.rotation.set(random() * 6.28, random() * 6.28, random() * 6.28);
+      po.scale.set(size * (1 + random() * .5), size * (.5 + random() * .3), size * (.9 + random() * .4)); po.updateMatrix();
+      const v = isWet ? .12 + random() * .1 : .32 + random() * .25;
+      lists[(isWet ? 2 : 0) + (i % 2)].push({ m: po.matrix.clone(), c: new THREE.Color(v * (1 + random() * .08), v, v * (.94 + random() * .1)) });
+    }
+    lists.forEach((list, k) => {
+      if (!list.length) return;
+      const mesh = new THREE.InstancedMesh(shapes[k % 2], k < 2 ? dry : wet, list.length);
+      list.forEach(({ m, c }, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, c); });
+      mesh.receiveShadow = true; mesh.computeBoundingSphere(); mesh.name = `Stream pebbles ${k}`; scene.add(mesh);
+    });
+  }
   // Distant ridges stand as dark layered silhouettes above the trees.
   const ridgeCrowns: THREE.Matrix4[] = [];
   for (let layer = 0; layer < 3; layer++) {
@@ -388,8 +497,13 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   { const uv = cardGeo.attributes.uv as THREE.BufferAttribute; for (let i = 0; i < uv.count; i++) uv.setX(i, uv.getX(i) * .5); }
   const leafMatrices: THREE.Matrix4[][] = [[], []], leafColors: THREE.Color[][] = [[], []], leafCrowns: THREE.Vector4[][] = [[], []];
   const o = new THREE.Object3D();
+  // Each leaf clump has a solid lobed core, so the crown reads as one mass with leaves fraying its edge
+  // (no sky speckle through its middle); fewer, larger cards carry the leaf outline.
+  const cores: Array<{ matrix: THREE.Matrix4; color: THREE.Color; kind: number }> = [];
   const cluster = (centre: THREE.Vector3, radius: number, baseCount: number, baseSize: number) => {
-    const count = Math.round(baseCount * 1.7), size = baseSize * .68;
+    const count = Math.round(baseCount * .95), size = baseSize * .92;
+    // The core sits a little high and inside the leaves, so its underside never shows below them.
+    cores.push({ matrix: new THREE.Matrix4().compose(centre.clone().add(new THREE.Vector3(0, radius * .1, 0)), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * 6.28, 0)), new THREE.Vector3(radius * .64, radius * .46, radius * .58)), color: new THREE.Color(1, 1, 1).multiplyScalar(.85 + random() * .3), kind: cores.length % 3 });
     for (let j = 0; j < count; j++) {
       const a = random() * Math.PI * 2, r = Math.pow(random(), .6) * radius;
       o.position.set(centre.x + Math.cos(a) * r, centre.y + (random() - .4) * radius * .7, centre.z + Math.sin(a) * r * .8);
@@ -454,24 +568,37 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     cluster(new THREE.Vector3(x + .6, h - 1.4, z - .3), 1.9, 24, 1.5);
   }
   {
-    const crownGeo = cardCrown(91, 70, new THREE.Vector3(2.2, 1.9, 2.2), 1.2, { view: new THREE.Vector3(0, .1, 1).normalize() });
-    const crowns = new THREE.InstancedMesh(crownGeo, applyFoliage(new THREE.MeshStandardMaterial({ map: leafMaps[0], vertexColors: true, roughness: .85, side: THREE.DoubleSide, alphaTest: .5, alphaToCoverage: true }), { translucency: '#7fa45e', wrap: .4, key: 'scops-ridge-crowns' }), ridgeCrowns.length);
-    ridgeCrowns.forEach((m, i) => { crowns.setMatrixAt(i, m); crowns.setColorAt(i, new THREE.Color().setHSL(.24 + random() * .06, .25, .18 + random() * .1)); });
-    crowns.computeBoundingSphere(); crowns.name = 'Ridge crowns'; scene.add(crowns);
+    // The far ridges' woods: lobed crown masses, moon-rimmed along the skyline.
+    const ridgeMass = createCrownMassMaterial({ key: 'scops-ridge', dark: '#141c12', base: '#3d5036', leaf: .75, bump: 1.3, fray: .8, wrap: .4, transmit: '#9db466', rim: { color: '#b0c2dc', strength: .35, power: 6 } });
+    const shapes = [crownMassGeometry(91, { detail: 2, lobes: 6 }), crownMassGeometry(92, { detail: 2, lobes: 5, lobeSize: .7 })];
+    const unit = new THREE.Matrix4().makeScale(2.1, 1.8, 2.1);
+    instanceCrowns(shapes, ridgeMass, ridgeCrowns.map((m, i) => ({ matrix: m.clone().multiply(unit), color: new THREE.Color(1, 1, 1).multiplyScalar(.8 + random() * .35), kind: i % 2 })), 'Ridge crowns').forEach(mesh => scene.add(mesh));
   }
   // Keep a natural opening around the perch so the owl reads in both compositions.
   const sightlines = [new THREE.Vector3(0, 1.33, 4.05), new THREE.Vector3(.22, 1.22, 3.6)];
   const owlAt = new THREE.Vector3(-1.28, 2.55, -4.84);
+  const seat = sightlines[0], toMoon = new THREE.Vector3();
+  const hidesMoon = (x: number, y: number, z: number, size: number) => {
+    toMoon.set(x - seat.x, y - seat.y, z - seat.z);
+    const d = toMoon.length();
+    return toMoon.normalize().dot(MOON) > Math.cos(.045 + size * .5 / d);
+  };
+  const blocksOwl = (x: number, y: number, z: number, size: number) => hidesMoon(x, y, z, size) || sightlines.some(eye => {
+    const t = (z - eye.z) / (owlAt.z - eye.z); if (t <= 0 || t > 1.4) return false;
+    const dx = x - THREE.MathUtils.lerp(eye.x, owlAt.x, t), dy = y - THREE.MathUtils.lerp(eye.y, owlAt.y, t);
+    const rx = .32 * t + size * .5, ry = .45 * t + size * .4; return dx * dx / (rx * rx) + dy * dy / (ry * ry) < 1;
+  });
+  {
+    const coreMass = createCrownMassMaterial({ key: 'scops-core', dark: '#1a2513', base: '#4c663a', leaf: .2, bump: 1.4, fray: .8, wrap: .5, transmit: '#9db466', rim: { color: '#b8cae0', strength: .55, power: 4 } });
+    const shapes = [crownMassGeometry(81, { detail: 2, lobes: 6 }), crownMassGeometry(82, { detail: 2, lobes: 5, lobeSize: .7 }), crownMassGeometry(83, { detail: 2, lobes: 7, lobeSize: .5 })];
+    const kept = cores.filter(c => { const e = c.matrix.elements; return !blocksOwl(e[12], e[13], e[14], Math.hypot(e[0], e[1], e[2]) * 2.2); });
+    instanceCrowns(shapes, coreMass, kept, 'Crown cores').forEach(mesh => { mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); });
+  }
   leafMatrices.forEach((list, k) => {
     const kept: THREE.Matrix4[] = [], keptColors: THREE.Color[] = [], keptCrowns: number[] = [];
     list.forEach((matrix, i) => {
-      const e = matrix.elements, x = e[12], y = e[13], z = e[14], size = Math.hypot(e[0], e[1], e[2]);
-      const blocks = sightlines.some(eye => {
-        const t = (z - eye.z) / (owlAt.z - eye.z); if (t <= 0 || t > 1.4) return false;
-        const dx = x - THREE.MathUtils.lerp(eye.x, owlAt.x, t), dy = y - THREE.MathUtils.lerp(eye.y, owlAt.y, t);
-        const rx = .32 * t + size * .5, ry = .45 * t + size * .4; return dx * dx / (rx * rx) + dy * dy / (ry * ry) < 1;
-      });
-      if (!blocks) { kept.push(matrix); keptColors.push(leafColors[k][i]); keptCrowns.push(...leafCrowns[k][i].toArray()); }
+      const e = matrix.elements;
+      if (!blocksOwl(e[12], e[13], e[14], Math.hypot(e[0], e[1], e[2]))) { kept.push(matrix); keptColors.push(leafColors[k][i]); keptCrowns.push(...leafCrowns[k][i].toArray()); }
     });
     const canopyMesh = new THREE.InstancedMesh(cardGeo, leafMats[k], kept.length);
     kept.forEach((m, i) => { canopyMesh.setMatrixAt(i, m); canopyMesh.setColorAt(i, keptColors[i]); });
@@ -482,9 +609,9 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   cardGeo.dispose();
   // Grass and ferns frame the view below the decking.
   const grassTime = { value: 0 };
-  const grassMat = plantMaterial('scops-grass', grassTime, { height: .5, sway: .025, translucency: '#7fa05a', roughness: .65 });
+  const grassMat = plantMaterial('scops-grass', grassTime, { height: .5, sway: .025, translucency: '#7f9a5a', transmit: .6, roughness: .65 });
   const grassCount = 1500;
-  const grasses = new THREE.InstancedMesh(grassClump(41, 12, .5), grassMat, grassCount);
+  const grasses = new THREE.InstancedMesh(grassClump(41, 12, .5, NIGHT_GRASS), grassMat, grassCount);
   for (let i = 0; i < grassCount; i++) {
     const cl = Math.floor(i / 12), cx = Math.sin(cl * 13.61) * 14, cz = -1 - (Math.cos(cl * 7.23) * .5 + .5) * 34;
     let x = cx + (random() - .5) * 3; const z = cz + (random() - .5) * 2.6;
@@ -533,7 +660,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   owl.group.position.set(-1.28, 2.29, -4.84); owl.group.rotation.y = .12; owl.group.scale.setScalar(.82);
   scene.add(owl.group);
   // Soft moonlit-sky bounce from the open stream side: reveals plumage without a spotlight.
-  const owlFill = new THREE.PointLight('#8fa6d8', .08, 2.6, 2); owlFill.position.set(-.7, 2.75, -3.7); scene.add(owlFill);
+  const owlFill = new THREE.PointLight('#8fa6d8', .3, 3, 2); owlFill.position.set(-.7, 2.75, -3.7); scene.add(owlFill);
   const lidMeshes = owl.lids;
   // Merge the static plumage (wings, tail, feet); the body and head keep animating.
   owl.body.userData.keep = true;
@@ -550,7 +677,8 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   const glowing = new THREE.MeshStandardMaterial({ color: '#ffcf8a', emissive: '#ff9a3c', emissiveIntensity: 6, roughness: .8 });
   add(lantern, new THREE.CylinderGeometry(.15, .17, .11, 32), brass, [0, .05, 0]);
   add(lantern, new THREE.CylinderGeometry(.11, .115, .07, 32), new THREE.MeshStandardMaterial({ color: '#3a2e1c', roughness: .5, metalness: .1 }), [0, .126, 0]);
-  const glass = new THREE.MeshPhysicalMaterial({ color: '#fff3dc', transparent: true, opacity: .16, roughness: .05, metalness: 0, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false, emissive: '#ffb066', emissiveIntensity: .02 });
+  // Clear glass: little diffuse light of its own (the lamp sits just above it), a warm inner glow and sharp reflections.
+  const glass = new THREE.MeshPhysicalMaterial({ color: '#4a3e30', transparent: true, opacity: .2, roughness: .05, metalness: 0, clearcoat: 1, side: THREE.DoubleSide, depthWrite: false, emissive: '#ffb066', emissiveIntensity: .8 });
   add(lantern, lathe([[.135, 0], [.142, .04], [.13, .16], [.112, .27], [.103, .31]], 32), glass, [0, .145, 0], false);
   const flame = add(lantern, new THREE.SphereGeometry(.029, 16, 12), glowing, [0, .215, 0], false); flame.scale.set(.55, 1.6, .55); flame.userData.keep = true;
   add(lantern, new THREE.CylinderGeometry(.004, .004, .03, 6), darkMetal, [0, .18, 0], false);
@@ -559,9 +687,12 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   add(lantern, new THREE.CylinderGeometry(.055, .065, .055, 16), brass, [0, .575, 0]);
   add(lantern, new THREE.TorusGeometry(.16, .009, 8, 40, Math.PI), darkMetal, [0, .58, 0]);
   add(lantern, new THREE.CylinderGeometry(.026, .026, .06, 12), brass, [.175, .076, 0]).rotation.z = Math.PI / 2;
-  const lanternLight = new THREE.PointLight('#ff9d55', 3.8, 7, 1.8); lanternLight.position.set(1.15, 1.3, 1.78); lanternLight.castShadow = false; scene.add(lanternLight);
+  const lanternLight = new THREE.PointLight('#ff9d55', 6, 6.5, 2); lanternLight.position.set(1.15, .98, 1.78); lanternLight.castShadow = false; scene.add(lanternLight);
+  // The table top shades the boards below it from the lantern: a soft contact shadow.
+  const underTable = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 1.05).rotateX(-Math.PI / 2), new THREE.MeshBasicMaterial({ map: own(glowTexture(64, 1.3)), color: '#000000', transparent: true, opacity: .5, depthWrite: false }));
+  underTable.position.set(0, .004, 0); underTable.userData.keep = true; table.add(underTable);
   const halo = new THREE.Sprite(new THREE.SpriteMaterial({ map: own(glowTexture(64, 2.4)), color: '#ffb36b', transparent: true, opacity: .35, depthWrite: false, blending: THREE.AdditiveBlending }));
-  halo.position.set(0, .22, 0); halo.scale.set(.9, .9, 1); lantern.add(halo);
+  halo.position.set(0, .22, 0); halo.scale.set(.6, .6, 1); lantern.add(halo);
   const dishMat = new THREE.MeshPhysicalMaterial({ color: '#5f6c62', roughness: .35, clearcoat: .8 });
   add(table, lathe([[0, 0], [.08, 0], [.115, .028], [.11, .03], [.07, .006], [0, .006]], 32), dishMat, [-.27, .44, .08]);
   for (let i = 0; i < 2; i++) { const p = add(table, new THREE.SphereGeometry(.045, 14, 10), stone, [-.29 + i * .07, .47, .08]); p.scale.y = .4; }
@@ -574,17 +705,17 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
 
   let brightness = 1, targetBrightness = 1, brightnessStep = 1, lastTime = 0, nextBlink = 4.1, blinkUntil = -1, callStart = -100;
   let volumeLantern: THREE.Vector3 | null = null;
-  const lanternBase = 3.8;
+  const lanternBase = 6;
   const applyBrightness = () => {
     lanternLight.intensity = lanternBase * brightness; glowing.emissiveIntensity = 3 + brightness * 4;
-    halo.material.opacity = .18 + brightness * .17;
+    halo.material.opacity = .06 + brightness * .1;
     if (volumeLantern) volumeLantern.set(1, .55, .2).multiplyScalar(.09 * brightness);
     waterMaterial.uniforms.uLanternColor.value.set(1, .55, .2).multiplyScalar(brightness);
   };
   function resize(aspect: number) {
     camera.aspect = aspect;
-    if (aspect < .8) { camera.fov = 58; camera.position.set(.22, 1.22, 3.6); camera.lookAt(.2, 1.35, -5.8); table.position.set(.78, 0, 1.0); lanternLight.position.set(.78, 1.3, 1.28); }
-    else { camera.fov = 52; camera.position.set(0, 1.33, 4.05); camera.lookAt(.2, 1.15, -10); table.position.set(1.15, 0, 1.5); lanternLight.position.set(1.15, 1.3, 1.78); }
+    if (aspect < .8) { camera.fov = 58; camera.position.set(.22, 1.22, 3.6); camera.lookAt(.2, 1.35, -5.8); table.position.set(.62, 0, 1.0); lanternLight.position.set(.62, .98, 1.28); }
+    else { camera.fov = 52; camera.position.set(0, 1.33, 4.05); camera.lookAt(.2, 1.15, -10); table.position.set(1.15, 0, 1.5); lanternLight.position.set(1.15, .98, 1.78); }
     lanternWorld.set(table.position.x, 1.0, table.position.z);
     starMat.uniforms.uScale.value = Math.max(1, Math.min(2, (renderer.domElement.height || 720) / 720));
     camera.updateProjectionMatrix(); scene.updateMatrixWorld(true);
@@ -619,8 +750,8 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); },
     audioEvent(type: 'scops-call') { if (type === 'scops-call') callStart = lastTime; },
     post: {
-      exposure: 1.5, bloomStrength: .12, bloomThreshold: 0, aoStrength: .85, aoRadius: .6,
-      saturation: .95, contrast: 1.08, shadowTint: [.86, .95, 1.16], highlightTint: [1.1, 1.0, .86], vignette: .55, grain: .03,
+      exposure: 1.6, bloomStrength: .12, bloomThreshold: 0, aoStrength: .8, aoRadius: .6,
+      saturation: 1.0, contrast: 1.02, shadowTint: [.92, .97, 1.08], highlightTint: [1.08, 1.0, .9], vignette: .42, grain: .03,
     },
     setPostActive(active) {
       scene.fog = active ? null : directFog;

@@ -8,21 +8,24 @@ import type { VolumeEffect } from '../../shared/render/hdrPipeline';
 import { buildTree, concatGeometries, type TreeBuild } from '../../shared/render/treeGeometry';
 import { applyFoliageShading } from '../../shared/render/foliageShading';
 import { bambooSprayTexture, broadleafClusterTexture, litterTexture } from '../../shared/render/foliageTextures';
+import { createCrownMassMaterial, crownMassGeometry, instanceCrowns } from './nightCanopy';
 import { applyBarkSurface } from '../../shared/render/barkSurface';
 import { fbm3, seeded } from '../../shared/render/noise';
+import { boulderGeometry } from '../../shared/render/rockGeometry';
 import { bakeStatic, canvasTexture, glowTexture, lathe } from './kit';
 import {
-  cardCrown, cloudUniforms, createCanopySurfaceMaterial, faceCards, createCloudDome, createEarthMaterial, createPaddyWaterMaterial, createRenderMaterial, createRoadMaterial,
-  createRoofTileMaterial, createTimberMaterial, fleabane, grassClump, inPaddy, PADDY_BACK, pathX, pineNeedleTexture, plantMaterial, riceHill, rosette,
-  RIDGES, ROAD_HALF, RURAL_VOLUME_FRAGMENT, skylineTexture, YARD,
+  cloudUniforms, createCanopySurfaceMaterial, faceCards, createCloudDome, createEarthMaterial, createPaddyWaterMaterial, createRenderMaterial, createRoadMaterial,
+  createRoofTileMaterial, createTimberMaterial, fleabane, grassClump, inPaddy, PADDY_BACK, pathX, plantMaterial, riceHill, rosette,
+  NIGHT_GRASS, PATH_GLSL, RIDGES, ROAD_HALF, roadProfile, RURAL_VOLUME_FRAGMENT, RUT, skylineTexture, windowSpill, YARD,
 } from './ruralParts';
 
 /*
  * A Korean countryside on an early-summer night: flooded paddies of newly
- * transplanted rice mirror a moonlit sky; a cracked concrete farm road bends
- * between earthen ridges toward a lit farmhouse under a zelkova and a pine
- * and oak hill. Everything is authored procedurally in this file and
- * ruralParts.ts; nothing is loaded.
+ * transplanted rice mirror a moonlit sky and their own seedlings; a rutted
+ * dirt farm road bends between grassy levees toward a lit farmhouse under a
+ * zelkova, with an oak wood and red pines on the hill behind and a mist bank
+ * along the forest foot. Everything is authored procedurally in this file,
+ * ruralParts.ts and nightCanopy.ts; nothing is loaded.
  */
 
 const deg = THREE.MathUtils.degToRad;
@@ -33,7 +36,8 @@ const MOON_COLOR = new THREE.Color('#c9d8ff');
 const ROAD_Y = .34;
 /** The farmyard sits on a raised plot above the paddies. */
 const YARD_Y = .62;
-const roadCrown = (lateral: number) => ROAD_Y + .05 * (1 - lateral * lateral);
+/** The dirt road's surface height at a lateral fraction (-1..1) of its half width; the edges slump into the verge. */
+const roadY = (lateral: number, z: number) => ROAD_Y + roadProfile(lateral, z) - Math.max(0, Math.abs(lateral) - .86) * .3;
 
 export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   const scene = new THREE.Scene();
@@ -47,6 +51,10 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   const textures: THREE.Texture[] = [];
   const own = <T extends THREE.Texture>(t: T) => { textures.push(t); return t; };
   const disposables: Array<{ dispose(): void }> = [];
+  /** The lit door panes, as polygon lights on the yard, road and banks in front of the house. */
+  const spill = windowSpill();
+  const eye = new THREE.Vector3(0, 1.56, 10.4);
+  const inView = (x: number, z: number, margin = 1.5) => z < eye.z - 1.2 && Math.abs(x - .3) < (eye.z - z) * 1.12 + margin;
 
   /* ------------------------------------------------------------------ sky */
   const noise = own(createNoiseVolume(48, 23));
@@ -96,34 +104,37 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       const a = r * xs.length + c, b = a + 1, d = a + xs.length, e = d + 1; indices.push(a, b, d, b, e, d);
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); g.setIndex(indices); g.computeVertexNormals();
-    const ground = new THREE.Mesh(g, createEarthMaterial('fields', { grass: .8 })); ground.receiveShadow = true; ground.name = 'Fields'; scene.add(ground);
+    const ground = new THREE.Mesh(g, createEarthMaterial('fields', { grass: .8, spill })); ground.receiveShadow = true; ground.name = 'Fields'; scene.add(ground);
   }
   // Flooded paddies: one still sheet; ridges, road and yard rise through it.
   const water: THREE.Mesh<THREE.BufferGeometry, THREE.Material> = new THREE.Mesh(new THREE.PlaneGeometry(220, PADDY_BACK * -1 + 14, 1, 1).rotateX(-Math.PI / 2).translate(0, 0, (13 + PADDY_BACK - .5) / 2), new THREE.MeshBasicMaterial());
-  water.name = 'Paddy water'; scene.add(water);
+  // Drawn first among the solid surfaces, so the seedlings' mirrored twins can be laid over it.
+  water.name = 'Paddy water'; water.renderOrder = -3; scene.add(water);
 
   /* ---------------------------------------------------------------- road */
   const lampPositions = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()], lampColors = [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()];
-  const roadMaterial = createRoadMaterial({ positions: lampPositions, colors: lampColors });
-  const shoulderMaterial = createEarthMaterial('shoulder', { grass: .9, mud: 1 });
+  const roadMaterial = createRoadMaterial({ positions: lampPositions, colors: lampColors }, spill);
+  const shoulderMaterial = createEarthMaterial('shoulder', { grass: .9, mud: 1, spill });
   {
-    const columns = 15, positions: number[] = [], indices: number[] = [];
+    // Fine columns resolve the tyre ruts and the grassy hump between them.
+    const columns = 33, positions: number[] = [], indices: number[] = [];
     const sPositions: number[] = [], sIndices: number[] = [];
     const rows: number[] = [];
-    for (let z = 12.5; z > -23.6; z -= z > -2 ? .25 : .5) rows.push(z);
+    for (let z = 12.5; z > -23.6; z -= z > -4 ? .2 : .4) rows.push(z);
     // The last few metres climb onto the raised yard.
     const ramp = (z: number) => (YARD_Y - ROAD_Y + .04) * smooth(-z, 18.5, 23.4);
     rows.forEach((z, i) => {
-      const cx = pathX(z), crumble = (s: number) => (random() - .5) * .07 + Math.sin(z * 3.1 + s) * .03;
+      // The edges crumble irregularly into the verge.
+      const cx = pathX(z), crumble = (s: number) => (random() - .5) * .08 + fbm3(z * .9, s, 0, 2) * .16;
       const left = -1 + crumble(1) / ROAD_HALF, right = 1 + crumble(2) / ROAD_HALF;
       for (let c = 0; c < columns; c++) {
         const lat = THREE.MathUtils.lerp(left, right, c / (columns - 1));
-        positions.push(cx + lat * ROAD_HALF, roadCrown(lat) + ramp(z) + (random() - .5) * .004, z);
+        positions.push(cx + lat * ROAD_HALF, roadY(lat, z) + ramp(z) + (random() - .5) * .006 + fbm3(cx + lat * 3, z * 1.7, 2, 2) * .008, z);
       }
       // Shoulders: the slab edge drops, then a grassy bank slopes into the paddy.
       for (const [side, edge] of [[-1, left], [1, right]] as const) {
         const base = cx + edge * ROAD_HALF;
-        const ring = [[0, roadCrown(edge) - .005 + ramp(z)], [.01, ROAD_Y - .1 + ramp(z)], [.35 + random() * .1, ROAD_Y - .17 + random() * .03 + ramp(z) * .8], [.75 + random() * .15, .08 + ramp(z) * .5], [1.05 + random() * .2, -.08]];
+        const ring = [[0, roadY(edge, z) - .005 + ramp(z)], [.03, ROAD_Y - .1 + ramp(z)], [.35 + random() * .1, ROAD_Y - .17 + random() * .03 + ramp(z) * .8], [.75 + random() * .15, .08 + ramp(z) * .5], [1.05 + random() * .2, -.08]];
         for (const [out, y] of ring) sPositions.push(base + side * out, y, z);
       }
       if (i < rows.length - 1) {
@@ -138,6 +149,37 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     const road = new THREE.Mesh(g, roadMaterial); road.receiveShadow = true; road.name = 'Farm road'; scene.add(road);
     const sg = new THREE.BufferGeometry(); sg.setAttribute('position', new THREE.Float32BufferAttribute(sPositions, 3)); sg.setIndex(sIndices); sg.computeVertexNormals();
     const shoulders = new THREE.Mesh(sg, shoulderMaterial); shoulders.receiveShadow = true; shoulders.name = 'Road shoulders'; scene.add(shoulders);
+  }
+  // Loose stones on the dirt road: thrown onto the crown and berms by tyres, scattered into the verge.
+  {
+    const shapes = [boulderGeometry(81, 0), boulderGeometry(82, 0), boulderGeometry(83, 0)];
+    const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .86 });
+    const lists: THREE.Matrix4[][] = shapes.map(() => []), tones: THREE.Color[][] = shapes.map(() => []);
+    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    for (let i = 0; i < 560; i++) {
+      const z = 11.5 - Math.pow(random(), 1.7) * 30;
+      // Few stones stay in the wheel tracks themselves.
+      let lat = random() * 2.3 - 1.15;
+      if (Math.abs(Math.abs(lat) - RUT) < .1 && random() < .8) lat += Math.sign(lat) * .2;
+      const x = pathX(z) + lat * ROAD_HALF;
+      if (!inView(x, z, 1)) continue;
+      const big = random() < .03, size = big ? .035 + random() * .03 : .008 + Math.pow(random(), 2) * .022;
+      const y = Math.abs(lat) < 1 ? roadY(lat, z) : ROAD_Y - .12;
+      // Bedded in the dirt, flat side down; the bigger ones sit deeper.
+      p.set(x, y + size * (big ? .05 : .2), z);
+      q.setFromEuler(new THREE.Euler((random() - .5) * .5, random() * 6.28, (random() - .5) * .5));
+      s.set(size * (1 + random() * .5), size * (big ? .35 + random() * .2 : .5 + random() * .3), size * (.9 + random() * .5));
+      const k = big ? 2 : i % 2;
+      lists[k].push(m.compose(p, q, s).clone());
+      const v = .2 + random() * .16;
+      tones[k].push(new THREE.Color(v * (1.06 + random() * .1), v, v * (.84 + random() * .08)));
+    }
+    lists.forEach((list, k) => {
+      const mesh = new THREE.InstancedMesh(shapes[k], material, list.length);
+      list.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tones[k][i]); });
+      mesh.receiveShadow = true; mesh.castShadow = k === 2; mesh.computeBoundingSphere(); mesh.name = `Road stones ${k}`;
+      scene.add(mesh); disposables.push(mesh);
+    });
   }
 
   /* -------------------------------------------------------------- ridges */
@@ -167,10 +209,9 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   }
 
   /* ---------------------------------------------------------------- rice */
-  const eye = new THREE.Vector3(0, 1.56, 10.4);
-  const inView = (x: number, z: number, margin = 1.5) => z < eye.z - 1.2 && Math.abs(x - .3) < (eye.z - z) * 1.12 + margin;
   const touch = { value: new THREE.Vector3(1000, 1000, 0) };
   const riceMaterial = plantMaterial('rice', time, { height: .34, sway: .022, flutter: .006, translucency: '#a9c86a', roughness: .5, touch });
+  const riceMirrorMaterial = plantMaterial('rice-mirror', time, { height: .34, sway: .022, flutter: .006, translucency: '#a9c86a', roughness: .5, mirror: true });
   {
     const lists: THREE.Matrix4[][] = [[], [], []];
     const tints: THREE.Color[][] = [[], [], []];
@@ -197,6 +238,13 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       list.forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tints[lod][i]); });
       mesh.castShadow = false; mesh.receiveShadow = lod < 2; mesh.computeBoundingSphere(); mesh.name = `Rice LOD${lod}`;
       scene.add(mesh); disposables.push(mesh);
+      // Each seedling's twin mirrored in the water (one step coarser), drawn just after the water.
+      if (lod < 2) {
+        const mirror = new THREE.InstancedMesh(shapes[lod + 1], riceMirrorMaterial, list.length);
+        list.forEach((matrix, i) => { mirror.setMatrixAt(i, matrix); mirror.setColorAt(i, tints[lod][i]); });
+        mirror.frustumCulled = false; mirror.renderOrder = -2; mirror.name = `Rice reflection LOD${lod}`;
+        scene.add(mirror); disposables.push(mirror);
+      }
     });
   }
 
@@ -209,7 +257,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), sc = new THREE.Vector3(), pos = new THREE.Vector3();
     for (let i = 0; i < 140; i++) {
       const z = 9 - Math.pow(random(), 1.6) * 30, lat = (random() * 2 - 1) * (random() < .6 ? 1 : .5), x = pathX(z) + lat * ROAD_HALF;
-      pos.set(x, roadCrown(lat) + .006, z);
+      pos.set(x, roadY(lat, z) + .006, z);
       q.setFromEuler(new THREE.Euler((random() - .5) * .3, random() * Math.PI * 2, (random() - .5) * .3));
       const size = .07 + random() * .06; sc.set(size, 1, size);
       leaves.setMatrixAt(i, m.compose(pos, q, sc));
@@ -222,18 +270,22 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
 
   /* ------------------------------------------------ grass and wildflowers */
   {
-    const grassMaterial = plantMaterial('ridge-grass', time, { height: .45, sway: .03, translucency: '#b8d77a', roughness: .6 });
-    const flowerMaterial = plantMaterial('fleabane', time, { height: .7, sway: .04, translucency: '#e6eedd', roughness: .7 });
+    const grassMaterial = plantMaterial('ridge-grass', time, { height: .45, sway: .03, translucency: '#8fa860', transmit: .45, roughness: .6 });
+    // Low leaf rosettes lie flat toward a low moon: keep them matte or they flash like paper.
+    const rosetteMaterial = plantMaterial('rosette', time, { height: .1, sway: .006, translucency: '#7f9a5a', transmit: .4, roughness: .92 });
+    const flowerMaterial = plantMaterial('fleabane', time, { height: .7, sway: .04, translucency: '#a7ad9c', transmit: .5, roughness: .8 });
     const near: THREE.Matrix4[] = [], far: THREE.Matrix4[] = [], flowers: THREE.Matrix4[] = [], rosettes: THREE.Matrix4[] = [];
     const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3(), up = new THREE.Vector3(0, 1, 0);
     const put = (list: THREE.Matrix4[], x: number, y: number, z: number, scale: number) => {
       p.set(x, y, z); q.setFromAxisAngle(up, random() * Math.PI * 2); s.set(scale, scale * (.8 + random() * .5), scale); list.push(m.compose(p, q, s).clone());
     };
+    // Levee tops are grassed over; the near ones thickly, so they read as turf above the water.
     for (const [x, z] of ridgeTop) {
       if (!inView(x, z, 4)) continue;
       const d = Math.hypot(x - eye.x, z - eye.z);
-      for (let k = 0; k < 2; k++) put(d < 16 ? near : far, x + (random() - .5) * .5, .1 + random() * .08, z + (random() - .5) * .5, .7 + random() * .6);
-      if (random() < .16) put(flowers, x + (random() - .5) * .3, .18, z + (random() - .5) * .3, .8 + random() * .4);
+      const tufts = d < 20 ? 5 : 2;
+      for (let k = 0; k < tufts; k++) put(d < 16 ? near : far, x + (random() - .5) * .6, .12 + random() * .07, z + (random() - .5) * .6, .55 + random() * .55);
+      if (random() < .14) put(flowers, x + (random() - .5) * .3, .18, z + (random() - .5) * .3, .8 + random() * .4);
     }
     for (let z = 12; z > -26; z -= .1) for (const side of [-1, 1]) {
       const d = Math.abs(z - eye.z);
@@ -247,22 +299,21 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       const y = out < .4 ? ROAD_Y - .15 : out < .8 ? .1 : -.04;
       put(d < 16 ? near : far, x, y, z, .7 + random() * .7 + (out > .8 ? .2 : 0));
       if (random() < .1) put(flowers, x + side * .2, y, z, .75 + random() * .45);
-      // Weeds pushing through the cracked slab edge.
-      if (random() < .22) put(d < 16 ? near : far, pathX(z) + side * (ROAD_HALF - .04 - random() * .14), ROAD_Y + .01, z, .3 + random() * .35);
+      // The verge creeps over the crumbling road edge.
+      if (random() < .4) { const lat = side * (.84 + random() * .16); put(d < 16 ? near : far, pathX(z) + lat * ROAD_HALF, roadY(lat, z) - .01, z, .35 + random() * .45); }
     }
-    // Grass in the transverse slab joints (every 4.8 m), thickest toward the edges.
-    for (let k = 0; k < 9; k++) {
-      const z = 2.4 - 4.8 * k;
-      for (let i = 0; i < 14; i++) {
-        const lat = (random() * 2 - 1), x = pathX(z) + lat * ROAD_HALF;
-        if (Math.abs(lat) < .55 && random() < .7) continue;
-        if (!inView(x, z, 1)) continue;
-        put(Math.abs(z - eye.z) < 16 ? near : far, x, roadCrown(lat) - .01, z + (random() - .5) * .03, .25 + random() * .3 * Math.abs(lat));
-      }
+    // Grass on the hump between the tyre tracks, thinning out into bare patches; a few tufts in the ruts' outer berms.
+    for (let z = 11.5; z > -18; z -= .09) {
+      if (fbm3(3, z * .35, 1, 2) < -.25 && random() < .7) continue;
+      const lat = (random() - .5) * .34, x = pathX(z) + lat * ROAD_HALF;
+      if (!inView(x, z, 1)) continue;
+      const d = Math.abs(z - eye.z);
+      put(d < 16 ? near : far, x, roadY(lat, z) - .012, z, .3 + random() * .4);
+      if (random() < .08) { const b = (random() < .5 ? -1 : 1) * (RUT + .27 + random() * .1); put(d < 16 ? near : far, pathX(z) + b * ROAD_HALF, roadY(b, z) - .01, z, .25 + random() * .3); }
     }
     const parts: Array<[THREE.BufferGeometry, THREE.Material, THREE.Matrix4[], string]> = [
-      [grassClump(21, 13, .36), grassMaterial, near, 'Grass near'], [grassClump(22, 6, .36), grassMaterial, far, 'Grass far'], [fleabane(23), flowerMaterial, flowers, 'Fleabane'],
-      [rosette(24), grassMaterial, rosettes, 'Rosettes'],
+      [grassClump(21, 13, .36, NIGHT_GRASS), grassMaterial, near, 'Grass near'], [grassClump(22, 6, .36, NIGHT_GRASS), grassMaterial, far, 'Grass far'], [fleabane(23), flowerMaterial, flowers, 'Fleabane'],
+      [rosette(24), rosetteMaterial, rosettes, 'Rosettes'],
     ];
     for (const [geometry, material, list, name] of parts) {
       const mesh = new THREE.InstancedMesh(geometry, material, list.length);
@@ -274,19 +325,21 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
 
   /* ------------------------------------------------------- trees and hills */
   const skylineSamples: Array<[number, number, number, number]> = [];
-  const own2 = <T extends THREE.MeshStandardMaterial>(m: T) => { foliageMaterials.push(m); return m; };
-  const leafAtlas = own(broadleafClusterTexture({ seed: 41, palette: { base: '#3f5c2c', light: '#5f7d3c', dark: '#26391b', stem: '#463a2b' }, round: .45 }));
-  // Distant crowns use a denser atlas of smaller leaves so they read as foliage mass, not single leaves.
-  const massAtlas = own(broadleafClusterTexture({ seed: 43, palette: { base: '#34502a', light: '#3f5e30', dark: '#283d1e', stem: '#3a3125' }, round: .5, leafScale: .55, density: 2.4 }));
-  const pineAtlas = own(pineNeedleTexture(77));
   const foliageMaterials: THREE.MeshStandardMaterial[] = [];
+  const own2 = <T extends THREE.MeshStandardMaterial>(m: T) => { foliageMaterials.push(m); return m; };
+  // Leaf cards only fringe the near crowns now; distant crowns are solid lobed masses.
+  const massAtlas = own(broadleafClusterTexture({ seed: 43, palette: { base: '#34502a', light: '#3f5e30', dark: '#283d1e', stem: '#3a3125' }, round: .5, leafScale: .55, density: 2.4 }));
   const foliage = (map: THREE.Texture, key: string, wind: boolean, tint = '#c4e08a', transmit = 1) => applyFoliageShading(own2(new THREE.MeshPhysicalMaterial({ map, vertexColors: true, side: THREE.DoubleSide, alphaTest: .5, alphaToCoverage: true, roughness: .92, envMapIntensity: .3, specularIntensity: .12 })), {
     key: `rural-${key}`, sharedNormals: true, coverage: true, translucency: { tint, back: .05 * transmit, forward: .06 * transmit },
     wind: wind ? { time, mode: 'attribute', sway: .05, flutter: .012, speed: .6 } : { time, mode: 'height', height: 6, sway: .02, flutter: .006, speed: .5 },
   });
-  const crownMaterial = foliage(massAtlas, 'hill-crowns', false, '#b4cf86', .5);
-  const pineMaterial = foliage(pineAtlas, 'hill-pines', false, '#a8c27a', .5);
+  // Moonlit crown masses: dark leaf clumps, a silver forward-scattered edge where the moon stands behind them.
+  const hillMass = own2(createCrownMassMaterial({ key: 'rural-hill', dark: '#0e160b', base: '#2f4325', leaf: .7, bump: 1.2, fray: .7, wrap: .3, transmit: '#9db466', rim: { color: '#a9bfd8', strength: .7, power: 6 } }));
+  const edgeMass = own2(createCrownMassMaterial({ key: 'rural-edge', dark: '#0f180c', base: '#36502b', leaf: .5, bump: 1.3, fray: .8, wrap: .35, transmit: '#a4bb6c', rim: { color: '#b4c8de', strength: .9, power: 6 } }));
+  const pineMass = own2(createCrownMassMaterial({ key: 'rural-pine', dark: '#0b130a', base: '#2a4026', leaf: .38, bump: 1.4, fray: .95, wrap: .3, transmit: '#94ad62', rim: { color: '#aebfd6', strength: .9, power: 6 } }));
+  const groveMass = own2(createCrownMassMaterial({ key: 'rural-grove', dark: '#0f170b', base: '#3a532c', leaf: .32, bump: 1.4, fray: .9, wrap: .35, transmit: '#a8c070', rim: { color: '#bcd0e6', strength: 1.0, power: 5 } }));
   const barkMaterial = applyBarkSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9 }), { key: 'rural-bark', plate: '#5c574e', fissure: '#1d1915', lichen: { color: '#8c9478', amount: .25 }, moss: { color: '#34461f', amount: .3 } });
+  const tint = (v: number, warm = 0) => new THREE.Color(v * (1 + warm * .12), v, v * (1 - warm * .1));
   // The village grove: an old zelkova by the lane, a persimmon in the yard and oaks behind the house.
   const groveSpecs: Array<[number, number, number, number, 'broadleaf' | 'column', number]> = [
     [-16, -42, 19, .85, 'broadleaf', .68], [14.2, -28.5, 6.8, .2, 'broadleaf', .45], [21, -44, 12, .4, 'broadleaf', .45],
@@ -296,10 +349,10 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     seed: 300 + i, base: new THREE.Vector3(x, groundY(x, z) - .1, z), height: h, radius: r, form,
     gnarl: i === 0 ? .5 : .35, flare: .6, crownStart: i === 0 ? .3 : .4, limbs: i === 0 ? 7 : 6, levels: i < 2 ? 2 : 1, children: 3, spread, curl: .25,
     radial: i === 0 ? 14 : 9, ringsPerMetre: 1.5, displace: 0, flex: .25,
-    // The zelkova's leaves gather in clumps at the limb ends, with sky between them.
+    // Leaf cards only fray the edges of the clumps; the clump masses carry the crown.
     leaves: i === 0
-      ? { cardsPerTwig: 10, size: .95, reach: .45, crownNormals: 1, shade: [.15, 1], fill: 0 }
-      : { cardsPerTwig: 14, size: i === 1 ? .8 : 1.0, reach: .8, crownNormals: 1, shade: [.2, 1], fill: .25 },
+      ? { cardsPerTwig: 6, size: .9, reach: .4, crownNormals: 1, shade: [.15, 1], fill: 0 }
+      : { cardsPerTwig: 6, size: i === 1 ? .75 : .95, reach: .6, crownNormals: 1, shade: [.2, 1], fill: 0 },
   }));
   grove.forEach(t => skylineSamples.push([t.crown.centre.x, t.crown.centre.y + t.crown.radius.y * .85, t.crown.centre.z, t.crown.radius.x * .9]));
   {
@@ -307,7 +360,23 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     const groveLeaves = foliage(massAtlas, 'grove-leaves', true, '#b4cf86', .7);
     const leaves = new THREE.Mesh(faceCards(concatGeometries(grove.map(t => t.leaves).filter((g): g is THREE.BufferGeometry => !!g)), eye, .55), groveLeaves);
     leaves.castShadow = true; leaves.receiveShadow = true; leaves.name = 'Grove leaves'; scene.add(leaves);
+    // Leaf clumps gathered at the branch ends, sky showing between them.
+    const clumps: Array<{ matrix: THREE.Matrix4; color: THREE.Color; kind: number }> = [];
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(), c = new THREE.Vector3();
+    grove.forEach((t, i) => {
+      const H = groveSpecs[i][2];
+      t.tips.forEach((tip, k) => {
+        if (i === 0 && k % 5 === 4) return;
+        const r = H * (i === 0 ? .062 : .085) * (.75 + random() * .5);
+        c.copy(tip).lerp(t.crown.centre, .12).add(new THREE.Vector3(0, r * .25, 0));
+        q.setFromEuler(new THREE.Euler((random() - .5) * .4, random() * 6.28, (random() - .5) * .4));
+        s.set(r * (1 + random() * .3), r * (.7 + random() * .2), r * (1 + random() * .3));
+        clumps.push({ matrix: new THREE.Matrix4().compose(c, q, s), color: tint(.85 + random() * .3, random() - .3), kind: k % 3 });
+      });
+    });
     grove.forEach(t => { t.bark.dispose(); t.leaves?.dispose(); });
+    const shapes = [crownMassGeometry(401, { detail: 2, lobes: 5, lobeSize: .7 }), crownMassGeometry(402, { detail: 2, lobes: 6, lobeSize: .6 }), crownMassGeometry(403, { detail: 2, lobes: 4, lobeSize: .8 })];
+    instanceCrowns(shapes, groveMass, clumps, 'Grove clumps').forEach(mesh => { mesh.castShadow = true; mesh.receiveShadow = true; scene.add(mesh); disposables.push(mesh); });
   }
   // A bamboo grove behind the house: leaning culms and drooping leaf sprays.
   {
@@ -339,7 +408,8 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     sprays.forEach((matrix, i) => { sprayMesh.setMatrixAt(i, matrix); sprayMesh.setColorAt(i, new THREE.Color().setHSL(.22 + random() * .04, .3, .3 + random() * .1)); });
     sprayMesh.castShadow = true; sprayMesh.receiveShadow = true; sprayMesh.name = 'Bamboo leaves'; sprayMesh.computeBoundingSphere(); scene.add(sprayMesh); disposables.push(sprayMesh);
   }
-  // The wooded hill behind the village: oak and chestnut crowns with red pines standing above them on the crest.
+  // The wooded hill behind the village: an edge row of oaks with trunks and a misty foot,
+  // a continuous oak and chestnut canopy up the slope, red pines standing above the crest.
   const hillY = (x: number, z: number) => {
     const crest = 15 + 6 * Math.sin(x * .021 + .7) + 4 * Math.sin(x * .047 + 2) + fbm3(x * .03, 7, 0, 3) * 5 - 9 * Math.exp(-(((x + 30) / 13) ** 2));
     const front = smooth(-z, 46, 82), back = 1 - smooth(-z, 92, 125);
@@ -356,53 +426,99 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     const hill = new THREE.Mesh(g, createCanopySurfaceMaterial()); hill.name = 'Wooded hill'; scene.add(hill);
   }
   {
-    const toViewer = new THREE.Vector3(0, .12, 1).normalize();
-    const archetypes = [
-      cardCrown(51, 170, new THREE.Vector3(3.2, 2.6, 3.2), .95, { view: toViewer }), cardCrown(52, 140, new THREE.Vector3(2.4, 2.9, 2.4), .9, { view: toViewer }),
-      cardCrown(53, 95, new THREE.Vector3(2.2, 1.6, 2.2), .85, { view: toViewer }), cardCrown(54, 90, new THREE.Vector3(3.4, 1.4, 3.0), 1.0, { pads: 4, flat: .75, view: toViewer, facing: .45 }),
-    ];
-    const lists: THREE.Matrix4[][] = archetypes.map(() => []), tints: THREE.Color[][] = archetypes.map(() => []);
-    const m = new THREE.Matrix4(), q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
-    const plant = (x: number, z: number, kind: number, scale: number, lift = 0) => {
-      const ground = hillY(x, z);
-      const r = [2.6, 2.9, 1.6, 1.4][kind] * scale;
-      // Crowns keep their cards toward the viewer: only a small turn about the vertical.
-      p.set(x, ground + r * .7 + lift, z); q.setFromEuler(new THREE.Euler((random() - .5) * .15, Math.atan2(eye.x - x, eye.z - z) + (random() - .5) * .5, (random() - .5) * .15));
-      s.set(scale * (.85 + random() * .3), scale * (.85 + random() * .35), scale * (.85 + random() * .3));
-      lists[kind].push(m.compose(p, q, s).clone());
-      const hue = kind === 3 ? .27 : .22 + random() * .07, pale = kind < 3 && random() < .06;
-      tints[kind].push(pale ? new THREE.Color().setHSL(.14, .22, .4) : new THREE.Color().setHSL(hue, .22 + random() * .14, kind === 3 ? .2 : .22 + random() * .1));
-      skylineSamples.push([x, p.y + r * s.y / scale * .9, z, (kind === 3 ? 3.2 : 2.8) * scale]);
+    const crowns: Array<{ matrix: THREE.Matrix4; color: THREE.Color; kind: number }> = [];
+    const edge: typeof crowns = [], pines: typeof crowns = [];
+    const trunks: THREE.BufferGeometry[] = [];
+    const q = new THREE.Quaternion(), s = new THREE.Vector3(), p = new THREE.Vector3();
+    const visible = (x: number, z: number, margin: number) => Math.abs(x - eye.x) < (eye.z - z) * 1.25 + margin;
+    const clear = (x: number, z: number, r: number) => groveSpecs.every(([gx, gz]) => Math.hypot(x - gx, z - gz) > r) && !(x > 7.5 && x < 19.5 && z > -44);
+    const trunk = (a: THREE.Vector3, b: THREE.Vector3, r0: number, r1: number, sides = 6) => {
+      const mid = a.clone().lerp(b, .5).add(new THREE.Vector3((random() - .5) * .5, 0, (random() - .5) * .3));
+      const curve = new THREE.CatmullRomCurve3([a, mid, b]);
+      const tube = new THREE.TubeGeometry(curve, 4, 1, sides, false);
+      // Taper the unit tube from r0 at the root to r1 at the top.
+      const pos = tube.attributes.position as THREE.BufferAttribute, rings = 5, ring = sides + 1, c = new THREE.Vector3(), v = new THREE.Vector3();
+      for (let i = 0; i < rings; i++) {
+        curve.getPointAt(i / (rings - 1), c);
+        const r = THREE.MathUtils.lerp(r0, r1, i / (rings - 1));
+        for (let j = 0; j < ring; j++) { const k = i * ring + j; v.fromBufferAttribute(pos, k).sub(c).multiplyScalar(r).add(c); pos.setXYZ(k, v.x, v.y, v.z); }
+      }
+      tube.deleteAttribute('uv'); tube.computeVertexNormals();
+      trunks.push(tube);
     };
-    for (let z = -47; z > -95; z -= 4.6) for (let x = -150; x < 150; x += 4.8) {
-      const jx = x + (random() - .5) * 3.2, jz = z + (random() - .5) * 3;
-      if (Math.abs(jx - eye.x) > (eye.z - jz) * 1.25 + 8) continue;
-      const crest = -jz > 70;
-      // Stands and clearings: big masses broken by gaps, not an even texture.
-      const stand = fbm3(jx * .025, 3, jz * .04, 3);
-      if (stand < -.28 && random() < .55) continue;
-      const kind = crest && random() < .18 ? 3 : random() < .45 ? 0 : random() < .6 ? 1 : 2;
-      const emergent = random() < .1 ? 1.5 + random() * .5 : 1;
-      plant(jx, jz, kind, (.7 + random() * .4 + Math.max(0, stand) * 1.2) * emergent, kind === 3 ? 2.5 + random() * 3 : (emergent - 1) * 6);
+    const crown = (list: typeof crowns, x: number, y: number, z: number, rx: number, ry: number, kind: number, value: number) => {
+      p.set(x, y, z); q.setFromEuler(new THREE.Euler((random() - .5) * .12, random() * 6.28, (random() - .5) * .12));
+      s.set(rx * (.9 + random() * .2), ry, rx * (.9 + random() * .2));
+      list.push({ matrix: new THREE.Matrix4().compose(p, q, s), color: tint(value, random() - .4), kind });
+      skylineSamples.push([x, y + ry * .85, z, rx * .9]);
+    };
+    // 1. The forest edge: separate oaks whose trunks and lower limbs stand clear above the mist.
+    for (let x = -82; x < 86; x += 5.2 + random() * 3) {
+      const z = -43.6 - random() * 3.4;
+      if (!visible(x, z, 10) || !clear(x, z, 5.5)) continue;
+      const ground = groundY(x, z), rx = 3.4 + random() * 1.8, ry = 2.5 + random() * 1.1;
+      const lean = (random() - .5) * 2;
+      const top = new THREE.Vector3(x + lean, ground + 3.1 + random() * 1.6 + ry * .95, z);
+      trunk(new THREE.Vector3(x, ground - .2, z), top.clone().add(new THREE.Vector3(0, -ry * .3, 0)), .24 + random() * .12, .1);
+      // Lower limbs reach out under the crown; some trees fork low.
+      for (let k = 0, limbs = 1 + Math.floor(random() * 2); k < limbs; k++) {
+        const side = random() < .5 ? -1 : 1, from = ground + 1.4 + random() * 1.8;
+        trunk(new THREE.Vector3(x + lean * (from - ground) / (top.y - ground), from, z), new THREE.Vector3(x + side * (1.6 + random() * 1.4), top.y - ry * (.2 + random() * .3), z + (random() - .5) * 1.5), .11, .04, 5);
+      }
+      crown(edge, top.x, top.y, top.z, rx, ry, crowns.length % 2, .85 + random() * .35);
+      // Side lobes so each edge crown is a cluster of masses, not one ball.
+      for (let k = 0; k < 3; k++) {
+        const a = (k / 3 + random() * .2) * 6.28, d = rx * (.6 + random() * .35);
+        crown(edge, top.x + Math.cos(a) * d, top.y - ry * (.1 + random() * .45), top.z + Math.sin(a) * d * .55, rx * (.45 + random() * .25), ry * (.5 + random() * .25), 1 + (k % 2), .78 + random() * .35);
+      }
     }
-    // Low shrubs and saplings close the hill foot behind the houses.
-    for (let x = -75; x < 75; x += 2.2) plant(x + (random() - .5) * 1.5, -40.5 - random() * 4, 2, .55 + random() * .35);
-    archetypes.forEach((geometry, kind) => {
-      const mesh = new THREE.InstancedMesh(geometry, kind === 3 ? pineMaterial : crownMaterial, lists[kind].length);
-      lists[kind].forEach((matrix, i) => { mesh.setMatrixAt(i, matrix); mesh.setColorAt(i, tints[kind][i]); });
-      mesh.receiveShadow = true; mesh.computeBoundingSphere(); mesh.name = `Hill crowns ${kind}`; scene.add(mesh); disposables.push(mesh);
-    });
-    // Crooked red-pine trunks under the crest pads.
-    const pineTrunks: THREE.BufferGeometry[] = [];
-    lists[3].forEach(matrix => {
-      const top = new THREE.Vector3().setFromMatrixPosition(matrix), ground = hillY(top.x, top.z) - .3;
-      const lean = (random() - .5) * 1.4;
-      const curve = new THREE.CatmullRomCurve3([new THREE.Vector3(top.x, ground, top.z), new THREE.Vector3(top.x + lean * .5, (ground + top.y) / 2, top.z), new THREE.Vector3(top.x + lean, top.y - .6, top.z)]);
-      pineTrunks.push(new THREE.TubeGeometry(curve, 6, .28, 5, false));
-    });
-    if (pineTrunks.length) {
-      const trunks = new THREE.Mesh(concatGeometries(pineTrunks), new THREE.MeshStandardMaterial({ color: '#4a3326', roughness: .9 }));
-      trunks.name = 'Pine trunks'; scene.add(trunks); pineTrunks.forEach(g => g.dispose());
+    // Understory at the forest foot, broken so the dark trunks between show through.
+    for (let x = -80; x < 84; x += 2.6 + random() * 2.5) {
+      const z = -42.2 - random() * 3;
+      if (!visible(x, z, 6) || !clear(x, z, 3) || random() < .3) continue;
+      const r = 1 + random() * 1.1;
+      crown(crowns, x, groundY(x, z) + r * .45, z, r * (1.1 + random() * .4), r * (.6 + random() * .25), 2, .6 + random() * .25);
+    }
+    // 2. The slope: overlapping crowns, gathered into stands with darker hollows between them.
+    for (let z = -50; z > -82; z -= 3.6) for (let x = -150; x < 150; x += 4.4) {
+      const jx = x + (random() - .5) * 3.2, jz = z + (random() - .5) * 2.6;
+      if (!visible(jx, jz, 8)) continue;
+      const stand = fbm3(jx * .025, 3, jz * .04, 3);
+      if (stand < -.3 && random() < .6) continue;
+      const scale = (.9 + random() * .35 + Math.max(0, stand) * .9) * (random() < .08 ? 1.3 : 1);
+      const rx = 3.7 * scale, ry = (2.4 + random() * .8) * scale;
+      crown(crowns, jx, hillY(jx, jz) + ry * .55, jz, rx, ry, random() < .5 ? 0 : 1, .75 + random() * .4 + stand * .2);
+    }
+    // 3. The crest: broadleaf crowns and red pines whose crooked trunks lift their pads into the sky.
+    for (let z = -82; z > -98; z -= 3.8) for (let x = -150; x < 150; x += 4.8) {
+      const jx = x + (random() - .5) * 3.4, jz = z + (random() - .5) * 2.4;
+      if (!visible(jx, jz, 12)) continue;
+      const ground = hillY(jx, jz);
+      if (random() < .12) {
+        // A red pine just clearing the canopy: crooked trunk, wind-swept pads gathered to one side.
+        const H = 6 + random() * 2.5, lean = (random() - .5) * 2.4, sweep = random() < .5 ? -1 : 1;
+        const top = new THREE.Vector3(jx + lean, ground + H, jz);
+        trunk(new THREE.Vector3(jx, ground - 1, jz), top, .34, .16, 5);
+        const pads = 5 + Math.floor(random() * 3);
+        for (let k = 0; k < pads; k++) {
+          const d = k ? 1 + random() * 1.8 : 0, a = sweep > 0 ? (random() - .5) * 2.2 : Math.PI + (random() - .5) * 2.2;
+          crown(pines, top.x + Math.cos(a) * d, top.y + .4 - k * (.3 + random() * .3) + (random() - .5) * .5, top.z + Math.sin(a) * d * .5, 2.4 + random() * 1.2 - k * .1, .85 + random() * .4, k % 2, .8 + random() * .35);
+        }
+      } else if (random() < .9) {
+        const rx = 3 + random() * 1.4, ry = 2.4 + random() * 1;
+        crown(crowns, jx, ground + ry * .5, jz, rx, ry, random() < .5 ? 0 : 1, .8 + random() * .4);
+      }
+    }
+    const hillShapes = [crownMassGeometry(511, { detail: 2, lobes: 7, lobeSize: .6, lobeHeight: .26 }), crownMassGeometry(512, { detail: 2, lobes: 6, lobeSize: .7, lobeHeight: .22 }), crownMassGeometry(513, { detail: 2, lobes: 4, lobeSize: .9, lobeHeight: .18, flatBottom: .3 })];
+    const edgeShapes = [crownMassGeometry(521, { detail: 3, lobes: 9, lobeSize: .5, lobeHeight: .3 }), crownMassGeometry(522, { detail: 3, lobes: 8, lobeSize: .55, lobeHeight: .28 }), crownMassGeometry(523, { detail: 2, lobes: 6, lobeSize: .6 })];
+    const padShapes = [crownMassGeometry(531, { detail: 2, lobes: 5, lobeSize: .5, lobeHeight: .3, flatBottom: .25 }), crownMassGeometry(532, { detail: 2, lobes: 6, lobeSize: .45, lobeHeight: .32, flatBottom: .2 })];
+    const add = (meshes: THREE.InstancedMesh[]) => meshes.forEach(mesh => { mesh.receiveShadow = true; scene.add(mesh); disposables.push(mesh); });
+    add(instanceCrowns(hillShapes, hillMass, crowns, 'Hill crowns'));
+    add(instanceCrowns(edgeShapes, edgeMass, edge, 'Edge crowns'));
+    add(instanceCrowns(padShapes, pineMass, pines, 'Pine pads'));
+    if (trunks.length) {
+      const trunkMesh = new THREE.Mesh(concatGeometries(trunks), new THREE.MeshStandardMaterial({ color: '#3b352d', roughness: .92 }));
+      trunkMesh.receiveShadow = true; trunkMesh.name = 'Hill trunks'; scene.add(trunkMesh); trunks.forEach(g => g.dispose());
     }
   }
   // Distant ridges, fading into the moonlit haze.
@@ -427,7 +543,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   const house = new THREE.Group(); house.position.set(7.4, YARD_Y, -31.2); house.rotation.y = -.32; scene.add(house);
   {
     // Packed earth of the yard: worn paler where people walk, darker by the walls.
-    const yard = new THREE.Mesh(new THREE.PlaneGeometry(YARD.x1 - YARD.x0 - .6, YARD.z1 - YARD.z0 - .6, 24, 24).rotateX(-Math.PI / 2), createEarthMaterial('yard', { grass: .2, packed: .9 }));
+    const yard = new THREE.Mesh(new THREE.PlaneGeometry(YARD.x1 - YARD.x0 - .6, YARD.z1 - YARD.z0 - .6, 24, 24).rotateX(-Math.PI / 2), createEarthMaterial('yard', { grass: .2, packed: .9, spill }));
     yard.position.set((YARD.x0 + YARD.x1) / 2, YARD_Y + .015, (YARD.z0 + YARD.z1) / 2); yard.receiveShadow = true; yard.name = 'Yard'; scene.add(yard);
   }
   const plaster = createRenderMaterial('#d8d2c2', 'house', .9);
@@ -511,7 +627,8 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   const shade = new THREE.Mesh(lathe([[.03, .1], [.07, .07], [.15, -.01], [.155, -.02]], 20), new THREE.MeshStandardMaterial({ color: '#2f4a3c', roughness: .45, metalness: .3, side: THREE.DoubleSide }));
   shade.position.copy(bulbPosition).add(new THREE.Vector3(0, .02, 0)); house.add(shade);
   box(.02, .42, .02, darkWood, bulbPosition.x, bulbPosition.y + .3, bulbPosition.z);
-  const lamp = new THREE.PointLight('#ffb067', 11, 22, 1.5); lamp.position.copy(bulbPosition).add(new THREE.Vector3(0, -.12, .05)); house.add(lamp);
+  // The yard light reaches the yard and the road's end, not the trees behind the house.
+  const lamp = new THREE.PointLight('#ffb067', 11, 13, 1.5); lamp.position.copy(bulbPosition).add(new THREE.Vector3(0, -.12, .05)); house.add(lamp);
   const doorGlow = new THREE.PointLight('#ff9e52', 4, 11, 1.6); doorGlow.position.set(-.8, BASE + 1.2, D / 2 + .7); house.add(doorGlow);
   const glow = own(glowTexture(64, 2.2));
   const bulbHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map: glow, color: '#ffbf7a', transparent: true, opacity: .5, depthWrite: false, blending: THREE.AdditiveBlending }));
@@ -611,36 +728,55 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   wires.forEach(g => g.dispose());
 
   /* ----------------------------------------------------------- fireflies */
-  const flyCount = 56, flyPositions: number[] = [], flyData: number[] = [];
+  // Fireflies drift low over the paddies and verges; some come close enough to read as soft glows.
+  const flyCount = 92, flyPositions: number[] = [], flyData: number[] = [];
   for (let i = 0; i < flyCount; i++) {
     let x = 0, z = 0;
-    for (let tries = 0; tries < 8; tries++) { z = 7 - random() * 34; x = pathX(z) + (random() > .5 ? 1 : -1) * (ROAD_HALF + .6 + random() * 11); if (inView(x, z, 0)) break; }
-    flyPositions.push(x, .35 + random() * 1.5, z);
-    flyData.push(random() * 6.28, .45 + random() * .6, .1 + random() * .1);
+    const near = i < 28;
+    for (let tries = 0; tries < 8; tries++) {
+      z = near ? 7.5 - random() * 11 : 7 - random() * 36;
+      x = pathX(z) + (random() > .5 ? 1 : -1) * (ROAD_HALF + .4 + random() * (near ? 5 : 12));
+      if (inView(x, z, 0)) break;
+    }
+    flyPositions.push(x, .3 + random() * (near ? 1.1 : 1.6), z);
+    flyData.push(random() * 6.28, .45 + random() * .6, .06 + random() * .08);
   }
   const flyGeometry = new THREE.BufferGeometry();
   flyGeometry.setAttribute('position', new THREE.Float32BufferAttribute(flyPositions, 3));
   flyGeometry.setAttribute('fly', new THREE.Float32BufferAttribute(flyData, 3));
   const flyMaterial = (mirror: boolean) => new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    // The reflections are drawn right after the water (no depth test), like the mirrored seedlings.
+    transparent: !mirror, depthWrite: false, depthTest: !mirror, blending: THREE.AdditiveBlending,
     uniforms: { uRuralTime: time, uScale: pointScale },
-    vertexShader: `attribute vec3 fly; uniform float uRuralTime; uniform float uScale; varying float vGlow;
+    vertexShader: `${PATH_GLSL}
+      attribute vec3 fly; uniform float uRuralTime; uniform float uScale; varying float vGlow; varying float vCore;
       void main(){
         vec3 p = position;
         float t = uRuralTime * fly.z + fly.x;
-        p += vec3(sin(t * 1.3) * 0.5 + sin(t * 0.47) * 0.8, sin(t * 0.9) * 0.22, cos(t * 1.1) * 0.45);
-        // Slow pulses: about a second of light, then a long dark rest, never in step.
-        float cycle = fract(uRuralTime * fly.y * 0.22 + fly.x * 0.37);
-        vGlow = smoothstep(0.0, 0.12, cycle) * (1.0 - smoothstep(0.22, 0.42, cycle));
-        ${mirror ? 'p.y = -p.y; vGlow *= 0.35;' : ''}
+        // A slow wandering drift, a little rise and fall.
+        p += vec3(sin(t * 1.3) * 0.45 + sin(t * 0.47) * 0.8, sin(t * 0.9) * 0.2 + sin(t * 0.31) * 0.12, cos(t * 1.1) * 0.4 + sin(t * 0.37) * 0.3);
+        // Slow pulses: a soft swell of light, then a long dim rest, never in step.
+        float cycle = fract(uRuralTime * fly.y * 0.2 + fly.x * 0.37);
+        vGlow = smoothstep(0.0, 0.14, cycle) * (1.0 - smoothstep(0.24, 0.5, cycle)) + 0.04;
+        ${mirror ? `p.y = -p.y;
+        // Only where the reflected ray meets open paddy water.
+        vec3 cw = cameraPosition;
+        vec3 hit = cw + (p - cw) * (cw.y / max(cw.y - p.y, 1e-3));
+        float open = step(${(ROAD_HALF + .9).toFixed(2)}, abs(hit.x - ruralPathX(hit.z))) * step(${PADDY_BACK.toFixed(1)}, hit.z);
+        vGlow *= 0.4 * open;` : ''}
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
-        gl_PointSize = uScale * 0.14 / max(-mv.z, 0.5);
+        float size = uScale * 0.11 / max(-mv.z, 0.5);
+        gl_PointSize = max(size, 2.5);
+        vCore = clamp(size / 3.0, 0.3, 1.0);
       }`,
-    fragmentShader: `varying float vGlow; void main(){ vec2 c = gl_PointCoord - 0.5; float a = exp(-dot(c, c) * 26.0); gl_FragColor = vec4(vec3(2.2, 3.2, 0.9) * a * vGlow, 1.0); }`,
+    fragmentShader: `varying float vGlow; varying float vCore; void main(){
+      vec2 c = gl_PointCoord - 0.5; float r2 = dot(c, c);
+      float core = exp(-r2 * 110.0), halo = exp(-r2 * 14.0) * 0.22;
+      gl_FragColor = vec4(vec3(2.0, 3.0, 0.85) * (core + halo * vCore) * vGlow, 1.0); }`,
   });
   const fireflies = new THREE.Points(flyGeometry, flyMaterial(false)); fireflies.frustumCulled = false; fireflies.name = 'Fireflies'; scene.add(fireflies);
-  const flyReflections = new THREE.Points(flyGeometry, flyMaterial(true)); flyReflections.frustumCulled = false; flyReflections.renderOrder = 1; flyReflections.name = 'Firefly reflections'; scene.add(flyReflections);
+  const flyReflections = new THREE.Points(flyGeometry, flyMaterial(true)); flyReflections.frustumCulled = false; flyReflections.renderOrder = -1; flyReflections.name = 'Firefly reflections'; scene.add(flyReflections);
 
   /* ------------------------------------------------------ water and probe */
   const skyline = skylineTexture(eye, skylineSamples);
@@ -656,6 +792,14 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     waterMaterial.uniforms.uLampPos.value = lampPositions; waterMaterial.uniforms.uLampColor.value = lampColors;
     lampPositions[0].copy(lampWorld); lampPositions[1].copy(doorWorld); lampPositions[2].copy(sideWorld);
     lampColors[0].set(16, 9.5, 4.2); lampColors[1].set(3.2, 2.0, 1.0); lampColors[2].set(1.6, 1.0, .5);
+    // Pane quads, wound so their face points out of the house: the two lit door pairs and the gable window.
+    const quad = (k: number, x0: number, x1: number, y0: number, y1: number, z: number) => {
+      [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].forEach(([x, y], i) => spill.corners[k * 4 + i].set(x, y, z).applyMatrix4(house.matrixWorld));
+    };
+    quad(0, -2.1 - .92, -2.1 + .92, BASE + .44, BASE + 2.22, doorZ + .02);
+    quad(1, .4 - .92, .4 + .92, BASE + .44, BASE + 2.22, doorZ + .02);
+    [[0, -.8 + .35], [1, -.8 - .35], [2, -.8 - .35], [3, -.8 + .35]].forEach(([i, z], j) => spill.corners[8 + i].set(W / 2 + .02, BASE + 1.85 + (j < 2 ? -.27 : .27), z).applyMatrix4(house.matrixWorld));
+    spill.color.set(2.4, 1.45, .66);
   };
   // Radiance probe: the same night sky, the moon's glow and the dark treeline, as an HDR equirect.
   let environment: { texture: THREE.Texture; dispose(): void } | null = null;
@@ -743,7 +887,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       volumeUniforms = {
         uMoonDir: { value: moonDir.clone() }, uMoonColor: { value: new THREE.Vector3(MOON_COLOR.r, MOON_COLOR.g, MOON_COLOR.b).multiplyScalar(.22) },
         uAmbient: { value: new THREE.Vector3(.008, .012, .022) }, uLamp: { value: lampWorld }, uLampColor: { value: new THREE.Vector3(1, .55, .22).multiplyScalar(.08) },
-        uHaze: { value: .0011 }, uMist: { value: .03 },
+        uHaze: { value: .0026 }, uMist: { value: .03 }, uFootMist: { value: .028 },
       };
       return { material: new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERTEX, fragmentShader: RURAL_VOLUME_FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false, uniforms: volumeUniforms }) };
     },

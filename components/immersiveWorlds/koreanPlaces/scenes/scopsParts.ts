@@ -108,11 +108,11 @@ float ffHeight(vec3 p) { return bwValue(p * 7.0) * 0.6 + bwValue(p * 23.0) * 0.4
 vec3 fp = vFfWorld;
 float litter = bwValue(fp * 7.0);
 float patches = bwFbm3(fp * 0.3);
-vec3 leaves = mix(vec3(0.035, 0.028, 0.022), vec3(0.085, 0.066, 0.045), litter) * (0.75 + 0.5 * bwValue(fp * 23.0)) * (0.8 + 0.4 * bwValue(fp * 1.3));
-vec3 moss = mix(vec3(0.03, 0.05, 0.02), vec3(0.065, 0.09, 0.035), bwValue(fp * 5.0));
+vec3 leaves = mix(vec3(0.06, 0.047, 0.035), vec3(0.135, 0.105, 0.072), litter) * (0.75 + 0.5 * bwValue(fp * 23.0)) * (0.8 + 0.4 * bwValue(fp * 1.3));
+vec3 moss = mix(vec3(0.045, 0.072, 0.03), vec3(0.09, 0.125, 0.05), bwValue(fp * 5.0));
 vec3 ff = mix(leaves, moss, smoothstep(-0.05, 0.35, patches));
 float bank = 1.0 - smoothstep(0.7, 2.2, abs(fp.x - riverX(fp.z)));
-ff = mix(ff, vec3(0.07, 0.07, 0.06), bank * 0.6);
+ff = mix(ff, vec3(0.1, 0.1, 0.088), bank * 0.6);
 diffuseColor.rgb *= ff;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
 roughnessFactor = mix(1.0, 0.45, bank);`)

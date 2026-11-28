@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { GLSL_NIGHT_SKY } from '../../shared/render/skyNight';
 import { VOLUME_PRELUDE } from '../../shared/render/hdrPipeline';
 import { applyFoliageShading, beforeMain, withNoise } from '../../shared/render/foliageShading';
-import { canvasToFoliageTexture } from '../../shared/render/foliageTextures';
 import { seeded } from '../../shared/render/noise';
 import { KP_NOISE } from './kit';
 
 /*
  * Parts of the rural summer night (original, code-only): the farm road and
  * paddy layout shared by CPU placement and GPU shading, moonlit cloud deck,
- * flooded-paddy water, cracked concrete farm road, earthen paddy ridges,
- * young rice and ridge weeds, forest crowns built from leaf cards, a
- * Korean farmhouse's materials and the ground-mist volume.
+ * flooded-paddy water, the rutted dirt farm road and the lit panes' spill,
+ * earthen paddy ridges, young rice (and its mirrored twin in the water),
+ * ridge weeds, a Korean farmhouse's materials and the ground and
+ * forest-foot mist volume. Crown masses live in nightCanopy.ts.
  */
 
 /* ---------------------------------------------------------------- layout */
@@ -173,6 +173,7 @@ uniform vec3 uTreelineHaze;
 uniform vec3 uLampPos[3];
 uniform vec3 uLampColor[3];
 uniform vec3 uMurk;
+uniform vec3 uMistGlow;
 uniform vec3 uFogColor;
 uniform float uFog;
 varying vec3 vWorld;
@@ -224,6 +225,10 @@ void main() {
   float hill = 1.0 - smoothstep(ridge - soften, ridge + soften, elevation);
   vec3 hillColor = mix(uTreeline, uTreelineHaze, skyline.g) * (0.75 + 0.5 * smoothstep(0.0, ridge + 1e-3, elevation));
   reflected = mix(reflected, hillColor, hill);
+  // The mist bank along the forest foot, mirrored as a pale band under the trees, brightest toward the moon.
+  vec2 rFlat = normalize(R.xz + 1e-4), mFlat = normalize(uMoonDir.xz + 1e-4);
+  float toward = pow(max(dot(rFlat, mFlat), 0.0), 3.0);
+  reflected += uMistGlow * exp(-elevation / 0.018) * (0.35 + 0.65 * toward) * hill;
   // Warm windows and the yard lamp drawn out into streaks by the ripples.
   vec3 lamps = vec3(0.0);
   for (int i = 0; i < 3; i++) {
@@ -249,10 +254,11 @@ export function createPaddyWaterMaterial(skyUniforms: Record<string, THREE.IUnif
   return new THREE.ShaderMaterial({
     uniforms: {
       ...skyUniforms, ...clouds, uTime: time, uSkyline: { value: skyline },
-      uTreeline: { value: new THREE.Vector3(.0012, .0019, .0026) }, uTreelineHaze: { value: new THREE.Vector3(.008, .012, .022) },
+      uTreeline: { value: new THREE.Vector3(.0022, .0032, .0036) }, uTreelineHaze: { value: new THREE.Vector3(.009, .013, .022) },
       uLampPos: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uLampColor: { value: [new THREE.Vector3(), new THREE.Vector3(), new THREE.Vector3()] },
       uMurk: { value: new THREE.Vector3(.0016, .0021, .0016) },
+      uMistGlow: { value: new THREE.Vector3(.008, .011, .017) },
       uFogColor: { value: new THREE.Vector3(.012, .018, .032) }, uFog: { value: 0 },
     },
     vertexShader: WATER_VERTEX,
@@ -325,109 +331,129 @@ const bump = (fn: string, scale: string) => /* glsl */ `
   normal = normalize(normal - (bV - dot(bV, normal) * normal));
 }`;
 
-/** Cracked concrete farm road: slab joints, hairline cracks, tyre polish, crumbling edges with moss, damp patches and puddles that mirror the sky. */
-export function createRoadMaterial(lamps: { positions: THREE.Vector3[]; colors: THREE.Vector3[] }) {
-  const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .7, metalness: 0 });
+/** Lateral position of the wheel tracks, as a fraction of the road half width. */
+export const RUT = .54;
+/** Height of the dirt farm road above its base level at a lateral fraction (-1..1): a cambered crown,
+ * two worn tyre ruts with soil pushed up beside them and a low grassy hump between them. */
+export function roadProfile(lat: number, z: number) {
+  const a = Math.abs(lat);
+  const crown = .04 * (1 - lat * lat);
+  const rut = .048 * Math.exp(-(((a - RUT) / .15) ** 2)) * (.75 + .25 * Math.sin(z * 1.3 + lat * 2.7) * Math.sin(z * .37));
+  const berm = .014 * Math.exp(-(((a - RUT - .25) / .09) ** 2)) + .01 * Math.exp(-(((a - RUT + .24) / .08) ** 2));
+  const hump = .018 * Math.exp(-((lat / .18) ** 2));
+  return crown - rut + berm + hump;
+}
+
+/** Lit door and window panes as quads (four corners each), lighting the ground in front of them. */
+export interface WindowSpill { corners: THREE.Vector3[]; color: THREE.Vector3 }
+export const SPILL_RECTS = 3;
+export function windowSpill(): WindowSpill {
+  return { corners: Array.from({ length: SPILL_RECTS * 4 }, () => new THREE.Vector3(0, -100, 0)), color: new THREE.Vector3() };
+}
+/** Irradiance from each lit pane (exact form factor of a polygon light), added to the ground's light. */
+const SPILL_GLSL = /* glsl */ `
+uniform vec3 uSpillCorner[${SPILL_RECTS * 4}];
+uniform vec3 uSpillColor;
+float spillEdge(vec3 a, vec3 b, vec3 n) {
+  float c = clamp(dot(a, b), -0.9999, 0.9999);
+  return acos(c) * dot(n, normalize(cross(a, b)));
+}
+float spillRect(vec3 p, vec3 n, int k) {
+  vec3 a = uSpillCorner[k], b = uSpillCorner[k + 1], c = uSpillCorner[k + 2], d = uSpillCorner[k + 3];
+  vec3 facing = cross(b - a, d - a);
+  if (dot(p - a, facing) <= 0.0) return 0.0;
+  vec3 va = normalize(a - p), vb = normalize(b - p), vc = normalize(c - p), vd = normalize(d - p);
+  return abs(spillEdge(va, vb, n) + spillEdge(vb, vc, n) + spillEdge(vc, vd, n) + spillEdge(vd, va, n)) / 6.2831853;
+}
+vec3 windowSpillLight(vec3 p, vec3 n) {
+  if (dot(p - uSpillCorner[0], p - uSpillCorner[0]) > 400.0) return vec3(0.0);
+  float e = 0.0;
+  for (int k = 0; k < ${SPILL_RECTS}; k++) e += spillRect(p, n, k * 4);
+  return uSpillColor * e;
+}`;
+function spillUniforms(shader: THREE.WebGLProgramParametersWithUniforms, spill: WindowSpill) {
+  shader.uniforms.uSpillCorner = { value: spill.corners };
+  shader.uniforms.uSpillColor = { value: spill.color };
+}
+const SPILL_APPLY = /* glsl */ `
+totalEmissiveRadiance += diffuseColor.rgb * windowSpillLight(vRwWorld, normalize(vRwNormal));`;
+
+/** Compacted dirt farm road: two tyre ruts polished and damp, gravel and pebbles on the crown, a grassy
+ * hump between the tracks, edges breaking into the verge, puddles in the ruts that mirror the sky and lamps. */
+export function createRoadMaterial(lamps: { positions: THREE.Vector3[]; colors: THREE.Vector3[] }, spill: WindowSpill) {
+  const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9, metalness: 0 });
   const previous = material.onBeforeCompile;
   material.onBeforeCompile = (shader, renderer) => {
     previous.call(material, shader, renderer);
     shader.uniforms.uRoadLamp = { value: lamps.positions };
     shader.uniforms.uRoadLampColor = { value: lamps.colors };
+    spillUniforms(shader, spill);
   };
-  return worldPatch(material, 'road-v3', `${PATH_GLSL}
+  return worldPatch(material, 'dirt-road-v1', `${PATH_GLSL}
+${SPILL_GLSL}
 uniform vec3 uRoadLamp[3];
 uniform vec3 uRoadLampColor[3];
 float roadLateral(vec3 p) { return (p.x - ruralPathX(p.z)) / ${ROAD_HALF.toFixed(3)}; }
-float roadAlong(vec3 p) { return -p.z; }
-// Map cracking: edges of an irregular cell pattern, only where the slab has failed.
-vec2 roadCells(vec2 x) {
-  vec2 n = floor(x), f = fract(x);
-  float d1 = 8.0, d2 = 8.0;
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 g = vec2(float(i), float(j));
-    vec2 o = bwHash3(vec3(n + g, 17.0)).xy;
-    float d = length(g + o - f);
-    if (d < d1) { d2 = d1; d1 = d; } else if (d < d2) { d2 = d; }
-  }
-  return vec2(d1, d2);
+float roadRut(float lat) { return exp(-pow((abs(lat) - ${RUT.toFixed(3)}) / 0.12, 2.0)); }
+float roadPuddle(vec3 p, float rut) {
+  float low = bwFbm3(vec3(p.x * 0.8, 0.0, p.z * 0.45) + 7.0) * 0.8 + bwNoise(vec3(p.xz * 2.1, 4.0).xzy) * 0.1;
+  // Puddles stand only in the deeper stretches of the ruts, farther along the road.
+  return smoothstep(0.27, 0.31, low + rut * 0.3 - 0.13) * smoothstep(0.35, 0.8, rut) * smoothstep(1.0, -3.0, p.z);
 }
-float roadCrack(vec3 p) {
-  vec2 warp = vec2(bwNoise(vec3(p.xz * 3.0, 1.0)), bwNoise(vec3(p.xz * 3.0, 5.0))) * 0.06;
-  vec2 c = roadCells(p.xz * vec2(1.1, 0.75) + warp);
-  float edge = 1.0 - smoothstep(0.0, 0.035, c.y - c.x);
-  float failed = smoothstep(0.05, 0.4, bwNoise(vec3(p.x * 0.3, 2.0, p.z * 0.22)));
-  // One wandering transverse crack per slab, as concrete shrinks.
-  float along = -p.z + bwNoise(vec3(p.x * 0.9, 3.0, p.z * 0.1)) * 0.35;
-  float slabMid = abs(fract(along / 4.8) - 0.5) * 4.8;
-  float transverse = (1.0 - smoothstep(0.0, 0.018, slabMid)) * step(0.35, bwHash3(vec3(floor(along / 4.8), 9.0, 2.0)).x);
-  return max(edge * failed, transverse);
-}
-float roadPuddle(vec3 p) {
-  float lat = roadLateral(p);
-  float rut = exp(-pow((abs(lat) - 0.52) / 0.2, 2.0)) * 0.7 + smoothstep(0.75, 1.0, abs(lat)) * 0.5;
-  float low = bwFbm3(vec3(p.x * 0.7, 0.0, p.z * 0.42) + 7.0) * 0.8 + bwNoise(vec3(p.xz * 2.1, 4.0).xzy) * 0.1;
-  return smoothstep(0.27, 0.31, low + rut * 0.3 - 0.1);
-}
-float roadPuddleHalo(vec3 p) {
-  float lat = roadLateral(p);
-  float rut = exp(-pow((abs(lat) - 0.52) / 0.2, 2.0)) * 0.7 + smoothstep(0.75, 1.0, abs(lat)) * 0.5;
-  float low = bwFbm3(vec3(p.x * 0.7, 0.0, p.z * 0.42) + 7.0) * 0.8 + bwNoise(vec3(p.xz * 2.1, 4.0).xzy) * 0.1;
-  return smoothstep(0.1, 0.24, low + rut * 0.3 - 0.1);
-}
-float roadHeight(vec3 p) {
-  float along = roadAlong(p);
-  float joint = 1.0 - smoothstep(0.0, 0.025, abs(fract(along / 4.8 + 0.5) - 0.5) * 4.8);
-  float aggregate = bwNoise(p * 38.0) * 0.25 + bwNoise(p * 9.0) * 0.2;
-  float edge = smoothstep(0.88, 1.0, abs(roadLateral(p))) * bwNoise(p * 6.0) * 0.6;
-  return aggregate - joint * 1.6 - roadCrack(p) * 1.4 + edge;
+// Gravel: one pebble per small cell, only in some cells, faded before it can alias.
+float roadGravel(vec3 p, out vec3 tone) {
+  vec2 g = p.xz * 26.0;
+  vec2 cell = floor(g), f = fract(g);
+  vec3 h = bwHash3(vec3(cell, 5.0));
+  vec2 o = 0.25 + h.xy * 0.5;
+  float r = 0.18 + 0.22 * h.z;
+  float d = length((f - o) * vec2(1.0, 0.8 + 0.4 * h.x));
+  float aa = max(fwidth(d), 1e-4);
+  tone = mix(vec3(0.2, 0.18, 0.155), vec3(0.34, 0.31, 0.27), h.y) * (0.75 + 0.4 * h.x);
+  // Gravel gathers in drifts (thrown off the tracks), sparse elsewhere.
+  float drift = smoothstep(-0.25, 0.45, bwNoise(vec3(p.xz * 1.3, 2.7)));
+  return (1.0 - smoothstep(r - aa, r + aa, d)) * step(0.88 - 0.3 * drift, h.z);
 }`, shader => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
 vec3 rp = vRwWorld;
 float rLat = roadLateral(rp);
-float rAlong = roadAlong(rp);
-float rSlab = floor(rAlong / 4.8 + 0.5);
-vec3 rSlabTone = bwHash3(vec3(rSlab, 7.0, 1.0));
-vec3 concrete = mix(vec3(0.33, 0.325, 0.3), vec3(0.43, 0.42, 0.39), rSlabTone.x);
-concrete *= 0.86 + 0.18 * bwFbm3(rp * vec3(0.6, 1.0, 0.25) + rSlabTone * 11.0);
-concrete *= 1.0 - 0.28 * smoothstep(-0.1, 0.45, bwFbm3(rp * vec3(0.18, 1.0, 0.12) + 13.0));
-// Aggregate speckle and fine pores.
-float speck = bwValue(rp * 61.0);
-concrete *= 0.92 + 0.16 * smoothstep(0.55, 0.95, speck) - 0.08 * smoothstep(0.45, 0.05, speck);
-// Tyre tracks are worn darker and smoother, stained with soil; the crown between them collects grit.
-float track = exp(-pow((abs(rLat) - 0.52) / 0.15, 2.0)) * (0.75 + 0.25 * bwNoise(vec3(rp.x * 3.0, 0.0, rp.z * 0.4)));
-concrete *= 1.0 - 0.4 * track;
-concrete = mix(concrete, concrete * vec3(0.92, 0.88, 0.82), track * 0.5);
-// Joints, cracks and the crumbling edge hold soil and moss.
-float joint = 1.0 - smoothstep(0.0, 0.03, abs(fract(rAlong / 4.8 + 0.5) - 0.5) * 4.8);
-float crack = roadCrack(rp);
-float edge = smoothstep(0.82, 1.0, abs(rLat));
-// Old repairs: black crack sealant poured along joints and the worst cracks, a little proud and glossy.
-float sealed = max(joint, crack * smoothstep(0.1, 0.4, bwNoise(vec3(rp.x * 0.5, 7.0, rp.z * 0.5))));
-float sealWidth = 1.0 - smoothstep(0.0, 0.06, abs(fract(rAlong / 4.8 + 0.5) - 0.5) * 4.8);
-float sealant = max(sealWidth * step(0.3, bwHash3(vec3(floor(rAlong / 4.8 + 0.5), 3.0, 1.0)).x), crack * smoothstep(0.2, 0.5, bwNoise(vec3(rp.x * 0.5, 7.0, rp.z * 0.5))));
-float soil = max(max(joint, crack), edge * smoothstep(-0.2, 0.4, bwFbm3(rp * 1.6)));
-float moss = soil * smoothstep(-0.1, 0.5, bwNoise(rp * 2.3 + 5.0));
-concrete = mix(concrete, vec3(0.1, 0.085, 0.07), soil * 0.75);
-concrete = mix(concrete, vec3(0.08, 0.11, 0.05), moss * 0.7);
-concrete = mix(concrete, vec3(0.022, 0.021, 0.02), sealant * 0.92);
-// Damp dark patches and puddles.
-// Damp toward the paddy edges (capillary water) and in low patches.
-float damp = smoothstep(0.0, 0.5, bwFbm3(rp * vec3(0.4, 1.0, 0.18) + 2.0)) * 0.5 + smoothstep(0.6, 1.0, abs(rLat)) * 0.6;
-float rPuddle = roadPuddle(rp);
-concrete *= 1.0 - damp * 0.3 - roadPuddleHalo(rp) * 0.35;
-concrete = mix(concrete, concrete * 0.32, rPuddle);
-diffuseColor.rgb *= concrete;`)
+float rA = abs(rLat);
+float rRut = roadRut(rLat);
+float rPix = length(fwidth(rp.xz)) * 26.0;
+vec3 rPebbleTone;
+float rPebble = roadGravel(rp, rPebbleTone) * (1.0 - smoothstep(0.35, 0.9, rPix)) * (1.0 - 0.75 * rRut);
+// Packed earth: warm grey-brown, mottled by old repairs and dust, finer grit everywhere.
+float rMottle = bwFbm3(rp * vec3(0.7, 1.0, 0.45) + 3.0);
+vec3 dirt = mix(vec3(0.23, 0.19, 0.145), vec3(0.35, 0.295, 0.225), smoothstep(-0.45, 0.45, rMottle));
+dirt *= 0.86 + 0.24 * bwValue(rp * 21.0) * (1.0 - smoothstep(0.4, 1.2, length(fwidth(rp.xz)) * 21.0));
+// Ruts: compacted by tyres, darker and damp, with faint tread chevrons in the softer stretches.
+float rTread = smoothstep(0.55, 0.95, sin((rp.z + abs(rLat - sign(rLat) * ${RUT.toFixed(3)}) * 2.2) * 28.0)) * (1.0 - smoothstep(0.2, 0.7, length(fwidth(rp.xz)) * 28.0));
+float rSoft = smoothstep(-0.1, 0.4, bwNoise(vec3(rp.x * 0.4, 9.0, rp.z * 0.3)));
+dirt = mix(dirt, dirt * vec3(0.58, 0.55, 0.52) * (1.0 - 0.12 * rTread * rSoft), rRut * 0.9);
+dirt = mix(dirt, rPebbleTone, rPebble);
+// The hump between the tracks and the edges are grassed over; the grass breaks up into the dirt.
+float rHumpN = bwFbm3(vec3(rp.x * 2.6, 0.0, rp.z * 1.1) + 11.0);
+float rHump = 1.0 - smoothstep(0.1, 0.28, rA + rHumpN * 0.12);
+float rVerge = smoothstep(0.78, 0.98, rA + bwFbm3(vec3(rp.x * 1.8, 0.0, rp.z * 1.4) + 5.0) * 0.16);
+vec3 rGrass = mix(vec3(0.05, 0.07, 0.03), vec3(0.09, 0.115, 0.05), bwValue(rp * 17.0));
+dirt = mix(dirt, rGrass, max(rHump * 0.85, rVerge * 0.9));
+float rDamp = smoothstep(0.0, 0.5, bwFbm3(rp * vec3(0.4, 1.0, 0.18) + 2.0)) * 0.4 + rVerge * 0.3;
+float rPuddle = roadPuddle(rp, rRut) * (1.0 - rHump);
+dirt *= 1.0 - rDamp * 0.25;
+// Shallow muddy water: the mud shows through; the sheen comes from the reflection.
+dirt = mix(dirt, dirt * 0.45, smoothstep(0.0, 1.0, rPuddle * 1.6) * 0.6);
+dirt = mix(dirt, dirt * 0.5, rPuddle);
+diffuseColor.rgb *= dirt;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.78, 0.55, track) - damp * 0.3;
-roughnessFactor = mix(roughnessFactor, 0.95, soil * 0.6);
-roughnessFactor = mix(roughnessFactor, roughnessFactor * 0.55, roadPuddleHalo(rp));
-roughnessFactor = mix(roughnessFactor, 0.32, sealant);
-roughnessFactor = mix(roughnessFactor, 0.03, rPuddle);`)
+roughnessFactor = mix(0.92, 0.6, rRut * (0.6 + 0.4 * rSoft)) - rDamp * 0.15;
+roughnessFactor = mix(roughnessFactor, 0.85, rPebble);
+roughnessFactor = mix(roughnessFactor, 0.97, max(rHump, rVerge));
+roughnessFactor = mix(roughnessFactor, 0.04, rPuddle);`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 {
-  // Rough concrete is mostly matte; damp patches, sealant and puddles keep their sheen.
-  float specK = mix(0.28, 1.0, max(max(rPuddle, sealant * 0.7), damp * 0.45));
+  // Dry dust is matte; the damp, tyre-polished tracks and puddles keep their sheen toward the moon.
+  float specK = mix(0.3, 1.0, max(rPuddle, rRut * 0.75));
   material.specularColor *= specK; material.specularColorBlended *= specK; material.specularF90 *= specK;
 }`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -442,23 +468,30 @@ roughnessFactor = mix(roughnessFactor, 0.03, rPuddle);`)
     lampR += uRoadLampColor[i] * (exp(-a2 / 0.00002) * 1.5 + exp(-a2 / 0.0008) * 0.012);
   }
   totalEmissiveRadiance += lampR * rF * rPuddle;
-}`)
+}
+${SPILL_APPLY}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
-  float bE = 0.008;
-  float bH = roadHeight(vRwWorld);
-  vec3 bG = vec3(roadHeight(vRwWorld + vec3(bE, 0.0, 0.0)) - bH, 0.0, roadHeight(vRwWorld + vec3(0.0, 0.0, bE)) - bH) / bE;
-  bG *= 0.0035 * (1.0 - rPuddle);
-  vec3 bV = (viewMatrix * vec4(bG, 0.0)).xyz;
-  normal = normalize(normal - (bV - dot(bV, normal) * normal));
+  // Grit, clods and pebble relief from screen derivatives (one evaluation of the field).
+  float rH = (rPebble * 0.003 + bwNoise(vRwWorld * 31.0) * 0.0012 * (1.0 - smoothstep(0.5, 1.5, length(fwidth(vRwWorld.xz)) * 31.0)) + bwNoise(vRwWorld * 7.0) * 0.002) * (1.0 - rPuddle);
+  vec3 rSx = dFdx(-vViewPosition), rSy = dFdy(-vViewPosition);
+  vec3 rR1 = cross(rSy, normal), rR2 = cross(normal, rSx);
+  float rDet = dot(rSx, rR1);
+  vec3 rGrad = sign(rDet) * (dFdx(rH) * rR1 + dFdy(rH) * rR2);
+  normal = normalize(abs(rDet) * normal - rGrad);
 }`);
   });
 }
 
 /** Earth of the paddy ridges, road shoulders and the yard: wet mud near the water, grass and clover cover above. */
-export function createEarthMaterial(key: string, o: { grass: number; mud?: number; packed?: number }) {
+export function createEarthMaterial(key: string, o: { grass: number; mud?: number; packed?: number; spill?: WindowSpill }) {
   const material = new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: .9 });
+  if (o.spill) {
+    const spill = o.spill, previous = material.onBeforeCompile;
+    material.onBeforeCompile = (shader, renderer) => { previous.call(material, shader, renderer); spillUniforms(shader, spill); };
+  }
   return worldPatch(material, `earth-${key}`, `
+${o.spill ? SPILL_GLSL : ''}
 float earthHeight(vec3 p) { return bwNoise(p * 9.0) * 0.5 + bwNoise(p * 27.0) * 0.3 + bwValue(p * 63.0) * 0.2; }`, shader => {
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -473,7 +506,12 @@ ${o.packed ? `float packedPath = ${o.packed.toFixed(3)} * smoothstep(0.2, 0.6, b
 earth *= mix(1.0, 0.55, wetLine);
 diffuseColor.rgb *= earth;`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = mix(0.92, 0.3, wetLine);`)
+roughnessFactor = mix(0.92, 0.72, wetLine);`)
+      .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
+// Soil and turf are dull; only a faint sheen survives on the wet mud.
+material.specularColor *= mix(0.3, 0.6, wetLine); material.specularColorBlended *= mix(0.3, 0.6, wetLine); material.specularF90 *= mix(0.3, 0.6, wetLine);`)
+      .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+${o.spill ? SPILL_APPLY : ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 ${bump('earthHeight', '0.004')}`);
   });
@@ -630,14 +668,19 @@ export function riceHill(seed: number, blades: number, segments: number, height:
   return b.geometry();
 }
 
+/** Blade colours: [hue, hue range, saturation, saturation range, lightness, lightness range] and the base colour. */
+export interface GrassPalette { tip: [number, number, number, number, number, number]; base: string }
+/** Muted moonlit grass for the rural night: less saturated, darker tips. */
+export const NIGHT_GRASS: GrassPalette = { tip: [.19, .06, .24, .12, .19, .1], base: '#26361a' };
 /** Ridge and shoulder grass: a clump of narrow blades. */
-export function grassClump(seed: number, blades: number, height: number) {
+export function grassClump(seed: number, blades: number, height: number, palette: GrassPalette = { tip: [.2, .07, .4, .2, .32, .18], base: '#33471c' }) {
   const random = seeded(seed);
   const b = builder();
+  const [h0, hr, s0, sr, l0, lr] = palette.tip;
   for (let k = 0; k < blades; k++) {
     const a = random() * Math.PI * 2, r = random() * .07, h = height * (.5 + random() * .6), lean = .1 + random() * .5;
     const dx = Math.cos(a), dz = Math.sin(a), w = .007 + random() * .006;
-    const c0 = new THREE.Color('#33471c'), c1 = new THREE.Color().setHSL(.2 + random() * .07, .4 + random() * .2, .32 + random() * .18);
+    const c0 = new THREE.Color(palette.base), c1 = new THREE.Color().setHSL(h0 + random() * hr, s0 + random() * sr, l0 + random() * lr);
     const x0 = Math.cos(a) * r, z0 = Math.sin(a) * r;
     const m = [b.push(x0 - dz * w, 0, z0 + dx * w, c0), b.push(x0 + dz * w, 0, z0 - dx * w, c0)];
     const mx = x0 + dx * lean * h * .35, mz = z0 + dz * lean * h * .35;
@@ -672,7 +715,7 @@ export function rosette(seed: number) {
 export function fleabane(seed: number) {
   const random = seeded(seed);
   const b = builder();
-  const stem = new THREE.Color('#3c5524'), ray = new THREE.Color('#e9ecf2'), disc = new THREE.Color('#e2c341');
+  const stem = new THREE.Color('#3c5524'), ray = new THREE.Color('#cfd2d6'), disc = new THREE.Color('#c9ad3c');
   const h = .45 + random() * .35;
   const ribbon = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, w: number) => {
     const i = b.push(ax - w, ay, az, stem), j = b.push(ax + w, ay, az, stem), k = b.push(bx + w * .6, by, bz, stem), l = b.push(bx - w * .6, by, bz, stem);
@@ -708,7 +751,7 @@ export function fleabane(seed: number) {
 }
 
 /** Foliage-lit, wind-swayed vertex-coloured plant material with an optional local touch bend. */
-export function plantMaterial(key: string, time: { value: number }, o: { height: number; sway: number; flutter?: number; translucency?: THREE.ColorRepresentation; roughness?: number; touch?: { value: THREE.Vector3 } }) {
+export function plantMaterial(key: string, time: { value: number }, o: { height: number; sway: number; flutter?: number; translucency?: THREE.ColorRepresentation; transmit?: number; roughness?: number; touch?: { value: THREE.Vector3 }; mirror?: boolean }) {
   const material = new THREE.MeshStandardMaterial({ vertexColors: true, side: THREE.DoubleSide, roughness: o.roughness ?? .55 });
   if (o.touch) {
     const touch = o.touch;
@@ -728,81 +771,33 @@ export function plantMaterial(key: string, time: { value: number }, o: { height:
 #endif`);
     };
   }
-  return applyFoliageShading(material, {
+  const shaded = applyFoliageShading(material, {
     key: `rural-${key}`,
     wind: { time, mode: 'height', height: o.height, sway: o.sway, flutter: o.flutter ?? o.sway * .3, direction: [1, -.35], speed: .8 },
-    translucency: { tint: o.translucency ?? '#cde68a', back: .2, forward: .3 },
+    translucency: { tint: o.translucency ?? '#cde68a', back: .2 * (o.transmit ?? 1), forward: .3 * (o.transmit ?? 1) },
   });
+  if (o.mirror) {
+    // The plants' reflection in still paddy water: the same blades mirrored below the surface, wavering
+    // with the ripples and dimmed by the water's Fresnel reflectance. Drawn right after the water, before
+    // everything that stands in front of it, so it needs no depth test.
+    const foliage = shaded.onBeforeCompile;
+    shaded.onBeforeCompile = (shader, renderer) => {
+      foliage.call(shaded, shader, renderer);
+      shader.vertexShader = shader.vertexShader.replace('vBwWorld = bwWorldPos.xyz;', `bwWorldPos.y = -bwWorldPos.y;
+bwWorldPos.x += sin(bwWorldPos.z * 3.1 + uBwTime * 0.7) * 0.012 * -bwWorldPos.y;
+vBwWorld = bwWorldPos.xyz;`);
+      shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `{
+  vec3 mV = normalize(cameraPosition - vBwWorld);
+  float mF = 0.02 + 0.98 * pow(1.0 - clamp(mV.y, 0.0, 1.0), 5.0);
+  outgoingLight *= mF * 0.85;
 }
-
-/** Needle tufts for pine crowns, drawn in code. */
-export function pineNeedleTexture(seed: number) {
-  const size = 256, element = document.createElement('canvas'); element.width = size * 2; element.height = size;
-  const ctx = element.getContext('2d', { willReadFrequently: true })!;
-  const random = seeded(seed);
-  for (let v = 0; v < 2; v++) {
-    const ox = v * size;
-    for (let t = 0; t < 9; t++) {
-      const cx = ox + size * (.2 + random() * .6), cy = size * (.25 + random() * .55), spread = size * (.12 + random() * .1);
-      for (let n = 0; n < 70; n++) {
-        const a = random() * Math.PI * 2, l = spread * (.5 + random() * .6);
-        const shade = 36 + random() * 40;
-        ctx.strokeStyle = `rgb(${shade * .6 | 0},${shade + 20 | 0},${shade * .55 | 0})`;
-        ctx.lineWidth = 1.4;
-        ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(cx + Math.cos(a) * l, cy + Math.sin(a) * l * .55 - l * .2); ctx.stroke();
-      }
-    }
+#include <opaque_fragment>`);
+    };
+    const base = shaded.customProgramCacheKey.bind(shaded);
+    shaded.customProgramCacheKey = () => `${base()}|kp-paddy-mirror`;
+    shaded.depthTest = false; shaded.depthWrite = false;
   }
-  return canvasToFoliageTexture(element);
-}
-
-/** A crown of leaf cards (atlas with two variants side by side) inside an ellipsoid; normals point out of the crown. */
-export function cardCrown(seed: number, cards: number, radius: THREE.Vector3, size: number, o: { flat?: number; pads?: number; view?: THREE.Vector3; facing?: number } = {}) {
-  const random = seeded(seed);
-  const positions: number[] = [], normals: number[] = [], uvs: number[] = [], colors: number[] = [], indices: number[] = [];
-  const pads = o.pads ?? 0;
-  const padCentres = Array.from({ length: pads }, (_, i) => new THREE.Vector3((random() - .5) * radius.x * 1.2, radius.y * (-.7 + 1.5 * (i + .5) / pads), (random() - .5) * radius.z * 1.2));
-  for (let i = 0; i < cards; i++) {
-    let centre: THREE.Vector3;
-    if (pads) {
-      const pc = padCentres[i % pads], a = random() * Math.PI * 2, r = Math.sqrt(random()) * radius.x * (.55 - .25 * (pc.y / radius.y));
-      centre = new THREE.Vector3(pc.x + Math.cos(a) * r, pc.y + (random() - .5) * radius.y * .18, pc.z + Math.sin(a) * r);
-    } else {
-      const u = random() * 2 - 1, a = random() * Math.PI * 2, r = Math.pow(random(), .35);
-      const s = Math.sqrt(1 - u * u);
-      centre = new THREE.Vector3(Math.cos(a) * s * radius.x * r, u * radius.y * r, Math.sin(a) * s * radius.z * r);
-    }
-    const out = new THREE.Vector3(centre.x / radius.x, centre.y / radius.y + .35, centre.z / radius.z).normalize();
-    // Cards lie roughly tangent to the crown, tilted up toward the sky.
-    const flat = o.flat ?? .3;
-    const facing = out.clone().lerp(new THREE.Vector3(0, 1, 0), flat).add(new THREE.Vector3((random() - .5) * .8, (random() - .5) * .4, (random() - .5) * .8)).normalize();
-    // Distant crowns turn most cards toward the (fixed) viewer, so they read as leaf mass instead of edge-on slivers.
-    if (o.view) facing.lerp(o.view, o.facing ?? .65).normalize();
-    const tangent = new THREE.Vector3(0, 1, 0).cross(facing); if (tangent.lengthSq() < .01) tangent.set(1, 0, 0); tangent.normalize().applyAxisAngle(facing, random() * Math.PI * 2);
-    const bitangent = facing.clone().cross(tangent).normalize();
-    const s = size * (.75 + random() * .5), half = s * .5;
-    const v0 = positions.length / 3, variant = random() < .5 ? 0 : .5;
-    for (const [cx, cy] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-      const p = centre.clone().addScaledVector(tangent, cx * half).addScaledVector(bitangent, cy * half);
-      positions.push(p.x, p.y, p.z);
-      const local = p.clone().divide(radius);
-      const n = new THREE.Vector3(local.x, local.y + .3, local.z).normalize();
-      normals.push(n.x, n.y, n.z);
-      uvs.push(variant + (cx + 1) * .25, (cy + 1) * .5);
-      // Occlusion grows smoothly toward the crown core and its underside.
-      const depth = THREE.MathUtils.clamp(local.length(), 0, 1.15);
-      const shade = (.16 + .84 * THREE.MathUtils.smoothstep(depth, .2, 1.05)) * (.55 + .45 * THREE.MathUtils.clamp(n.y * .5 + .5, 0, 1));
-      colors.push(shade, shade, shade);
-    }
-    indices.push(v0, v0 + 1, v0 + 2, v0, v0 + 2, v0 + 3);
-  }
-  const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  g.setAttribute('normal', new THREE.Float32BufferAttribute(normals, 3));
-  g.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  g.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  g.setIndex(indices);
-  return g;
+  return shaded;
 }
 
 /** Turns each 3x3 leaf card of a treeGeometry crown partly toward a fixed eye (impostor-like), keeping its centre and normals. */
@@ -839,6 +834,7 @@ uniform vec3 uLamp;
 uniform vec3 uLampColor;
 uniform float uHaze;
 uniform float uMist;
+uniform float uFootMist;
 void main() {
   vec3 ro, rd; float surface;
   bwSceneRay(vUv, ro, rd, surface);
@@ -855,13 +851,19 @@ void main() {
     float t = maxT * s * s;
     float dt = maxT * 2.0 * max(s, 0.5 / float(STEPS)) / float(STEPS);
     vec3 p = ro + rd * t;
-    float haze = uHaze * exp(-max(p.y, 0.0) / 14.0);
+    float haze = uHaze * exp(-max(p.y, 0.0) / 26.0);
     // Thin ground mist lies over the flooded paddies, drifting slowly, thinner over the road.
     vec3 mq = p * vec3(0.075, 0.5, 0.11) + vec3(uTime * 0.018, 0.0, uTime * 0.007);
     float drift = smoothstep(0.52, 0.85, bwValue(mq) * 0.65 + bwValue(mq * 2.3 + 4.1) * 0.35);
     float paddy = smoothstep(-37.0, -33.0, p.z) * smoothstep(0.8, 2.6, abs(p.x - ruralPathX(p.z)));
     float mist = uMist * exp(-max(p.y, 0.0) / 0.4) * drift * paddy * smoothstep(3.0, 12.0, t);
-    float density = haze + mist;
+    // A mist bank lies along the forest foot, separating the trunks from the paddies in front.
+    float footGround = 0.3 + max(0.0, -p.z - 44.0) * 0.16;
+    float footBand = smoothstep(-37.5, -42.0, p.z) * (1.0 - smoothstep(-54.0, -64.0, p.z));
+    vec3 fq = p * vec3(0.055, 0.35, 0.09) + vec3(uTime * 0.014, 0.0, uTime * 0.005);
+    float footDrift = 0.4 + 0.6 * smoothstep(0.3, 0.78, bwValue(fq) * 0.6 + bwValue(fq * 2.1 + 3.7) * 0.4);
+    float foot = uFootMist * exp(-max(p.y - footGround, 0.0) / 1.5) * footBand * footDrift;
+    float density = haze + mist + foot;
     vec3 toLamp = uLamp - p;
     vec3 lamp = uLampColor / (1.0 + dot(toLamp, toLamp) * 0.9);
     vec3 radiance = (uMoonColor * phase + uAmbient + lamp) * density;

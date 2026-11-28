@@ -6,6 +6,7 @@ import { configureReflectorTarget } from './reflectorCompatibility';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SubmissionGate } from './submissionGate';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 
 type Builder = (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => WorldContent;
 // Each world loads only its own scene code.
@@ -81,6 +82,11 @@ export class WoodsEngine implements LiveSceneEngine {
     this.content.resize?.(this.aspect);
     this.baseRotation.copy(this.camera.quaternion);
     this.renderer.shadowMap.needsUpdate = true;
+  }
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare() {
+    if (!this.content || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(this.scene, this.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
   }
   setSize(width: number, height: number, dpr: number) {
     if (this.disposed) return;

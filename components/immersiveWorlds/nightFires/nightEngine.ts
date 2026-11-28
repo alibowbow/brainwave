@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LiveSceneEngine, LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import { LiveSceneHost } from '../../liveScene/liveSceneHost';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import { buildMountainWorld } from './mountainScene';
 import { buildDeepNightWorld } from './deepScene';
 import { buildLakesideWorld } from './lakesideScene';
@@ -75,6 +76,13 @@ export class NightEngine implements LiveSceneEngine {
     recipe.setPostActive?.(!!this.post);
     this.canvas.dataset.post = this.post ? JSON.stringify(this.post.report) : 'direct';
     this.composeView();
+  }
+
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare() {
+    const recipe = this.recipe;
+    if (!recipe || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(recipe.scene, this.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
   }
 
   setSize(width: number, height: number, devicePixelRatio: number) {

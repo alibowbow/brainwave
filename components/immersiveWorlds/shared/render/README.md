@@ -20,6 +20,7 @@ console quality. Nothing here loads external models or textures.
 | `skyNight.ts` | HDR night sky (gradient, Milky Way, phased moon, stars) and a radiance probe built from it. |
 | `noise.ts` / `glsl.ts` | The same PCG-hashed gradient noise on the CPU (geometry displacement) and GPU (shading), plus fBm and ridged variants. `GLSL_DEPTH` snaps depth reads to texel centres so half-resolution passes stay stable. |
 | `targets.ts` | Full-screen pass, render-target helpers, bloom chain sizes, MSAA choice. |
+| `prepare.ts` | The warm-up behind every engine's `prepare()`: compiles each scene for the output it is really drawn to (HDR target or canvas, plus reflections), the pipeline's passes, waits for the GPU, settles first-use queries one program per task and uploads textures in slices, so the first visible frame no longer freezes the page. |
 | `chunks.ts` | Splits a merged or instanced mesh into compact pieces with the same triangles, attributes and material (`chunkMesh`, `chunkInstances`), so each pass culls what it cannot see. With `eye`, pieces are wedges around a seated camera's eye. |
 | `viewCulling.ts` | Culling for passes that can only show a known part of the scene: `EyeCulling` (a camera that turns but never moves: per-piece azimuth/elevation bounds, exact against the frustum's side planes; `attach` keeps shadow maps complete), `MirrorCulling` (a planar water mirror: scissors the reflection target to the water's mirrored screen rectangle and hides what cannot reach it or lies under the water) and `PortalCulling` (what is seen only through a window). |
 
@@ -29,6 +30,7 @@ console quality. Nothing here loads external models or textures.
    `HdrPipeline.create(renderer, { settings, volume: () => world.createVolume() })`.
 2. Forward `setSize(width, height, pixelRatio)` and replace `renderer.render(scene, camera)` with `pipeline.render(scene, camera, time)`.
 3. Dispose it with the engine. Keep the direct path for `null`.
+4. Offer `prepare()` to the shared host: `prepareWorld(renderer, { passes: scenePasses(scene, camera, !!pipeline), pipeline })`. Do not draw inside `init()`; the host draws two frames after `prepare()` and only then reveals the world over its poster.
 
 The deep-water engine (`deepWater/engine/DeepWaterEngine.ts`) is the reference
 integration; the cave (`deepWater/engine/cave.ts`) shows a volume pass, the

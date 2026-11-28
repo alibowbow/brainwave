@@ -167,7 +167,7 @@ export const RoutineLibrary: React.FC<Props> = ({
                   const favoriteKey = `preset:${preset.id}`;
                   const favorite = favoriteIds.has(favoriteKey);
                   return (
-                    <article key={preset.id} className="content-auto group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/8 dark:border-white/8 dark:bg-[#111621]">
+                    <article key={preset.id} data-world={preset.id} className="content-auto group overflow-hidden rounded-3xl border border-slate-200 bg-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl hover:shadow-slate-950/8 dark:border-white/8 dark:bg-[#111621]">
                       <button type="button" onClick={() => onOpenPreset(preset)} className={`relative block aspect-[16/8.8] w-full overflow-hidden bg-gradient-to-br ${visual.gradient} text-left`}>
                         {visual.artwork ? <img src={artworkUrl(visual.artwork)} alt="" loading="lazy" decoding="async" width="1000" height="400" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.04]" /> : null}
                         <div className="absolute inset-0 bg-gradient-to-t from-black/64 via-transparent to-black/12" />
@@ -206,7 +206,7 @@ export const RoutineLibrary: React.FC<Props> = ({
                   const favoriteKey = `ambience:${preset.id}`;
                   const favorite = favoriteIds.has(favoriteKey);
                   return (
-                    <article key={preset.id} className={`content-auto relative min-h-[210px] overflow-hidden rounded-3xl bg-gradient-to-br ${visual.gradient} p-5 text-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl`}>
+                    <article key={preset.id} data-world={`amb:${preset.id}`} className={`content-auto relative min-h-[210px] overflow-hidden rounded-3xl bg-gradient-to-br ${visual.gradient} p-5 text-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl`}>
                       <div className="absolute -right-7 -top-8 text-[128px] opacity-[0.14]" aria-hidden="true">{preset.emoji}</div>
                       <div className="relative flex min-h-[170px] flex-col">
                         <div className="flex items-start justify-between">

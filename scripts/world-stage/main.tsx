@@ -1,11 +1,13 @@
-import React, { useState } from 'react';
+import React, { Suspense, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ImmersiveWorldSlot } from '../../components/immersiveWorlds/ImmersiveWorldSlot';
+import { immersiveWorldRegistry } from '../../components/immersiveWorlds/registry';
 
 /*
  * One world, full viewport, mounted through the same slot the app uses.
  *   ?world=<id>   world to show when the page opens (omit and call __stage.select)
  *   ?active=1     run the animation (default paused, scene time 0)
+ *   ?bare=1       the world view alone, without the slot's poster (poster capture)
  * window.__stage.select(id) mounts a world as a tap would; result() reports the
  * user-timing marks and long tasks since that moment.
  */
@@ -27,9 +29,12 @@ document.addEventListener('livescene:status', event => {
 function Stage() {
   const [world, setWorld] = useState(query.get('world') ?? undefined);
   choose = id => { selectedAt = performance.now(); performance.mark('stage:select'); setWorld(id); };
+  const active = query.get('active') === '1';
+  const Bare = query.get('bare') === '1' ? immersiveWorldRegistry.get(world) : undefined;
   return <div id="stage">
-    {world && <ImmersiveWorldSlot key={world} worldId={world} active={query.get('active') === '1'}
-      fallback={<div data-stage-fallback style={{ position: 'absolute', inset: 0, background: '#401010' }} />} />}
+    {Bare ? <Suspense fallback={null}><Bare key={world} active={active} /></Suspense>
+      : world && <ImmersiveWorldSlot key={world} worldId={world} active={active}
+        fallback={<div data-stage-fallback style={{ position: 'absolute', inset: 0, background: '#401010' }} />} />}
   </div>;
 }
 

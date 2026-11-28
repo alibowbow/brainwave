@@ -49,4 +49,32 @@ describe('reviewed world registration', () => {
     expect(cafeLoad).toHaveBeenCalledTimes(1);
     expect(forestLoad).not.toHaveBeenCalled();
   });
+
+  it('shares one download between an intent prefetch and the later mount, and retries a failed one', async () => {
+    let offline = true;
+    const cafeLoad = vi.fn(async () => {
+      if (offline) throw new Error('offline');
+      return { default: () => createElement('span', null, 'cafe') };
+    });
+    const registry = createWorldRegistry({ 'amb:focus_cafe': cafeLoad });
+    registry.preload('amb:unknown');
+    registry.preload('amb:focus_cafe');
+    registry.preload('amb:focus_cafe');
+    expect(cafeLoad).toHaveBeenCalledTimes(1);
+    await new Promise(resolve => setTimeout(resolve, 0));
+    offline = false;
+    registry.preload('amb:focus_cafe');
+    expect(cafeLoad).toHaveBeenCalledTimes(2);
+    const Cafe = registry.get('amb:focus_cafe')!;
+    const html = await new Promise<string>((resolve, reject) => {
+      let output = '';
+      const sink = new Writable({ write(chunk, _encoding, done) { output += chunk.toString(); done(); } });
+      sink.on('finish', () => resolve(output));
+      const stream = renderToPipeableStream(createElement(Suspense, { fallback: 'poster' }, createElement(Cafe, { active: false })), {
+        onAllReady() { stream.pipe(sink); }, onError: reject,
+      });
+    });
+    expect(html).toContain('cafe');
+    expect(cafeLoad).toHaveBeenCalledTimes(2);
+  });
 });

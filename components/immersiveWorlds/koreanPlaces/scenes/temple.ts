@@ -9,6 +9,7 @@ import { fbm3, seeded } from '../../shared/render/noise';
 import { chunkMesh, triangleCount } from '../../shared/render/chunks';
 import { EyeCulling } from '../../shared/render/viewCulling';
 import { ShadowRegions } from '../../shared/render/shadowRegions';
+import { showForShadows, splitBySeatFacing } from '../../shared/render/seatFacing';
 import { applyFoliage, applyWeathering, applyWood, bakeStatic, canvasTexture, glowTexture, lathe, taperedTube, KP_NOISE } from './kit';
 import { beamGeometry, beamMaterial, beamTexture, PALETTE, rafterEndTexture } from './dancheong';
 import { buildRoof, tileMaterial } from './koreanRoof';
@@ -655,9 +656,26 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   // by direction (resize() moves the seat per aspect; the cones follow).
   const seat = new THREE.Vector3(.8, 1.62, 4.8);
   const cones = new EyeCulling(seat);
+  // Every eye resize() uses (portrait, square, wide). Single-sided static
+  // triangles that face away from all of them are back faces in every view:
+  // the views skip them, the sun's shadow map still draws them.
+  const seats = [new THREE.Vector3(-1.8, 1.65, 4.9), new THREE.Vector3(.55, 1.65, 4.6), seat];
+  const shadowSides = showForShadows(renderer);
   for (const mesh of bakeStatic(staticRoot, scene)) {
+    const material = mesh.material as THREE.Material;
+    if (material.side === THREE.FrontSide && !material.transparent && !material.alphaTest) {
+      const [facing, away] = splitBySeatFacing(mesh.geometry, seats, .05);
+      if (away && mesh.castShadow) {
+        const shade = new THREE.Mesh(away, material);
+        shade.name = 'Temple shadow side'; shade.castShadow = true; shade.visible = false;
+        scene.add(shade); shadowSides.push(shade);
+      } else away?.dispose();
+      mesh.geometry.dispose();
+      if (!facing) { scene.remove(mesh); continue; }
+      mesh.geometry = facing;
+    }
     const triangles = triangleCount(mesh.geometry);
-    if (triangles < 20000 || (mesh.material as THREE.Material).transparent) continue;
+    if (triangles < 20000 || material.transparent) continue;
     scene.remove(mesh);
     const pieces = chunkMesh(mesh, triangles > 150000 ? 4 : triangles > 60000 ? 3 : 2, { eye: seat });
     scene.add(pieces); cones.add(pieces);

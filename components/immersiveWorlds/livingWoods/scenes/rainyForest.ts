@@ -1,19 +1,19 @@
 import * as THREE from 'three';
 import type { WorldContent } from '../types';
-import { buildTree, concatGeometries, loftTube, type TreeBuild } from '../../shared/render/treeGeometry';
+import { concatGeometries, loftTube, type TreeBuild } from '../../shared/render/treeGeometry';
 import { applyBarkSurface } from '../../shared/render/barkSurface';
 import { applyFoliageShading, beforeMain, layerCanopy, withNoise } from '../../shared/render/foliageShading';
-import { broadleafClusterTexture, fernFrondTexture, litterTexture } from '../../shared/render/foliageTextures';
-import { boulderGeometry } from '../../shared/render/rockGeometry';
+import { broadleafClusterTexture, fernFrondTexture, litterTexture, cachedTree, cachedBoulder } from '../../shared/render/cachedProcedural';
 import { applyRockSurface } from '../../shared/render/rockSurface';
 import { createRainLayer, createRainSplashes, type RainLayer } from '../../shared/render/rainStreaks';
 import { applyWetSurface } from '../../shared/render/wetSurface';
 import { seeded } from '../../shared/render/noise';
 import {
-  applyDewGlints, applyForestFloor, bakeEnvironment, createSky, createSun, createWoodsVolume, fernCrownGeometry, fernMaterial,
+  applyDewGlints, applyForestFloor, environmentSteps, createSky, createSun, createWoodsVolume, fernCrownGeometry, fernMaterial,
   instanced, litterGeometry, scatter, terrainGeometry, type Placement, type SkyOptions,
 } from './woodsKit';
 import { buildClump, createDrips, ribbedLeafTexture, roundLeafTexture } from './understorey';
+import { runBuildNow, type BuildSteps } from '../../shared/render/stagedBuild';
 
 /** Overcast: the brightest sky is high above the opening ahead, so soft light falls into the clearing. */
 const TO_SKY = new THREE.Vector3(-0.15, 0.92, -0.36).normalize();
@@ -58,7 +58,13 @@ function logEndTexture() {
   return texture;
 }
 
+/** Builds the rainy forest at once. */
 export function createRainyForest(scene: THREE.Scene, camera: THREE.PerspectiveCamera): WorldContent {
+  return runBuildNow(rainyForestSteps(scene, camera));
+}
+
+/** Builds the rainy forest in stages (see stagedBuild). */
+export function* rainyForestSteps(scene: THREE.Scene, camera: THREE.PerspectiveCamera): BuildSteps<WorldContent> {
   const random = seeded(382849);
   const time = { value: 0 };
   let environment: THREE.WebGLRenderTarget | null = null;
@@ -86,6 +92,7 @@ export function createRainyForest(scene: THREE.Scene, camera: THREE.PerspectiveC
   const canopy = layerCanopy({ key: 'rainy', toSun: TO_SKY, height: 14, scale: 0.06, cover: -0.15, softness: 0.6, floor: 0.32, time });
   const wind = { time, mode: 'attribute' as const, sway: 0.22, flutter: 0.03, direction: [0.6, -0.8] as [number, number], speed: 0.85 };
 
+  yield 'trunks';
   // ---- Soaked trunks: dark, glossy bark with moss and run-off streaks ----------------------------
   const barkMaterial = applyFoliageShading(applyBarkSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), {
     key: 'rainy-bark', scale: 4.5, stretch: 6, depth: 0.025, plate: '#5f5a4e', fissure: '#14120e', wetness: 0.9,
@@ -101,12 +108,18 @@ export function createRainyForest(scene: THREE.Scene, camera: THREE.PerspectiveC
     if (Math.abs(x) < 2.4 && z > -11) x += x < 0 ? -3 : 3;
     spots.push([x, z, 0.22 + random() * 0.43, 16 + random() * 10]);
   }
-  const trees: TreeBuild[] = spots.map(([x, z, r, h], i) => buildTree({
-    seed: 60 + i, base: new THREE.Vector3(x, groundY(x, z) - 0.12, z), height: h, radius: r, form: 'column',
-    gnarl: 0.3, flare: 0.7, buttresses: i < 6 ? 4 : 0, crownStart: 0.32 + random() * 0.2, limbs: i < 6 ? 7 : 5, levels: 1, children: 3,
-    spread: 0.2, curl: 0.15, radial: i < 6 ? 26 : 10, ringsPerMetre: i < 6 ? 4 : 0.8, displace: i < 6 ? 0.03 : 0, barkScale: 1.7, barkStretch: 5, flex: 0.25,
-    leaves: { cardsPerTwig: i < 6 ? 16 : 11, size: 1.5, reach: 0.85, crownNormals: 0.75, shade: [0.25, 1], fill: 0.2 },
-  }));
+  // A few trees a stage, so growing them never holds the page.
+  const trees: TreeBuild[] = [];
+  for (let i = 0; i < spots.length; i++) {
+    const [x, z, r, h] = spots[i];
+    trees.push(cachedTree({
+      seed: 60 + i, base: new THREE.Vector3(x, groundY(x, z) - 0.12, z), height: h, radius: r, form: 'column',
+      gnarl: 0.3, flare: 0.7, buttresses: i < 6 ? 4 : 0, crownStart: 0.32 + random() * 0.2, limbs: i < 6 ? 7 : 5, levels: 1, children: 3,
+      spread: 0.2, curl: 0.15, radial: i < 6 ? 26 : 10, ringsPerMetre: i < 6 ? 4 : 0.8, displace: i < 6 ? 0.03 : 0, barkScale: 1.7, barkStretch: 5, flex: 0.25,
+      leaves: { cardsPerTwig: i < 6 ? 16 : 11, size: 1.5, reach: 0.85, crownNormals: 0.75, shade: [0.25, 1], fill: 0.2 },
+    }));
+    if (i % 2 === 1) yield 'trees';
+  }
   const barkParts = trees.map(t => t.bark);
   // Surface roots of the six near trees run into the wet litter.
   const rootRandom = seeded(77);
@@ -150,6 +163,7 @@ export function createRainyForest(scene: THREE.Scene, camera: THREE.PerspectiveC
   canopyLeaves.castShadow = true; canopyLeaves.receiveShadow = true; scene.add(canopyLeaves);
   trees.forEach(t => { t.bark.dispose(); t.leaves?.dispose(); });
 
+  yield 'floor';
   // ---- Wet floor, puddles and stones --------------------------------------------------------------
   // Soaked litter: a soft water sheen over everything (rough enough that leaf-edge relief never sparkles into noise).
   const floorMaterial = applyWetSurface(applyFoliageShading(applyForestFloor(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.85 }), {
@@ -224,7 +238,7 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
     // Smaller stones gather along the path edge; a few large ones sit back among the ferns.
     const s = i < 10 ? 0.06 + stoneRandom() * 0.12 : 0.15 + stoneRandom() ** 2 * 0.5;
     if (i < 10) x = (x > 0 ? 1 : -1) * (1.15 + stoneRandom() * 0.5);
-    const g = boulderGeometry(i + 3, 3);
+    const g = cachedBoulder(i + 3, 3);
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, groundY(x, z) + s * 0.12, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, stoneRandom() * 6.28, 0)), new THREE.Vector3(s * 1.3, s * 0.65, s)));
     stoneParts.push(g);
   }
@@ -232,6 +246,7 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
   stones.castShadow = true; stones.receiveShadow = true; scene.add(stones);
   stoneParts.forEach(g => g.dispose());
 
+  yield 'ferns';
   // ---- Ferns and wet litter -----------------------------------------------------------------------
   const fernAtlas = fernFrondTexture({ seed: 17, palette: { base: '#3d7a26', light: '#78b442', dark: '#1f4417', stem: '#4c6a2c' } });
   const fernWind = { time, mode: 'height' as const, height: 0.8, sway: 0.05, flutter: 0.02, direction: [0.6, -0.8] as [number, number], speed: 1 };
@@ -262,6 +277,7 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
     scene.add(instanced(litterGeometry(cell), litterMaterial, leaves, { cast: false, receive: true }));
   }
 
+  yield 'understorey';
   // ---- Broad-leaved understorey: rooted clumps of round and ribbed leaves --------------------------
   const roundAtlas = roundLeafTexture({ seed: 44, palette: { base: '#2c6620', light: '#5f9a36', dark: '#143510', stem: '#3d5a2c' } });
   const ribbedAtlas = ribbedLeafTexture({ seed: 45, palette: { base: '#285a2a', light: '#548a3e', dark: '#133014', stem: '#3d5a2c' } });
@@ -339,6 +355,7 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
   farStalks.castShadow = true; scene.add(farStalks);
   farStalkParts.forEach(g => g.dispose());
 
+  yield 'rain';
   // ---- Rain: three depth layers, drips from every leaf tip, splashes on puddles and leaves --------
   const rainSky = new THREE.Color(1.05, 1.15, 1.2);
   const rainLayers: RainLayer[] = [
@@ -402,7 +419,7 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
       exposure: 1.16, bloomStrength: 0.08, bloomThreshold: 0, aoStrength: 1, aoRadius: 0.7,
       saturation: 1.12, contrast: 1.16, shadowTint: [0.86, 0.98, 1.08], highlightTint: [1.02, 1.01, 0.97], vignette: 0.42, grain: 0.03,
     },
-    prepare(renderer) { environment = bakeEnvironment(renderer, scene, sky, { intensity: 1.0, canopy: { color: new THREE.Color(0.05, 0.08, 0.06), cover: 0.42 } }); },
+    *prepare(renderer) { environment = yield* environmentSteps(renderer, scene, sky, { intensity: 1.0, canopy: { color: new THREE.Color(0.05, 0.08, 0.06), cover: 0.42 } }); },
     // Layered mist: clear at the seat, banks between the near, middle and far trunks.
     createVolume: () => createWoodsVolume({
       canopy, toSun: TO_SKY, sun: new THREE.Color(0.75, 0.82, 0.86).multiplyScalar(0.4), ambient: new THREE.Color(0.26, 0.31, 0.36).multiplyScalar(0.5),

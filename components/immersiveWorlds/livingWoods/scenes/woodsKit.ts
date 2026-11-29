@@ -4,6 +4,7 @@ import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeli
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
 import { applyFoliageShading, beforeMain, withNoise, type CanopyLight, type FoliageWind } from '../../shared/render/foliageShading';
 import { seeded } from '../../shared/render/noise';
+import { pmremSteps, type BakeSteps } from '../../shared/render/prepare';
 
 /*
  * Shared building blocks for the four Living Woods worlds: an HDR sky (also
@@ -127,12 +128,37 @@ export function createSky(o: SkyOptions, radius = 150) {
  * prefiltered by PMREM: soft directional ambient plus glossy reflections.
  */
 export function bakeEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sky: SkyOptions, options: { intensity: number; canopy?: { color: THREE.Color; cover: number } }) {
+  const probe = environmentProbe(sky, options);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const target = pmrem.fromScene(probe, 0.03, 0.1, 100);
+  pmrem.dispose();
+  releaseProbe(probe);
+  scene.environment = target.texture;
+  scene.environmentIntensity = options.intensity;
+  return target;
+}
+
+/** bakeEnvironment as bake steps, with the same result: the probe scene is compiled before its capture (see pmremSteps). */
+export function* environmentSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sky: SkyOptions, options: { intensity: number; canopy?: { color: THREE.Color; cover: number } }): BakeSteps<THREE.WebGLRenderTarget> {
+  const probe = environmentProbe(sky, options);
+  let target: THREE.WebGLRenderTarget;
+  try {
+    // A sky dome is cheap to draw: no separate warm-up of the filter programs.
+    target = yield* pmremSteps(renderer, probe, 0.03, 0.1, 100, { warm: false });
+  } finally {
+    releaseProbe(probe);
+  }
+  scene.environment = target.texture;
+  scene.environmentIntensity = options.intensity;
+  return target;
+}
+
+function environmentProbe(sky: SkyOptions, options: { canopy?: { color: THREE.Color; cover: number } }) {
   const probe = new THREE.Scene();
   const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(40, 48, 24), createSkyMaterial(sky));
   probe.add(skyMesh);
-  let roof: THREE.Mesh | null = null;
   if (options.canopy) {
-    roof = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({
+    const roof = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, transparent: true, depthWrite: false,
       uniforms: { uColor: { value: c3(options.canopy.color) }, uCover: { value: options.canopy.cover } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -143,13 +169,11 @@ void main(){ vec3 d = normalize(vDir); float leaf = smoothstep(-0.1, 0.25, d.y) 
     }));
     probe.add(roof);
   }
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const target = pmrem.fromScene(probe, 0.03, 0.1, 100);
-  pmrem.dispose();
+  return probe;
+}
+
+function releaseProbe(probe: THREE.Scene) {
   probe.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose(); } });
-  scene.environment = target.texture;
-  scene.environmentIntensity = options.intensity;
-  return target;
 }
 
 // ---- Directional key light ------------------------------------------------------------------------

@@ -1,18 +1,18 @@
 import * as THREE from 'three';
 import type { WorldContent } from '../types';
-import { buildTree, concatGeometries, loftTube, type TreeBuild } from '../../shared/render/treeGeometry';
+import { concatGeometries, loftTube, type TreeBuild } from '../../shared/render/treeGeometry';
 import { applyBarkSurface } from '../../shared/render/barkSurface';
 import { applyFoliageShading, layerCanopy } from '../../shared/render/foliageShading';
-import { broadleafClusterTexture, fernFrondTexture, litterTexture, singleLeafTexture } from '../../shared/render/foliageTextures';
-import { boulderGeometry } from '../../shared/render/rockGeometry';
+import { broadleafClusterTexture, fernFrondTexture, litterTexture, singleLeafTexture, cachedTree, cachedBoulder } from '../../shared/render/cachedProcedural';
 import { applyRockSurface } from '../../shared/render/rockSurface';
 import { noise3, seeded } from '../../shared/render/noise';
 import { GLSL_NOISE } from '../../shared/render/glsl';
 import { leafSprayAtlas, tintGeometry } from './leafAtlas';
 import {
-  applyForestFloor, bakeEnvironment, bladeGeometry, createSky, createSun, createWoodsVolume, fernCrownGeometry, fernMaterial,
+  applyForestFloor, environmentSteps, bladeGeometry, createSky, createSun, createWoodsVolume, fernCrownGeometry, fernMaterial,
   grassMaterial, instanced, litterGeometry, scatter, terrainGeometry, type Placement, type SkyOptions,
 } from './woodsKit';
+import { runBuildNow, type BuildSteps } from '../../shared/render/stagedBuild';
 
 /** High sun from the right and a little ahead: shafts slant across the view and side-light the old trunk. */
 const TO_SUN = new THREE.Vector3(0.62, 0.7, -0.35).normalize();
@@ -32,7 +32,13 @@ function leafCard(length: number, width: number) {
 }
 
 /** Independent, metre-scale old-growth forest. All forms and materials are generated here. */
+/** Builds the ancient forest at once. */
 export function createAncientForest(scene: THREE.Scene, camera: THREE.PerspectiveCamera): WorldContent {
+  return runBuildNow(ancientForestSteps(scene, camera));
+}
+
+/** Builds the ancient forest in stages (see stagedBuild). */
+export function* ancientForestSteps(scene: THREE.Scene, camera: THREE.PerspectiveCamera): BuildSteps<WorldContent> {
   const random = seeded(74129);
   const range = (a: number, b: number) => a + random() * (b - a);
   const tau = Math.PI * 2;
@@ -79,6 +85,7 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
   });
   const wind = { time, mode: 'attribute' as const, sway: 0.3, flutter: 0.02, direction: [0.8, -0.5] as [number, number], speed: 0.8 };
 
+  yield 'bark';
   // ---- Old-growth bark: deep furrows, moss up the shaded flank and over the roots ----------------
   const barkMaterial = applyFoliageShading(applyBarkSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }), {
     // Fine furrows in the shading (many per metre) over the broad modelled ridges of the geometry.
@@ -91,7 +98,7 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
   }), { key: 'ancient-far-bark', canopy, wind });
 
   const oldX = -3.6, oldZ = -3.8;
-  const hero = buildTree({
+  const hero = cachedTree({
     seed: 11, base: new THREE.Vector3(oldX, groundY(oldX, oldZ) - 0.12, oldZ), height: 30, radius: 1.35, form: 'column',
     gnarl: 0.3, flare: 0.75, buttresses: 7, crownStart: 0.58, limbs: 6, levels: 1, children: 3, spread: 0.24, curl: -0.1,
     radial: 72, ringsPerMetre: 7, displace: 0.11, barkScale: 1.5, barkStretch: 7, flex: 0.12,
@@ -123,6 +130,7 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
     const r0 = major ? 0.34 + rootRandom() * 0.18 : 0.15 + rootRandom() * 0.08;
     heroParts.push(loftTube(points, [r0, r0 * 0.82, r0 * 0.64, r0 * 0.48, r0 * 0.36, r0 * 0.26, r0 * 0.16, r0 * 0.06], { radial: 22, ringsPerMetre: 9, displace: 0.025, barkScale: 1.5, barkStretch: 5, barkOffset: 80 + k * 13, flatten: 0.45 }));
   }
+  yield 'fallen';
   // Decaying fallen trunks: horizontal landmarks whose broken ends taper into splinters.
   const lying = (xz: Array<[number, number]>, radii: number[], sink: number) => xz.map(([x, z], i) => new THREE.Vector3(x, groundY(x, z) + radii[i] * sink, z));
   const fallenRadii = [0.1, 0.4, 0.5, 0.47, 0.42, 0.12];
@@ -170,6 +178,7 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
   heroMesh.castShadow = true; heroMesh.receiveShadow = true; root.add(heroMesh);
   heroParts.forEach(g => g.dispose());
 
+  yield 'forest';
   // ---- The surrounding forest: tall trunks receding into haze --------------------------------------
   const treeSpots: Array<[number, number, number, number]> = [
     [5.6, -6, .66, 26], [2.6, -13.0, .8, 30], [-8, -12, .7, 26], [-1.7, -18.5, .73, 31],
@@ -181,20 +190,32 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
     if (Math.abs(x) < 4 && z > -20) continue;
     treeSpots.push([x, z, .25 + random() * .45, 22 + random() * 12]);
   }
-  const forest: TreeBuild[] = treeSpots.map(([x, z, r, h], i) => buildTree({
-    seed: 40 + i, base: new THREE.Vector3(x, groundY(x, z) - 0.08, z), height: h, radius: r, form: 'column',
-    gnarl: 0.22, flare: i < 12 ? 0.85 : 0.6, buttresses: i < 12 ? 5 : 3, crownStart: 0.45 + random() * 0.2, limbs: i < 12 ? 7 : 5, levels: 1, children: 3,
-    spread: 0.2, curl: -0.15, radial: i < 12 ? 26 : 10, ringsPerMetre: i < 12 ? 3 : 0.8, displace: i < 12 ? 0.04 : 0, barkScale: 1.9, barkStretch: 6, flex: 0.2,
-    leaves: { cardsPerTwig: i < 12 ? 16 : 11, size: 1.9, reach: 0.85, crownNormals: 0.8, shade: [0.22, 1], fill: 0.2 },
-  }));
+  // A few trees a stage, so growing them never holds the page.
+  const forest: TreeBuild[] = [];
+  for (let i = 0; i < treeSpots.length; i++) {
+    const [x, z, r, h] = treeSpots[i];
+    forest.push(cachedTree({
+      seed: 40 + i, base: new THREE.Vector3(x, groundY(x, z) - 0.08, z), height: h, radius: r, form: 'column',
+      gnarl: 0.22, flare: i < 12 ? 0.85 : 0.6, buttresses: i < 12 ? 5 : 3, crownStart: 0.45 + random() * 0.2, limbs: i < 12 ? 7 : 5, levels: 1, children: 3,
+      spread: 0.2, curl: -0.15, radial: i < 12 ? 26 : 10, ringsPerMetre: i < 12 ? 3 : 0.8, displace: i < 12 ? 0.04 : 0, barkScale: 1.9, barkStretch: 6, flex: 0.2,
+      leaves: { cardsPerTwig: i < 12 ? 16 : 11, size: 1.9, reach: 0.85, crownNormals: 0.8, shade: [0.22, 1], fill: 0.2 },
+    }));
+    if (i % 6 === 5) yield 'forest';
+  }
   // Sub-canopy saplings interrupt the trunk rhythm at human scale.
   const saplingSpots: Array<[number, number, number]> = [[-1.5, -11, 3.1], [5, -13, 4.2], [-6.1, -9, 3.6], [1.1, -22, 4.1], [9.1, -19, 5.0]];
   for (let i = 0; i < 16; i++) saplingSpots.push([(random() - 0.5) * 34, -7 - random() * 30, 2.2 + random() * 3.5]);
-  const understory: TreeBuild[] = saplingSpots.map(([x, z, h], i) => buildTree({
-    seed: 700 + i, base: new THREE.Vector3(x, groundY(x, z) - 0.05, z), height: h, radius: 0.03 + h * 0.008, form: 'sapling',
-    limbs: i % 2 ? 9 : 7, levels: 1, children: 3, crownStart: i % 2 ? 0.05 : 0.18 + (i % 3) * 0.05, spread: i % 2 ? 0.45 : 0.5, curl: i % 2 ? 0.9 : 0.4, radial: 6, ringsPerMetre: 2, flex: 1.2,
-    leaves: { cardsPerTwig: 12, size: 0.5, reach: 0.85, atlasColumns: 4, crownNormals: 0.6, shade: [0.24, 1.02], skyward: 0.55, fill: 0.35 },
-  }));
+  // A few trees a stage, so growing them never holds the page.
+  const understory: TreeBuild[] = [];
+  for (let i = 0; i < saplingSpots.length; i++) {
+    const [x, z, h] = saplingSpots[i];
+    understory.push(cachedTree({
+      seed: 700 + i, base: new THREE.Vector3(x, groundY(x, z) - 0.05, z), height: h, radius: 0.03 + h * 0.008, form: 'sapling',
+      limbs: i % 2 ? 9 : 7, levels: 1, children: 3, crownStart: i % 2 ? 0.05 : 0.18 + (i % 3) * 0.05, spread: i % 2 ? 0.45 : 0.5, curl: i % 2 ? 0.9 : 0.4, radial: 6, ringsPerMetre: 2, flex: 1.2,
+      leaves: { cardsPerTwig: 12, size: 0.5, reach: 0.85, atlasColumns: 4, crownNormals: 0.6, shade: [0.24, 1.02], skyward: 0.55, fill: 0.35 },
+    }));
+    if (i % 6 === 5) yield 'forest';
+  }
   const farBark = new THREE.Mesh(concatGeometries([...forest, ...understory].map(t => t.bark)), farBarkMaterial);
   farBark.castShadow = true; farBark.receiveShadow = true; root.add(farBark);
   const leafAtlas = broadleafClusterTexture({ seed: 31, palette: { base: '#47662a', light: '#86a44a', dark: '#29401a', stem: '#4a3c2a' }, round: 0.4 });
@@ -215,6 +236,7 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
   saplingLeaves.castShadow = true; saplingLeaves.receiveShadow = true; root.add(saplingLeaves);
   [hero, ...forest, ...understory].forEach(t => { t.bark.dispose(); t.leaves?.dispose(); });
 
+  yield 'floor';
   // ---- Floor: litter, moss, ferns and mossy stones ---------------------------------------------------
   const floorMaterial = applyFoliageShading(applyForestFloor(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }), {
     key: 'ancient-floor', soil: '#2c241a', litter: '#6c5333', litterDark: '#36291b', moss: '#3f5f1c', mossAmount: 0.6, wetness: 0.15, bump: 1.1, carpet: { cells: 9, aspect: 2.3, cover: 0.85 },
@@ -271,10 +293,11 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
   const stoneMaterial = applyFoliageShading(applyRockSurface(new THREE.MeshStandardMaterial({ color: '#7d7a6e', roughness: 0.9 }), {
     key: 'ancient-stone', scale: 1.8, bump: 1.2, stainAmount: 0.2, strata: 0.1, drips: 0, wetness: 0.1, moss: { color: '#456a1e', amount: 0.85 },
   }), { key: 'ancient-stone', canopy });
+  yield 'boulders';
   // Large mossy boulders, then a scatter of smaller half-buried stones among the roots and litter.
   const stoneParts: THREE.BufferGeometry[] = [];
   const placeStone = (x: number, z: number, s: number, seedValue: number, detail: number, sink: number) => {
-    const g = boulderGeometry(seedValue, detail);
+    const g = cachedBoulder(seedValue, detail);
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, groundY(x, z) + s * sink, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, x * 1.7 + z, 0)), new THREE.Vector3(s * 1.3, s * 0.75, s)));
     stoneParts.push(g);
   };
@@ -328,6 +351,7 @@ export function createAncientForest(scene: THREE.Scene, camera: THREE.Perspectiv
     parts.forEach(g => g.dispose()); cap.dispose(); stem.dispose();
   }
 
+  yield 'sapling';
   // ---- The reachable sapling: a few large cut-out leaves, the only thing touch moves --------------
   const sprig = new THREE.Group(); sprig.position.set(1.13, groundY(1.13, 1.45), 1.45); root.add(sprig);
   const stemCurve = new THREE.CatmullRomCurve3([new THREE.Vector3(0, 0, 0), new THREE.Vector3(-.09, .52, -.05), new THREE.Vector3(-.27, 1.06, -.12)]);
@@ -399,7 +423,7 @@ void main() {
       exposure: 1.45, bloomStrength: 0.09, bloomThreshold: 0, aoStrength: 1, aoRadius: 0.8,
       saturation: 1.05, contrast: 1.12, shadowTint: [0.86, 0.99, 1.02], highlightTint: [1.08, 1.02, 0.88], vignette: 0.42, grain: 0.025,
     },
-    prepare(renderer) { environment = bakeEnvironment(renderer, scene, sky, { intensity: 0.95, canopy: { color: new THREE.Color(0.05, 0.085, 0.04), cover: 0.85 } }); },
+    *prepare(renderer) { environment = yield* environmentSteps(renderer, scene, sky, { intensity: 0.95, canopy: { color: new THREE.Color(0.05, 0.085, 0.04), cover: 0.85 } }); },
     createVolume: () => createWoodsVolume({
       canopy, toSun: TO_SUN, sun: new THREE.Color(1, 0.9, 0.72).multiplyScalar(3.2), ambient: new THREE.Color(0.06, 0.09, 0.07).multiplyScalar(0.6),
       haze: [0.0065, 0.02, -0.2, 70], mist: [0.011, 1.0, 0.09, 0.03], anisotropy: 0.72, steps: 32, clear: [2, 7],

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { canvasToFoliageTexture, type LeafPalette } from '../../shared/render/foliageTextures';
 import { seeded } from '../../shared/render/noise';
+import { cacheKey, cachedTexture } from '../../shared/render/cpuCache';
 
 /*
  * Rooted broad-leaved understorey for the wet forest: butterbur-like round
@@ -23,7 +24,7 @@ function shade(color: string, random: () => number, light: number) {
 }
 
 /** Two round, notched (reniform) leaves side by side; the petiole meets each at the bottom centre (v = 0). */
-export function roundLeafTexture(o: { seed: number; palette: LeafPalette; size?: number }) {
+function drawRoundLeafTexture(o: { seed: number; palette: LeafPalette; size?: number }) {
   const size = o.size ?? 512;
   const element = document.createElement('canvas');
   element.width = size * 2; element.height = size;
@@ -108,7 +109,7 @@ export function roundLeafTexture(o: { seed: number; palette: LeafPalette; size?:
 }
 
 /** Two ribbed, ovate leaves with arcuate veins (hosta-like); base at v = 0. */
-export function ribbedLeafTexture(o: { seed: number; palette: LeafPalette; width?: number; height?: number }) {
+function drawRibbedLeafTexture(o: { seed: number; palette: LeafPalette; width?: number; height?: number }) {
   const w = o.width ?? 256, h = o.height ?? 512;
   const element = document.createElement('canvas');
   element.width = w * 2; element.height = h;
@@ -378,4 +379,14 @@ void main() {
   mesh.frustumCulled = false;
   mesh.renderOrder = 6;
   return { mesh, touch(group: number, time: number) { touch[group] = time; }, dispose() { geometry.dispose(); material.dispose(); } };
+}
+
+/** roundLeafTexture, drawn once per page for the same inputs (see cpuCache). */
+export function roundLeafTexture(o: { seed: number; palette: LeafPalette; size?: number }) {
+  return cachedTexture(cacheKey('woods:roundLeaf', o), () => drawRoundLeafTexture(o));
+}
+
+/** ribbedLeafTexture, drawn once per page for the same inputs (see cpuCache). */
+export function ribbedLeafTexture(o: { seed: number; palette: LeafPalette; width?: number; height?: number }) {
+  return cachedTexture(cacheKey('woods:ribbedLeaf', o), () => drawRibbedLeafTexture(o));
 }

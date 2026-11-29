@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { seeded } from '../../shared/render/noise';
 import { canvasToFoliageTexture, type LeafPalette } from '../../shared/render/foliageTextures';
+import { cacheKey, cachedTexture } from '../../shared/render/cpuCache';
 
 /*
  * Leaf-spray atlases for the shelters' broadleaf trees, drawn in code (Canvas
@@ -153,7 +154,7 @@ function drawMapleLeaf(ctx: Ctx, random: () => number, leaf: MapleLeaf) {
  * Sprays of broad palmate leaves (sycamore, Norway maple): a dense rounded
  * cluster on each card, lobed at its edge rather than spiky.
  */
-export function mapleSprayTexture(options: { seed: number; palette: LeafPalette; size?: number; leaves?: number; leafSize?: number }) {
+function drawMapleSprayTexture(options: { seed: number; palette: LeafPalette; size?: number; leaves?: number; leafSize?: number }) {
   const size = options.size ?? 512;
   const element = document.createElement('canvas');
   element.width = size * 2; element.height = size;
@@ -208,4 +209,9 @@ export function mapleSprayTexture(options: { seed: number; palette: LeafPalette;
     }
   }
   return canvasToFoliageTexture(element);
+}
+
+/** mapleSprayTexture, drawn once per page for the same inputs (see cpuCache). */
+export function mapleSprayTexture(options: { seed: number; palette: LeafPalette; size?: number; leaves?: number; leafSize?: number }) {
+  return cachedTexture(cacheKey('rain:mapleSpray', options), () => drawMapleSprayTexture(options));
 }

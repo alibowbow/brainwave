@@ -5,11 +5,12 @@ import { GLSL_NOISE } from '../../shared/render/glsl';
 import { fbm3, noise3 } from '../../shared/render/noise';
 import { applyWetSurface } from '../../shared/render/wetSurface';
 import { createRainLayer, createRainSplashes, createRunoff, type RunoffStream } from '../../shared/render/rainStreaks';
-import { assignProbe, captureProbe, captureSkyProbe, createMist, createSky } from './atmosphere';
+import { assignProbe, createMist, createSky, probeSteps, skyProbeSteps } from './atmosphere';
 import { applyFoliage, applyTimber, TimberSet } from './surfaces';
 import { fernFronds, leafletGeometry, limbGeometry } from './geometry';
 import { createLantern } from './props';
-import { buildTree, concatGeometries } from '../../shared/render/treeGeometry';
+import { concatGeometries, type TreeBuild } from '../../shared/render/treeGeometry';
+import { cachedTree } from '../../shared/render/cachedProcedural';
 import { applyBarkSurface } from '../../shared/render/barkSurface';
 import { applyFoliageShading, type FoliageWind } from '../../shared/render/foliageShading';
 import { pruneStrayCards, shrubGeometry, wetLeafMaterial } from './wetFoliage';
@@ -49,7 +50,7 @@ float stormWave(vec2 p, float t) {
 }
 `;
 
-export const buildStorm: WorldBuilder = ({ scene, camera }) => {
+export const buildStorm: WorldBuilder = function* ({ scene, camera }) {
   const random = seedRandom(564932);
   const time = { value: 0 };
   scene.background = new THREE.Color('#5d6b6c');
@@ -79,6 +80,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   const fallbackFill = new THREE.HemisphereLight('#cbdcda', '#6f6b51', 2.2);
   fallbackFill.visible = false; scene.add(fallbackFill);
 
+  yield 'field';
   // ---- Field ------------------------------------------------------------------------
   const terrainGeo = new THREE.PlaneGeometry(230, 215, 160, 120); terrainGeo.rotateX(-Math.PI / 2);
   const pos = terrainGeo.attributes.position; const colors: number[] = [];
@@ -144,6 +146,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   rutParts.forEach(g => g.dispose());
   disposables.push(ruts.geometry, rutMaterial);
 
+  yield 'ridges';
   // Wooded ridges behind the fields, receding into the storm: each silhouette is a
   // rolling ridge line crowned with rounded tree tops in woods and copses, with open
   // fields and hedgerows between them on the slopes. Further ridges are lower in
@@ -217,6 +220,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
     scene.add(ridgeMesh);
   }
 
+  yield 'grasses';
   // Wet grasses: rooted tussocks with folded, tapering blades.
   const grassRandom = seedRandom(68124);
   const tussockGeometry = (blades: number, rows: number) => {
@@ -301,6 +305,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   farGrass.frustumCulled = false; farGrass.receiveShadow = true; scene.add(farGrass);
   grass.frustumCulled = false; grass.name = 'wet-field-tussocks'; grass.receiveShadow = true; scene.add(grass);
 
+  yield 'flowers';
   // Summer flowers in the near grass: small pale heads on thin stems.
   const flowerGeo = new THREE.SphereGeometry(0.018, 6, 4); flowerGeo.scale(1, 0.55, 1);
   const flowers = new THREE.InstancedMesh(flowerGeo, applyWetSurface(new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.6 }), { key: 'storm-flower', time, wetness: 0.5, darkening: 0.9, wetRoughness: 0.2 }), 380);
@@ -340,6 +345,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   }
   heads.frustumCulled = false; heads.receiveShadow = true; heads.name = 'storm-seed-heads'; scene.add(heads);
 
+  yield 'woodland';
   // Field-edge woodland at several depths: a big field oak in the middle distance,
   // a hedgerow with copses along the far side of the field and taller trees and
   // poplars beyond. Crowns are leaf-cluster cards that sway together in the gusts.
@@ -371,13 +377,20 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
     const x = -120 + i * 7.2 + tr(-2.5, 2.5), column = i % 5 === 2 || i % 7 === 0;
     spots.push({ x, z: -92 - tr(0, 18) + Math.sin(i * 0.7) * 5, h: column ? tr(13, 18) : tr(8, 14), r: tr(0.3, 0.45), form: column ? 'column' : 'broadleaf', card: 3.0, cards: 10 });
   }
-  const treeBuilds = spots.map((spot, i) => buildTree({
-    seed: 700 + i * 17, base: new THREE.Vector3(spot.x, height(spot.x, spot.z) - 0.1, spot.z), height: spot.h, radius: spot.r, form: spot.form,
-    lean: [tr(-0.5, 0.8), tr(-0.3, 0.3)], gnarl: 0.45, flare: 0.4, crownStart: spot.form === 'column' ? 0.18 : 0.3 + tr(0, 0.1),
-    limbs: i < 2 ? 7 : 5, levels: i < 2 ? 2 : 1, children: 3, spread: spot.form === 'column' ? 0.14 : 0.45, curl: spot.form === 'column' ? 0.5 : 0.1,
-    radial: i < 2 ? 10 : 6, ringsPerMetre: i < 2 ? 1 : 0.4, displace: 0, barkScale: 2, barkStretch: 4, flex: 0.5,
-    leaves: { cardsPerTwig: spot.cards, size: spot.card, reach: 0.85, crownNormals: 0.78, shade: [0.25, 1], fill: 0.8, skyward: 0.35 },
-  }));
+  // A few trees a stage, so growing them never holds the page.
+  const treeBuilds: TreeBuild[] = [];
+  for (let i = 0; i < spots.length; i++) {
+    const spot = spots[i];
+    treeBuilds.push(cachedTree({
+      seed: 700 + i * 17, base: new THREE.Vector3(spot.x, height(spot.x, spot.z) - 0.1, spot.z), height: spot.h, radius: spot.r, form: spot.form,
+      lean: [tr(-0.5, 0.8), tr(-0.3, 0.3)], gnarl: 0.45, flare: 0.4, crownStart: spot.form === 'column' ? 0.18 : 0.3 + tr(0, 0.1),
+      limbs: i < 2 ? 7 : 5, levels: i < 2 ? 2 : 1, children: 3, spread: spot.form === 'column' ? 0.14 : 0.45, curl: spot.form === 'column' ? 0.5 : 0.1,
+      radial: i < 2 ? 10 : 6, ringsPerMetre: i < 2 ? 1 : 0.4, displace: 0, barkScale: 2, barkStretch: 4, flex: 0.5,
+      leaves: { cardsPerTwig: spot.cards, size: spot.card, reach: 0.85, crownNormals: 0.78, shade: [0.25, 1], fill: 0.8, skyward: 0.35 },
+    }));
+    if (i % 8 === 7) yield 'trees';
+  }
+  yield 'trees';
   // Cards standing alone at a crown's edge read as flecks floating beside the tree.
   treeBuilds.forEach((t, i) => { if (t.leaves) pruneStrayCards(t.leaves, 9, spots[i].card * 1.6, 16, 1.25); });
   // Clipped and wild hedge between the copses.
@@ -394,6 +407,7 @@ export const buildStorm: WorldBuilder = ({ scene, camera }) => {
   treeBuilds.forEach(t => { t.bark.dispose(); t.leaves?.dispose(); });
   hedgeParts.forEach(g => g.dispose());
 
+  yield 'pavilion';
   // ---- The pavilion: deck, posts, roof frame ------------------------------------------
   const deckWood = applyWetSurface(applyTimber(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.72 }), {
     key: 'storm-deck', early: '#8f7151', late: '#664a31', rings: 85, weathering: 0.42,
@@ -473,6 +487,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.32, 0.2, 0.12), rust * 0.55);`)
   const gutter = new THREE.Mesh(new THREE.CylinderGeometry(0.095, 0.095, 6.55, 18, 1, true, 0, Math.PI), gutterMat);
   gutter.rotation.z = Math.PI / 2; gutter.position.set(0, 3.12, -1.87); scene.add(gutter);
 
+  yield 'awning';
   // ---- Awning: woven canvas, back-lit by the storm sky ------------------------------------
   const awningGeo = new THREE.PlaneGeometry(5.66, 1, 96, 18); const ap = awningGeo.attributes.position;
   for (let i = 0; i < ap.count; i++) ap.setZ(i, Math.sin(ap.getX(i) * 12.5) * 0.012 + 0.035 * Math.sin((ap.getY(i) + 0.5) * Math.PI) + 0.006 * noise3(ap.getX(i) * 4, ap.getY(i) * 6, 1));
@@ -526,6 +541,7 @@ totalEmissiveRadiance += vec3(1.5, 1.6, 1.65) * diffuseColor.rgb * (0.11 + 0.05 
   const target = new THREE.Mesh(new THREE.BoxGeometry(0.9, 1.9, 0.4), new THREE.MeshBasicMaterial({ visible: false })); target.position.set(0.7, 2.1, -1.2); scene.add(target);
   let opening = 0.82, requestedOpening = 0.82;
 
+  yield 'props';
   // ---- Near props: wet terracotta pot with a fern, stool and lantern ----------------------
   const clay = applyWetSurface(new THREE.MeshStandardMaterial({ color: '#a2603f', roughness: 0.82 }), { key: 'storm-clay', time, wetness: 0.55, darkening: 0.7, wetRoughness: 0.35, streaks: 0.4 });
   clay.onBeforeCompile = ((previous) => (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => {
@@ -567,6 +583,7 @@ totalEmissiveRadiance += vec3(1.5, 1.6, 1.65) * diffuseColor.rgb * (0.11 + 0.05 
   scene.add(lantern.group, lantern.light);
   const interiorParts: THREE.Object3D[] = [deckMesh, frameMesh, stoolMesh, roof, gutter, awning, lowerRail, roll, pot, lantern.group, chime];
 
+  yield 'rain';
   // ---- Rain, gutter overflow, drips and splashes -------------------------------------------
   // A drop shows the sky it refracts: under a dark deck the rain is greyer than the clearing.
   const rainSky = new THREE.Color(0.72, 0.78, 0.84);
@@ -646,19 +663,19 @@ totalEmissiveRadiance += vec3(1.5, 1.6, 1.65) * diffuseColor.rgb * (0.11 + 0.05 
       shelter: { normal: new THREE.Vector3(0, 0, -1), offset: 2.0, softness: 2.0 },
       maxDistance: 220, curtains: 2.0, curtainScale: 24, wind: new THREE.Vector2(1.6, 0.3),
     }),
-    prepare(renderer, hdr) {
+    *prepare(renderer, hdr) {
       if (!hdr) return;
-      const skyProbe = captureSkyProbe(renderer, sky.material);
+      const skyProbe = yield* skyProbeSteps(renderer, sky.material);
       probes.push(skyProbe);
       scene.environment = skyProbe.texture;
-      const field = captureProbe(renderer, scene, new THREE.Vector3(0, 1.5, -8), rainObjects(), 128, 400);
+      const field = yield* probeSteps(renderer, scene, new THREE.Vector3(0, 1.5, -8), rainObjects(), 128, 400);
       probes.push(field);
       scene.environment = field.texture;
       // The rut pools see the deck, the clearing and the hedge from just above the track.
-      const low = captureProbe(renderer, scene, new THREE.Vector3(trackX(-12), height(trackX(-12), -12) + 1.3, -12), [...rainObjects(), ruts], 128, 400);
+      const low = yield* probeSteps(renderer, scene, new THREE.Vector3(trackX(-12), height(trackX(-12), -12) + 1.3, -12), [...rainObjects(), ruts], 128, 400);
       probes.push(low);
       rutMaterial.envMap = low.texture; rutMaterial.needsUpdate = true;
-      const inside = captureProbe(renderer, scene, new THREE.Vector3(0, 1.4, 1.2), rainObjects(), 128, 400);
+      const inside = yield* probeSteps(renderer, scene, new THREE.Vector3(0, 1.4, 1.2), rainObjects(), 128, 400);
       probes.push(inside);
       for (const part of interiorParts) assignProbe(part, inside.texture, 1);
     },

@@ -174,7 +174,11 @@ export class CozyEngine implements LiveSceneEngine {
     }
     if(status===this.gl.TIMEOUT_EXPIRED){
       this.gpu.lastWait='TIMEOUT_EXPIRED';this.gpu.timeouts++;
-      if(performance.now()-this.gpu.lastSubmit>=120000)throw new Error('Cozy GPU batch incomplete after 120000 ms');
+      // A software GPU compiles every pipeline during the first frame and can
+      // take minutes over it while the page stays responsive (the host keeps
+      // that frame out of sight); later batches get the usual two minutes.
+      const limit=this.gpu.completed===0?300000:120000;
+      if(performance.now()-this.gpu.lastSubmit>=limit)throw new Error(`Cozy GPU batch incomplete after ${limit} ms`);
       return false;
     }
     this.gpu.lastWait=status===this.gl.WAIT_FAILED?'WAIT_FAILED':`unexpected ${status}`;

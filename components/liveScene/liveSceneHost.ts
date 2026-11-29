@@ -104,9 +104,9 @@ function concealed(canvas: HTMLCanvasElement | null) {
 export const LIVE_SCENE_STATUS_EVENT = 'livescene:status';
 
 /** How long a concealed first frame may keep the GPU busy before it is shown
- * regardless. A software GPU can take most of a minute over a first frame
- * (it compiles every pipeline on first use); a real one, milliseconds. */
-const CONCEALED_LIMIT_MS = 120_000;
+ * regardless. A software GPU can take minutes over a first frame at a large
+ * size (it compiles every pipeline on first use); a real one, milliseconds. */
+const CONCEALED_LIMIT_MS = 300_000;
 
 /** A warmed world holds its first frame this long after it is presented, so
  * a cover over it dissolves into a still picture on an otherwise idle GPU. */

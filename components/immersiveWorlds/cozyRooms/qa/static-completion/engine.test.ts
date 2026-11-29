@@ -215,8 +215,8 @@ describe('CozyEngine required static image completion (protocol doubles only)',(
 
   it('fails an uncompleted final static image within the finite deadline even with pending=null',async()=>{
     const f=await fixture();f.engine.renderFrame(0);const submitted=f.engine.diagnostics().image.submittedRevision;
-    expect(f.engine.diagnostics().gpu.pending).toBeNull();vi.advanceTimersByTime(120001);
-    expect(f.onLost).toHaveBeenCalledTimes(1);expect(f.engine.diagnostics().gpu.failure).toMatch(/120000/);
+    expect(f.engine.diagnostics().gpu.pending).toBeNull();vi.advanceTimersByTime(300001);
+    expect(f.onLost).toHaveBeenCalledTimes(1);expect(f.engine.diagnostics().gpu.failure).toMatch(/300000/);
     expect(f.engine.diagnostics().image.completedRevision).toBeLessThan(submitted);
     expect(f.engine.diagnostics().gpu).toMatchObject({pending:null,inFlight:0,pollScheduled:false,completed:0});
     expect(f.gl.deleteSync).toHaveBeenCalledTimes(1);expect(f.gl.batches[0].complete).toBe(false);

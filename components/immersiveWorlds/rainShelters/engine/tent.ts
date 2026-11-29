@@ -7,10 +7,16 @@ import { fbm3, noise3 } from '../../shared/render/noise';
 import { createRockMaterial } from '../../shared/render/rockSurface';
 import { applyWetSurface } from '../../shared/render/wetSurface';
 import { createRainLayer, createRainSplashes } from '../../shared/render/rainStreaks';
-import { assignProbe, captureProbe, captureSkyProbe, createMist, createSky } from './atmosphere';
+import { assignProbe, createMist, createSky, probeSteps, skyProbeSteps } from './atmosphere';
 import { applyBark, applyFoliage, applyGround, patch } from './surfaces';
-import { boulderGeometry, fernFronds, leafletGeometry, limbGeometry, trunkGeometry } from './geometry';
-import { createLantern } from './props';
+import { boulderGeometry, limbGeometry, trunkGeometry } from './geometry';
+import { createLantern, createMug } from './props';
+import { concatGeometries, type TreeBuild } from '../../shared/render/treeGeometry';
+import { type FoliageWind } from '../../shared/render/foliageShading';
+import { broadleafClusterTexture, fernFrondTexture, cachedTree } from '../../shared/render/cachedProcedural';
+import { fernClumpGeometry, shrubGeometry, sprayGeometry, wetLeafMaterial, type SprayCard } from './wetFoliage';
+import { mapleSprayTexture } from './leafAtlas';
+import { createRainVeils } from './rainVeils';
 
 /*
  * Original procedural shelter: lying in a sleeping bag inside a wet tunnel
@@ -25,6 +31,10 @@ const ARCHES = [0, 0.43, 0.88];
 const ROOF_Z0 = -1.72, ROOF_LENGTH = 6.1;
 const GROUND_Y = -0.115;
 const EYE = new THREE.Vector3(0.05, 0.82, 1.7);
+/** The footpath's centre line beyond the door (x as a function of z), CPU and GPU. */
+const trailX = (z: number) => 0.35 * Math.sin(-z * 0.3) - (z + 2) * 0.06;
+const TRAIL_GLSL = '0.35 * sin(-z * 0.3) - (z + 2.0) * 0.06';
+const nearTrail = (x: number, z: number, margin = 0.7) => z < -1.8 && Math.abs(x - trailX(z)) < margin;
 
 function canopyPoint(u: number, v: number) {
   const a = u * Math.PI;
@@ -44,48 +54,120 @@ function canopyPoint(u: number, v: number) {
 }
 
 const FABRIC_GLSL = /* glsl */ `
-float fabricDrops(vec2 q, float t, out float core, out float trail) {
-  // Static beads, two sizes.
-  float beads = 0.0; core = 0.0; trail = 0.0;
-  for (int i = 0; i < 2; i++) {
-    float size = i == 0 ? 0.075 : 0.17;
-    vec2 cell = floor(q / size);
-    vec3 h = bwHash3(vec3(cell, float(i) + 3.0));
-    vec2 c = (cell + 0.25 + 0.5 * h.xy) * size;
-    float r = size * (0.07 + 0.12 * h.z * h.z);
-    float d = length((q - c) * vec2(1.0, 0.8)) / r;
-    float present = step(0.74, h.z);
-    // Seen through the canvas a bead is a soft blotch with a faint focused core.
-    beads = max(beads, (1.0 - smoothstep(0.2, 1.7, d)) * present);
-    core = max(core, exp(-d * d * 16.0) * present);
-  }
-  // Drops that slowly slide downhill, leaving a darker wet trail.
-  vec2 lane = vec2(q.y / 0.16, 0.0);
-  float laneId = floor(lane.x);
-  vec3 h = bwHash3(vec3(laneId, 17.0, 1.0));
-  float x = (laneId + 0.25 + 0.5 * h.x) * 0.16;
-  float head = fract(t * (0.012 + 0.02 * h.y) + h.z) * 3.2;
-  float dx = abs(q.y - x - 0.004 * sin(q.x * 37.0 + h.x * 9.0));
-  float along = q.x - head;
-  float slider = (1.0 - smoothstep(0.004, 0.008, length(vec2(dx, along * 0.7)))) * step(0.35, h.y);
-  trail = (1.0 - smoothstep(0.0015, 0.003, dx)) * smoothstep(-0.6, 0.0, along) * (1.0 - step(0.0, along)) * step(0.35, h.y);
-  beads = max(beads, slider);
-  return beads;
+// q = (metres downhill from the ridge, metres across the slope).
+// Water beads on the fly, seen through the glowing cloth. Each bead is a lens: it
+// gathers the bright sky from a wide cone into a small sharp core (a tiny inverted
+// view of the sky, sometimes crossed by a branch), its steep rim bends light away
+// (a dark ring), and the cloth just around it is a little shaded. Sizes run from a
+// mist of specks to a few big drops, gathered in clusters.
+float fabricFoot; // metres of cloth per pixel
+void beadLayer(vec2 q, float cell, float density, vec2 radius, float layer, float cluster, float sag,
+               inout float trans, inout float core, inout vec3 lens) {
+  vec2 id = floor(q / cell);
+  vec3 h = bwHash3(vec3(id, layer * 7.0 + 3.0));
+  if (h.z < 1.0 - density * (0.3 + 1.3 * cluster * cluster)) return;
+  float k = fract(h.z * 13.7 + h.x * 3.1);
+  float r = mix(radius.x, radius.y, k * k);
+  // Kept inside its cell (with its shadow) so one lookup per layer is enough.
+  vec2 c = id * cell + 2.1 * r + h.xy * (cell - 4.2 * r);
+  vec2 d = q - c;
+  // Gravity: flatter uphill, fuller downhill.
+  d.x -= r * 0.15;
+  d.x *= d.x > 0.0 ? 1.0 - 0.22 * sag : 1.0 + 0.15 * sag;
+  d.y *= 1.0 + 0.25 * (h.y - 0.5);
+  float rho = length(d) / r;
+  if (rho > 1.75) return;
+  float resolve = smoothstep(0.6, 1.8, r / fabricFoot);
+  float inside = 1.0 - smoothstep(0.93, 1.04, rho);
+  float halo = smoothstep(0.95, 1.06, rho) * (1.0 - smoothstep(1.06, 1.72, rho));
+  float ring = smoothstep(0.45, 0.93, rho) * inside;
+  float m = mix(1.0 - 0.3 * halo, mix(1.12, 0.14, ring), inside);
+  // Too small to resolve: an even faint shading instead of shimmering rings.
+  m = mix(1.0 - 0.12 * (1.0 - smoothstep(0.0, 1.5, rho)), m, resolve);
+  trans *= m;
+  // The focused core sits just downhill of centre; a branch edge crosses some of them.
+  float spot = exp(-pow(length(d - vec2(r * 0.32, 0.0)) / (r * 0.42), 2.0));
+  vec2 dir = vec2(cos(h.x * 6.283), sin(h.x * 6.283));
+  float img = mix(0.45, 1.0, smoothstep(-0.18, 0.18, dot(d / r, dir) + h.y - 0.25));
+  core = max(core, spot * img * inside * resolve);
+  if (inside * resolve > lens.z) lens = vec3(d / r, inside * resolve);
 }
+void fabricBeads(vec2 q, inout float trans, inout float core, inout vec3 lens) {
+  float cluster = smoothstep(-0.5, 0.45, bwNoise(vec3(q * 1.6, 7.0)) + 0.45 * bwNoise(vec3(q * 4.1, 2.0)));
+  // A mist of specks (texture more than drops), many small beads, fewer medium ones, a few big drops.
+  beadLayer(q, 0.012, 0.7, vec2(0.0014, 0.003), 0.0, cluster, 0.0, trans, core, lens);
+  beadLayer(q, 0.021, 0.9, vec2(0.003, 0.005), 4.0, cluster, 0.2, trans, core, lens);
+  beadLayer(q, 0.034, 0.75, vec2(0.004, 0.0075), 1.0, cluster, 0.3, trans, core, lens);
+  beadLayer(q, 0.075, 0.5, vec2(0.007, 0.014), 2.0, cluster, 0.6, trans, core, lens);
+  beadLayer(q, 0.19, 0.3, vec2(0.014, 0.034), 3.0, cluster, 1.0, trans, core, lens);
+}
+// Drops that grow too heavy run down the slope in stop-go slides, leaving a wet
+// track that darkens the cloth, fresh behind the drop and drying slowly uphill,
+// with a few beads stranded along it. Older tracks stay faintly darker.
+void fabricRuns(vec2 q, float t, inout float trans, inout float core, inout vec3 lens, out float trail) {
+  trail = 0.0;
+  float laneW = 0.21;
+  float lane = floor(q.y / laneW);
+  vec3 h = bwHash3(vec3(lane, 17.0, 1.0));
+  if (h.y < 0.45) return;
+  float path = (lane + 0.3 + 0.4 * h.x) * laneW + 0.03 * sin(q.x * 6.0 + h.z * 6.0) + 0.022 * bwNoise(vec3(q.x * 2.6, lane, 4.0));
+  float dx = q.y - path;
+  if (abs(dx) > 0.08) return;
+  float s = t * (0.05 + 0.07 * h.z) + h.x * 37.0;
+  float slid = (floor(s) + smoothstep(0.55, 1.0, fract(s))) * (0.05 + 0.05 * h.y);
+  float head = mod(slid, 3.8) - 0.25;
+  float along = q.x - head;
+  float rHead = 0.012 + 0.007 * h.z;
+  vec2 d = vec2(along - rHead * 0.2, dx);
+  d.x *= along > 0.0 ? 0.85 : 0.42;
+  float rho = length(d) / rHead;
+  float inside = 1.0 - smoothstep(0.93, 1.04, rho);
+  float ring = smoothstep(0.45, 0.93, rho) * inside;
+  trans *= mix(1.0, mix(1.12, 0.14, ring), inside);
+  core = max(core, exp(-pow(length(d - vec2(rHead * 0.32, 0.0)) / (rHead * 0.42), 2.0)) * inside);
+  if (inside > lens.z) lens = vec3(d / rHead, inside);
+  float behind = 1.0 - smoothstep(-0.01, 0.01, along);
+  // The track is about as wide as the drop that made it, its edges soft and wandering.
+  // Fresh just behind the drop (as wide as it, narrowing uphill); older tracks are
+  // broken into short wet stretches between beads.
+  float fresh = behind * exp(min(along, 0.0) * 0.9);
+  float width = rHead * (0.55 + 0.6 * fresh) * (1.0 + 0.4 * bwNoise(vec3(q.x * 7.0, lane, 2.0)));
+  float track = 1.0 - smoothstep(width * 0.3, width, abs(dx));
+  float old = (0.16 + 0.2 * h.z) * smoothstep(0.05, 0.45, bwNoise(vec3(q.x * 2.2, lane, 9.0)));
+  trail = track * max(fresh, old);
+  // Beads stranded along the track.
+  float cell = 0.04;
+  float bid = floor(q.x / cell);
+  vec3 g = bwHash3(vec3(bid, lane, 23.0));
+  float keep = step(0.35, g.z) * min(1.0, max(fresh * 1.5, old * 1.6));
+  float rb = mix(0.002, 0.0055, g.x) * keep;
+  if (rb > 0.0015) {
+    vec2 e = vec2(q.x - (bid + 0.3 + 0.4 * g.y) * cell, dx + (g.x - 0.5) * width * 0.6);
+    float rb2 = length(e * vec2(0.85, 1.0)) / rb;
+    float res = smoothstep(0.6, 1.8, rb / fabricFoot);
+    float ins = (1.0 - smoothstep(0.93, 1.04, rb2)) * res;
+    trans *= mix(1.0, mix(1.12, 0.14, smoothstep(0.45, 0.93, rb2)), ins);
+    core = max(core, exp(-pow(length(e - vec2(rb * 0.3, 0.0)) / (rb * 0.42), 2.0)) * ins);
+    if (ins > lens.z) lens = vec3(e / rb, ins);
+  }
+}
+// Fresh impacts: a brief dark flick and ring where a raindrop lands, somewhere new each time.
 float fabricImpacts(vec2 q, float t) {
-  vec2 cell = floor(q / 0.085);
+  vec2 cell = floor(q / 0.12);
   vec3 h = bwHash3(vec3(cell, 29.0));
-  float age = fract(t * (0.7 + 0.8 * h.z) + h.x * 7.0);
-  vec2 c = (cell + 0.2 + 0.6 * h.xy) * 0.085;
+  float cycle = t * (0.5 + 0.8 * h.z) + h.x * 7.0;
+  float age = fract(cycle);
+  vec3 g = bwHash3(vec3(cell, floor(cycle) + 40.0));
+  vec2 c = (cell + 0.15 + 0.7 * g.xy) * 0.12;
   float d = length(q - c);
-  float ring = exp(-pow((d - age * 0.018) / 0.003, 2.0));
-  return ring * (1.0 - smoothstep(0.0, 0.3, age)) * step(0.3, h.z);
+  float ring = exp(-pow((d - age * 0.016) / 0.0035, 2.0));
+  return ring * (1.0 - smoothstep(0.0, 0.22, age)) * step(0.45, g.z);
 }
 `;
 
 type FabricKind = 'vault' | 'flap' | 'visor' | 'back';
 
-function fabricMaterial(kind: FabricKind, time: { value: number }, sky: THREE.Color, ground: THREE.Color, transmit: number) {
+function fabricMaterial(kind: FabricKind, time: { value: number }, sky: THREE.Color, ground: THREE.Color, transmit: number, lantern: { value: THREE.Vector4 }) {
   const material = new THREE.MeshStandardMaterial({ color: '#c2b996', roughness: 0.86, side: THREE.DoubleSide });
   material.defines = { USE_UV: '', [`FABRIC_${kind.toUpperCase()}`]: '' };
   material.onBeforeCompile = shader => {
@@ -93,6 +175,7 @@ function fabricMaterial(kind: FabricKind, time: { value: number }, sky: THREE.Co
     shader.uniforms.uSkyOutside = { value: sky };
     shader.uniforms.uGroundOutside = { value: ground };
     shader.uniforms.uTransmit = { value: transmit };
+    shader.uniforms.uLantern = lantern;
     shader.vertexShader = shader.vertexShader
       .replace('#include <common>', '#include <common>\nuniform float uTime;\nvarying vec3 vFabricWorld;')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
@@ -104,6 +187,7 @@ function fabricMaterial(kind: FabricKind, time: { value: number }, sky: THREE.Co
 uniform float uTime;
 uniform vec3 uSkyOutside, uGroundOutside;
 uniform float uTransmit;
+uniform vec4 uLantern;
 varying vec3 vFabricWorld;
 float fabricWrinkle;
 ${GLSL_NOISE}
@@ -116,7 +200,8 @@ float sleeve = 0.0, hem = 0.0, ridge = 0.0;
 #if defined(FABRIC_VAULT) || defined(FABRIC_VISOR)
   float ang = atan(fp.y - 0.025, fp.x);
   fabricOut = normalize(vec3(fp.x, fp.y - 0.025, 0.0));
-  dropQ = vec2(abs(ang - 1.5708) * 2.1, fp.z);
+  // Each side of the ridge has its own beads (no mirror image across the tent).
+  dropQ = vec2(abs(ang - 1.5708) * 2.1, fp.z + (ang > 1.5708 ? 37.3 : 0.0));
   #ifdef FABRIC_VAULT
   for (int k = 0; k < 3; k++) {
     float z = ${ROOF_Z0.toFixed(3)} + ${ROOF_LENGTH.toFixed(3)} * (k == 0 ? ${ARCHES[0].toFixed(3)} : k == 1 ? ${ARCHES[1].toFixed(3)} : ${ARCHES[2].toFixed(3)});
@@ -146,24 +231,52 @@ float fw = max(fwidth(threads.x), fwidth(threads.y));
 float weave = mix(0.5, 0.5 + 0.5 * sin(threads.x * 6.2832) * sin(threads.y * 6.2832), 1.0 - smoothstep(0.2, 0.55, fw));
 vec2 grid = abs(fract(dropQ * 16.0) - 0.5);
 float ripstop = (1.0 - smoothstep(0.0, 0.03, min(grid.x, grid.y))) * (1.0 - smoothstep(0.02, 0.06, fwidth(dropQ.x * 16.0)));
-float core, trail;
-float beads = fabricDrops(dropQ, uTime, core, trail);
+fabricFoot = max(length(fwidth(dropQ)), 1e-5);
+float beadTrans = 1.0, core = 0.0, trail;
+vec3 lens = vec3(0.0);
+fabricBeads(dropQ, beadTrans, core, lens);
+fabricRuns(dropQ, uTime, beadTrans, core, lens, trail);
 float impacts = fabricImpacts(dropQ, uTime);
-float soak = smoothstep(0.55, 0.15, fabricOut.y) * 0.5 + trail * 0.6;
-vec3 outside = mix(uGroundOutside, uSkyOutside, pow(smoothstep(-0.7, 1.0, fabricOut.y), 1.8));
+// Soaked patches: the cloth darkens unevenly, most on the lower walls and along seams.
+float patches = smoothstep(0.05, 0.6, bwFbm3(vec3(dropQ * vec2(0.9, 0.7), 5.0)) * 0.5 + 0.5 + 0.35 * smoothstep(0.55, 0.0, fabricOut.y) - 0.25);
+float soak = clamp(patches * 0.75 + smoothstep(0.55, 0.15, fabricOut.y) * 0.25 + trail * 0.5 + sleeve * 0.3, 0.0, 1.0);
+vec3 skyOut = mix(uGroundOutside, uSkyOutside, pow(smoothstep(-0.7, 1.0, fabricOut.y), 1.8));
 // The wet canopy overhead shades the fly in soft, uneven patches.
 // Evaluated along the cloth (not projected from above, which smeared into bands on
 // the steep walls) and strongest on the roof, where the canopy overhangs.
 float dapple = bwFbm3(vec3(dropQ * 1.1, 2.0)) + 0.5 * bwFbm3(vec3(dropQ * 0.3, 8.0));
-outside *= mix(1.0, 0.5 + 0.65 * smoothstep(-0.75, 0.75, dapple), smoothstep(0.1, 0.7, fabricOut.y));
+vec3 outside = skyOut * mix(1.0, 0.3 + 0.88 * smoothstep(-0.75, 0.75, dapple), smoothstep(0.05, 0.6, fabricOut.y));
 float transmit = uTransmit * (0.86 + 0.14 * weave) * (1.0 - 0.06 * ripstop) * (1.0 - 0.82 * sleeve) * (1.0 - 0.45 * hem) * (1.0 - 0.5 * ridge);
-transmit *= (1.0 - 0.22 * beads) * (1.0 - 0.22 * soak) * (1.0 - 0.25 * impacts);
-transmit += uTransmit * 0.3 * core * (1.0 - sleeve);
-diffuseColor.rgb *= (0.9 + 0.1 * weave) * (1.0 - 0.25 * sleeve) * (1.0 - 0.12 * soak);
+float cloth = transmit;
+transmit *= beadTrans * (1.0 - 0.5 * trail) * (1.0 - 0.3 * soak) * (1.0 - 0.3 * impacts);
+diffuseColor.rgb *= (0.9 + 0.1 * weave) * (1.0 - 0.25 * sleeve) * (1.0 - 0.14 * soak);
+diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.9, 0.88, 0.82), soak);
 // Fine tension wrinkles, stretched along the panel, catch the lantern light.
 fabricWrinkle = bwNoise(vec3(dropQ.x * 3.0, dropQ.y * 11.0, 4.0)) * 0.6 + bwNoise(vec3(dropQ.x * 9.0 + dropQ.y * 4.0, dropQ.y * 20.0, 9.0)) * 0.25;
 transmit *= 1.0 + 0.12 * fabricWrinkle;
 totalEmissiveRadiance += outside * transmit * diffuseColor.rgb;
+// Lens cores: the open sky (not the shaded cloth) focused to a point, several times brighter.
+totalEmissiveRadiance += skyOut * cloth * diffuseColor.rgb * core * 3.2 * (1.0 - sleeve);
+// The lantern catches the beads near it: a warm spark on each bead's curved face.
+{
+  vec3 dpx = dFdx(fp), dpy = dFdy(fp);
+  vec2 dqx = dFdx(dropQ), dqy = dFdy(dropQ);
+  float jd = dqx.x * dqy.y - dqx.y * dqy.x;
+  vec3 tDown = (dpx * dqy.y - dpy * dqx.y) * sign(jd);
+  vec3 tAcross = (dpy * dqx.x - dpx * dqy.x) * sign(jd);
+  tDown /= max(length(tDown), 1e-6); tAcross /= max(length(tAcross), 1e-6);
+  vec3 nIn = -fabricOut;
+  float rr = min(length(lens.xy), 0.97);
+  vec3 nb = normalize(nIn * sqrt(1.0 - rr * rr) + (tDown * lens.x + tAcross * lens.y));
+  vec3 toLamp = uLantern.xyz - fp;
+  float lampD2 = max(dot(toLamp, toLamp), 0.04);
+  toLamp *= inversesqrt(lampD2);
+  vec3 toEye = normalize(cameraPosition - fp);
+  float spark = pow(max(dot(nb, normalize(toLamp + toEye)), 0.0), 70.0) * lens.z * smoothstep(-0.1, 0.3, dot(nb, toLamp));
+  // ...and a soft warm sheen in the whole bead, strongest on the side facing the flame.
+  float sheen = lens.z * (0.25 + 0.75 * max(dot(nb, toLamp), 0.0)) * 0.12;
+  totalEmissiveRadiance += vec3(1.0, 0.6, 0.28) * uLantern.w * (spark * 3.5 + sheen) / lampD2;
+}
 `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
@@ -175,7 +288,7 @@ totalEmissiveRadiance += outside * transmit * diffuseColor.rgb;
   normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
 }`);
   };
-  material.customProgramCacheKey = () => `tent-fabric-${kind}-v2`;
+  material.customProgramCacheKey = () => `tent-fabric-${kind}-v4`;
   return material;
 }
 
@@ -198,7 +311,7 @@ roughnessFactor *= 0.9 + 0.2 * rip + 0.1 * down;`);
   return material;
 }
 
-export const buildTent: WorldBuilder = ({ scene, camera }) => {
+export const buildTent: WorldBuilder = function* ({ scene, camera }) {
   const random = rng(190719);
   const time = { value: 0 };
   scene.background = new THREE.Color('#7f8f8c');
@@ -207,13 +320,15 @@ export const buildTent: WorldBuilder = ({ scene, camera }) => {
   // ---- Sky and light ----------------------------------------------------------
   const glowDirection = new THREE.Vector3(-0.35, 0.55, -0.75).normalize();
   const sky = createSky({
-    time, zenith: new THREE.Color(2.3, 2.5, 2.6), horizon: new THREE.Color(1.3, 1.45, 1.5),
-    cloudDark: new THREE.Color(1.05, 1.15, 1.2), cloudLight: new THREE.Color(2.1, 2.25, 2.3),
+    // Under the cedars the day is dim: the sky the wood sees is a darker overcast than the
+    // canvas, which carries its own transmitted daylight (outsideSky below).
+    time, zenith: new THREE.Color(1.6, 1.75, 1.82), horizon: new THREE.Color(0.9, 1.0, 1.05),
+    cloudDark: new THREE.Color(0.72, 0.8, 0.84), cloudLight: new THREE.Color(1.45, 1.55, 1.6),
     glowDirection, glow: new THREE.Color(0.7, 0.66, 0.58), ground: new THREE.Color(0.1, 0.12, 0.09), coverage: 0.85, scale: 0.8, drift: 0.012,
   });
   scene.add(sky.mesh);
   // Overcast daylight: a broad soft key from the bright part of the sky.
-  const key = new THREE.DirectionalLight('#e3ecec', 1.25);
+  const key = new THREE.DirectionalLight('#e3ecec', 0.95);
   key.name = 'tent-overcast-key';
   key.position.set(-5, 13, -11); key.target.position.set(0, 0, -6);
   key.castShadow = true; key.shadow.mapSize.set(1024, 1024);
@@ -233,12 +348,15 @@ export const buildTent: WorldBuilder = ({ scene, camera }) => {
   const fallbackFill = new THREE.HemisphereLight('#b7d3d3', '#343b2b', 0.9);
   fallbackFill.visible = false; scene.add(fallbackFill);
 
+  yield 'canvas';
   // ---- Canvas -------------------------------------------------------------------
   const outsideSky = new THREE.Color(2.15, 2.4, 2.5), outsideGround = new THREE.Color(0.1, 0.105, 0.095);
-  const vault = fabricMaterial('vault', time, outsideSky, outsideGround, 0.25);
-  const flapFabric = fabricMaterial('flap', time, outsideSky, outsideGround, 0.09);
-  const visorFabric = fabricMaterial('visor', time, outsideSky, outsideGround, 0.2);
-  const backFabric = fabricMaterial('back', time, outsideSky, outsideGround, 0.1);
+  // The lantern (position, intensity) for the warm sparks it lights in the beads.
+  const lanternUniform = { value: new THREE.Vector4(-0.88, 0.23, 0.4, 3.6) };
+  const vault = fabricMaterial('vault', time, outsideSky, outsideGround, 0.25, lanternUniform);
+  const flapFabric = fabricMaterial('flap', time, outsideSky, outsideGround, 0.09, lanternUniform);
+  const visorFabric = fabricMaterial('visor', time, outsideSky, outsideGround, 0.2, lanternUniform);
+  const backFabric = fabricMaterial('back', time, outsideSky, outsideGround, 0.1, lanternUniform);
   const interior: THREE.Object3D[] = [];
   const mesh = (geometry: THREE.BufferGeometry, mat: THREE.Material, parent: THREE.Object3D = scene) => {
     const object = new THREE.Mesh(geometry, mat); parent.add(object); return object;
@@ -320,6 +438,7 @@ export const buildTent: WorldBuilder = ({ scene, camera }) => {
   for (const x of [-1.84, 1.84]) mesh(limbGeometry([new THREE.Vector3(x, 0.07, -1.68), new THREE.Vector3(x, 0.07, 1.2), new THREE.Vector3(x, 0.075, 4.3)], 0.012, 0.012, 6, 20), webbing);
   interior.push(canopy, back, floor);
 
+  yield 'door';
   // ---- Door panels (interaction) ------------------------------------------------
   const entrance = new THREE.Group(); scene.add(entrance);
   const flaps: THREE.Mesh[] = [];
@@ -399,7 +518,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   scene.add(lantern.group, lantern.light);
   lantern.place(-0.88, 0.027, 0.4);
   interior.push(lantern.group);
+  // A tin mug of tea beside the lantern catches its light.
+  const mug = createMug();
+  mug.rotation.y = 2.4;
+  scene.add(mug); interior.push(mug);
 
+  yield 'wood';
   // ---- The wood beyond the door --------------------------------------------------
   const outside = new THREE.Group(); scene.add(outside);
   const terrainHeight = (x: number, z: number) => {
@@ -419,28 +543,43 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   terrainGeometry.computeVertexNormals();
   const soil = applyWetSurface(applyGround(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92 }), {
     key: 'tent-forest', soil: '#3b3326', litter: ['#4a2e17', '#6e4d26'], litterAmount: 0.6, moss: '#405a28', mossAmount: 0.45,
-  }), { key: 'tent-forest', time, wetness: 0.85, darkening: 0.62, wetRoughness: 0.46, puddles: 0.32, puddleSize: 1.2, ripples: 1, rippleDensity: 8 });
+  }), { key: 'tent-forest', time, wetness: 0.85, darkening: 0.55, wetRoughness: 0.46, puddles: 0.32, puddleSize: 1.2, ripples: 0.18, rippleDensity: 6 });
+  // A muddy footpath leaves the door and winds off between the trunks, its hollows
+  // brimming with rain that mirrors the pale gaps in the canopy.
+  soil.onBeforeCompile = ((previous) => (shader: THREE.WebGLProgramParametersWithUniforms, renderer: THREE.WebGLRenderer) => {
+    previous(shader, renderer);
+    shader.fragmentShader = shader.fragmentShader
+      .replace(/void\s+main\s*\(\s*\)\s*\{/, () => `float trailPool = 0.0;\nfloat trailX(float z) { return ${TRAIL_GLSL}; }\nvoid main() {`)
+      .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 tp = vWetWorld;
+  float off = abs(tp.x - trailX(tp.z) + 0.08 * bwNoise(vec3(tp.xz * 1.3, 3.0)));
+  float trail = (1.0 - smoothstep(0.32, 0.62, off)) * smoothstep(-1.7, -2.2, tp.z);
+  vec3 mud = vec3(0.13, 0.1, 0.075) * (0.8 + 0.35 * (bwNoise(vec3(tp.xz * 4.0, 1.0)) * 0.5 + 0.5));
+  diffuseColor.rgb = mix(diffuseColor.rgb, mud, trail * 0.9);
+  trailPool = trail * smoothstep(0.42, 0.7, bwNoise(vec3(tp.x * 1.6, 2.0, tp.z * 0.7)) * 0.5 + 0.5 + 0.1);
+}`)
+      .replace('roughnessFactor = mix(roughnessFactor, 0.025, wetPuddle);', 'wetPuddle = max(wetPuddle, trailPool);\ndiffuseColor.rgb *= mix(1.0, 0.35, trailPool);\nroughnessFactor = mix(roughnessFactor, 0.12, wetPuddle);')
+      // Under the canopy most of the sky the water would mirror is hidden by the crowns overhead.
+      .replace('#include <lights_fragment_maps>', '#include <lights_fragment_maps>\nradiance *= mix(1.0, 0.5, wetPuddle);');
+  })(soil.onBeforeCompile);
   const terrain = mesh(terrainGeometry, soil, outside); terrain.receiveShadow = true; terrain.name = 'tent-forest-floor';
 
   // Cedars: buttressed, bending trunks merged into one draw with world-space bark.
   const barkMaterial = applyWetSurface(applyBark(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.82 }), {
-    key: 'tent-cedar', plate: '#6e4c36', crevice: '#160f0b', lichen: '#7f8c78', lichenAmount: 0.12, moss: '#3e5a24', mossHeight: 1.3, scale: 7,
-  }), { key: 'tent-bark', time, wetness: 0.75, darkening: 0.6, wetRoughness: 0.3, streaks: 0.6 });
+    key: 'tent-cedar', plate: '#4e3426', crevice: '#0c0806', lichen: '#6f7c68', lichenAmount: 0.1, moss: '#33501c', mossHeight: 1.6, scale: 7,
+  }), { key: 'tent-bark', time, wetness: 0.9, darkening: 0.48, wetRoughness: 0.22, streaks: 0.7 });
   const woody: THREE.BufferGeometry[] = [];
-  const leafMatrices: THREE.Matrix4[] = [], leafColors: THREE.Color[] = [];
   const dummy = new THREE.Object3D();
-  const sprayLeaf = (position: THREE.Vector3, direction: THREE.Vector3, size: number) => {
-    dummy.position.copy(position);
-    dummy.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), direction.clone().normalize());
-    dummy.rotateY(random() * Math.PI * 2);
-    dummy.scale.set(size * 0.8, size, size);
-    dummy.updateMatrix(); leafMatrices.push(dummy.matrix.clone());
-    leafColors.push(new THREE.Color().setHSL(0.24 + random() * 0.07, 0.32 + random() * 0.18, 0.18 + random() * 0.1, THREE.SRGBColorSpace));
-  };
-  const treeSpots: [number, number][] = [[-3.1, -5.5], [3.7, -7.2], [-1.7, -10], [1.4, -12], [-0.45, -20], [-5.2, -8.4], [5.8, -11.5], [0.4, -15.6]];
+  yield 'cedars';
+  // Cedar foliage hangs in flat feathery sprays: cut-out cards along each living branch.
+  const sprays: SprayCard[] = [];
+  const forestWind: FoliageWind = { time, mode: 'attribute', sway: 0.12, flutter: 0.012, direction: [0.7, 0.3], speed: 0.5 };
+  const treeSpots: [number, number][] = [[-3.1, -5.5], [3.7, -7.2], [-1.7, -10], [1.4, -12], [-0.45, -20], [-5.2, -8.4], [5.8, -11.5], [1.6, -15.6]];
   for (let i = 0; i < 46; i++) {
     let [x, z] = treeSpots[i] ?? [(random() - 0.5) * 40, -6 - random() * 30];
     if (i >= treeSpots.length && Math.abs(x) < 2.2 && z > -9) x += Math.sign(x || 1) * 3;
+    if (Math.abs(x - trailX(z)) < 0.9) x += x < trailX(z) ? -1.2 : 1.2;
     const h = 9 + random() * 9, r = 0.16 + random() * 0.24;
     const base = new THREE.Vector3(x, terrainHeight(x, z), z);
     woody.push(trunkGeometry(base, h, r, i + 1, { lean: new THREE.Vector2((random() - 0.5) * 0.5, (random() - 0.5) * 0.5), sides: i < 8 ? 20 : 12 }));
@@ -453,13 +592,22 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
       const mid = start.clone().lerp(end, 0.5).add(new THREE.Vector3(0, 0.18, 0));
       woody.push(limbGeometry([start, mid, end], r * 0.16, 0.012, 5, 6));
       if (b < 2) continue;
-      for (let l = 0; l < 34; l++) {
-        const f = 0.25 + random() * 0.8;
-        const p = start.clone().lerp(end, f).add(new THREE.Vector3((random() - 0.5) * 0.7, (random() - 0.65) * 0.5, (random() - 0.5) * 0.7));
-        const droop = new THREE.Vector3(Math.cos(a) * 0.6 + (random() - 0.5), -0.35 - random() * 0.6, Math.sin(a) * 0.6 + (random() - 0.5));
-        sprayLeaf(p, droop, 0.26 + random() * 0.3);
+      for (let l = 0; l < 7; l++) {
+        const f = 0.2 + (l + random()) / 7 * 0.8;
+        const p = start.clone().lerp(end, f).add(new THREE.Vector3(0, 0.12 * f, 0));
+        const out = new THREE.Vector3(Math.cos(a) * 0.7 + (random() - 0.5) * 0.9, 0.05 + random() * 0.25, Math.sin(a) * 0.7 + (random() - 0.5) * 0.9);
+        sprays.push({ base: p, along: out, length: 0.7 + random() * 0.6, width: 0.32 + random() * 0.14, droop: 0.25 + random() * 0.25, shade: 0.55 + 0.45 * f, sway: 0.5 + random() * 0.5, phase: i + b * 0.7 });
       }
     }
+  }
+  // Back layers: columns of old trunks, ever paler in the mist, close the corridor so the
+  // eye meets layered wood rather than open white sky. Bare boles: their crowns are far above.
+  for (let i = 0; i < 70; i++) {
+    const z = -24 - Math.pow(random(), 0.8) * 40, spread = 10 + (-z - 24) * 0.9;
+    let x = (random() - 0.5) * 2 * spread;
+    if (Math.abs(x - trailX(z)) < 1.2) x += x < trailX(z) ? -1.6 : 1.6;
+    const h = 14 + random() * 8, r = 0.22 + random() * 0.32;
+    woody.push(trunkGeometry(new THREE.Vector3(x, terrainHeight(x, z), z), h, r, 200 + i, { lean: new THREE.Vector2((random() - 0.5) * 0.3, (random() - 0.5) * 0.3), sides: 7, rings: 8 }));
   }
   // Fallen, moss-covered log.
   const logPath = [new THREE.Vector3(-4.3, GROUND_Y + 0.14, -4.6), new THREE.Vector3(-2.9, GROUND_Y + 0.2, -5.3), new THREE.Vector3(-1.2, GROUND_Y + 0.16, -6.1), new THREE.Vector3(0.1, GROUND_Y + 0.1, -6.6)];
@@ -468,30 +616,66 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   trees.name = 'tent-cedar-trunks'; trees.castShadow = true; trees.receiveShadow = true;
   woody.forEach(g => g.dispose());
 
-  // Ferns and saplings at human scale either side of the muddy door.
-  const fernStems: THREE.BufferGeometry[] = [];
-  const fernMatrices: THREE.Matrix4[] = [];
-  for (let f = 0; f < 34; f++) {
-    const x = (random() - 0.5) * 14, z = -2.6 - random() * 13;
-    if (Math.abs(x) < 0.7 && z > -5) continue;
-    fernFronds(new THREE.Vector3(x, terrainHeight(x, z), z), 0.65 + random() * 0.6, 7 + Math.floor(random() * 4), random, fernStems, fernMatrices);
+  yield 'ferns';
+  // Sword ferns: arching frond cards in clumps either side of the muddy door, thinning into the wood.
+  const fernAtlas = fernFrondTexture({ seed: 29, palette: { base: '#29481f', light: '#3f6a2c', dark: '#132813', stem: '#2b2a18' } });
+  disposables.push(fernAtlas);
+  const fernMaterial = wetLeafMaterial({ key: 'tent-sword-fern', map: fernAtlas, wind: forestWind, roughness: 0.42, film: 0.4, translucency: { tint: '#b8d88a', back: 0.25, forward: 0.3 } });
+  const fernParts: THREE.BufferGeometry[] = [];
+  const fernSpots: [number, number, number][] = [[-1.45, -2.7, 0.95], [1.5, -2.9, 1.05], [-2.3, -3.6, 1.1], [2.5, -4.1, 0.9], [-0.95, -4.6, 0.7], [1.25, -5.6, 0.85]];
+  for (let f = 0; f < 46; f++) {
+    const x = (random() - 0.5) * (6 + f * 0.4), z = -3.2 - random() * (4 + f * 0.3);
+    if (nearTrail(x, z, 0.9)) continue;
+    fernSpots.push([x, z, 0.6 + random() * 0.5]);
   }
-  const stemMaterial = new THREE.MeshStandardMaterial({ color: '#3f5428', roughness: 0.7 });
-  const fernStemMesh = mesh(mergeGeometries(fernStems)!, stemMaterial, outside);
-  fernStems.forEach(g => g.dispose());
-  fernStemMesh.castShadow = true;
+  fernSpots.forEach(([x, z, size], i) => fernParts.push(fernClumpGeometry(i + 5, new THREE.Vector3(x, terrainHeight(x, z) - 0.02, z), size, 9 + Math.floor(random() * 5))));
+  const ferns = mesh(concatGeometries(fernParts), fernMaterial, outside);
+  ferns.castShadow = true; ferns.receiveShadow = true; ferns.name = 'tent-sword-ferns';
+  fernParts.forEach(g => g.dispose());
   const leafMaterial = applyWetSurface(applyFoliage(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.42, side: THREE.DoubleSide }), {
     key: 'tent-leaf', translucency: new THREE.Color(0.55, 0.85, 0.3), strength: 0.9,
   }), { key: 'tent-leaf', time, wetness: 0.6, darkening: 0.85, wetRoughness: 0.22 });
-  const leafGeometry = leafletGeometry(5, 0.3, 0.07);
-  const canopyLeaves = new THREE.InstancedMesh(leafGeometry, leafMaterial, leafMatrices.length);
-  leafMatrices.forEach((m, i) => { canopyLeaves.setMatrixAt(i, m); canopyLeaves.setColorAt(i, leafColors[i]); });
-  canopyLeaves.castShadow = true; canopyLeaves.receiveShadow = true; outside.add(canopyLeaves);
-  const fernLeaves = new THREE.InstancedMesh(leafletGeometry(4, 0.22, 0.05), leafMaterial, fernMatrices.length);
   const fernColor = new THREE.Color();
-  fernMatrices.forEach((m, i) => { fernLeaves.setMatrixAt(i, m); fernLeaves.setColorAt(i, fernColor.setHSL(0.21 + random() * 0.06, 0.42 + random() * 0.2, 0.22 + random() * 0.1, THREE.SRGBColorSpace)); });
-  fernLeaves.castShadow = true; fernLeaves.receiveShadow = true; outside.add(fernLeaves);
-
+  const sprayAtlas = fernFrondTexture({ seed: 23, palette: { base: '#2a4724', light: '#43683a', dark: '#152a16', stem: '#3a3020' } });
+  const sprayMaterial = wetLeafMaterial({ key: 'tent-cedar-spray', map: sprayAtlas, wind: forestWind, roughness: 0.5, film: 0.35, translucency: { tint: '#b4d08a', back: 0.2, forward: 0.3 } });
+  const canopyLeaves = mesh(sprayGeometry(sprays), sprayMaterial, outside);
+  canopyLeaves.castShadow = true; canopyLeaves.receiveShadow = true; canopyLeaves.name = 'tent-cedar-sprays';
+  yield 'understory';
+  // Understory: vine maples and dogwood saplings reaching for the light, and low salal mounds.
+  // Vine maple: broad palmate leaves in rounded sprays.
+  const understoryAtlas = mapleSprayTexture({ seed: 61, palette: { base: '#3c6a2a', light: '#5f923c', dark: '#1f3c16', stem: '#4a3324' } });
+  const salalAtlas = broadleafClusterTexture({ seed: 67, palette: { base: '#2c4c22', light: '#44692e', dark: '#162a12', stem: '#2c281c' }, round: 0.7, leafScale: 0.7, density: 1.8 });
+  disposables.push(sprayAtlas, understoryAtlas, salalAtlas);
+  const understoryMaterial = wetLeafMaterial({ key: 'tent-understory', map: understoryAtlas, wind: forestWind, roughness: 0.55, film: 0.14, translucency: { tint: '#cfe89a', back: 0.3, forward: 0.22 } });
+  const salalMaterial = wetLeafMaterial({ key: 'tent-salal', map: salalAtlas, wind: forestWind, roughness: 0.38, film: 0.5 });
+  const saplingSpots: [number, number, number][] = [[-2.4, -4.6, 3.2], [2.1, -5.4, 3.8], [-1.2, -8.5, 4.4], [3.4, -9.6, 4.0], [-3.9, -11.5, 5.0], [1.7, -12.8, 4.6], [-5.6, -7.2, 3.6], [5.4, -6.4, 3.4], [-0.9, -16.5, 5.2], [2.6, -18.5, 5.5]];
+  // A few trees a stage, so growing them never holds the page.
+  const saplings: TreeBuild[] = [];
+  for (let i = 0; i < saplingSpots.length; i++) {
+    const [x, z, h] = saplingSpots[i];
+    saplings.push(cachedTree({
+      seed: 400 + i * 11, base: new THREE.Vector3(x, terrainHeight(x, z) - 0.05, z), height: h, radius: 0.045 + h * 0.008, form: 'broadleaf',
+      lean: [(random() - 0.5) * 0.8, (random() - 0.5) * 0.6], gnarl: 0.6, flare: 0.2, crownStart: 0.25, limbs: 5, levels: 1, children: 3,
+      spread: 0.5, curl: 0.05, radial: 6, ringsPerMetre: 1, displace: 0, barkScale: 4, barkStretch: 3, flex: 0.8,
+      leaves: { cardsPerTwig: 7, size: 0.75, reach: 0.75, crownNormals: 0.6, shade: [0.35, 1], fill: 0.25, skyward: 0.6 },
+    }));
+    if (i % 4 === 3) yield 'saplings';
+  }
+  const saplingBark = mesh(concatGeometries(saplings.map(t => t.bark)), barkMaterial, outside);
+  saplingBark.castShadow = true; saplingBark.receiveShadow = true;
+  const understory = mesh(concatGeometries(saplings.map(t => t.leaves).filter((g): g is THREE.BufferGeometry => !!g)), understoryMaterial, outside);
+  understory.castShadow = true; understory.receiveShadow = true; understory.name = 'tent-understory';
+  saplings.forEach(t => { t.bark.dispose(); t.leaves?.dispose(); });
+  const salalParts: THREE.BufferGeometry[] = [];
+  for (let i = 0; i < 26; i++) {
+    const x = (random() - 0.5) * 16, z = -2.8 - random() * 14;
+    if ((Math.abs(x) < 1.1 && z > -6) || nearTrail(x, z, 1.0)) continue;
+    const s = 0.35 + random() * 0.5;
+    salalParts.push(shrubGeometry(i + 90, new THREE.Vector3(x, terrainHeight(x, z) + s * 0.3, z), new THREE.Vector3(s * 1.3, s * 0.7, s), Math.round(80 * s + 20), 0.38));
+  }
+  const salal = mesh(concatGeometries(salalParts), salalMaterial, outside);
+  salal.castShadow = true; salal.receiveShadow = true; salal.name = 'tent-salal';
+  salalParts.forEach(g => g.dispose());
   // Sedge and grass tufts break up the floor between ferns.
   const bladeGeometry = (() => {
     const positions: number[] = [], indices: number[] = [];
@@ -507,20 +691,23 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
     }
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3)); g.setIndex(indices); g.computeVertexNormals(); return g;
   })();
+  // Sedge tufts crowd the path's edges and thin out across the floor.
   const tufts = new THREE.InstancedMesh(bladeGeometry, leafMaterial, 260);
   for (let i = 0; i < 260; i++) {
-    const x = (random() - 0.5) * (2 + i / 260 * 12), z = -1.95 - Math.pow(random(), 1.3) * 11;
+    let x = (random() - 0.5) * (2 + i / 260 * 12); const z = -1.95 - Math.pow(random(), 1.3) * 11;
+    if (nearTrail(x, z, 0.45)) x += x < trailX(z) ? -0.5 : 0.5;
     dummy.position.set(x, terrainHeight(x, z), z); dummy.rotation.set(0, random() * 6.28, 0); dummy.scale.setScalar(0.7 + random() * 0.9); dummy.updateMatrix();
     tufts.setMatrixAt(i, dummy.matrix); tufts.setColorAt(i, fernColor.setHSL(0.15 + random() * 0.08, 0.25 + random() * 0.15, 0.14 + random() * 0.1, THREE.SRGBColorSpace));
   }
   tufts.receiveShadow = true; outside.add(tufts);
 
+  yield 'stones';
   // Stones: faceted, wet and mossy; one merged draw.
   const stoneMaterial = createRockMaterial('#6b6c62', { key: 'tent-stone', scale: 2.2, bump: 1.1, wetness: 0.75, drips: 0.15, dryRoughness: 0.7, wetRoughness: 0.18, moss: { color: '#4a6a2a', amount: 0.85 }, cavity: 0.6, strata: 0.15, stainAmount: 0.2 });
   const stones: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 34; i++) {
     const x = (random() - 0.5) * 16, z = -2.3 - random() * 16;
-    if (Math.abs(x) < 0.9 && z > -3.2) continue;
+    if ((Math.abs(x) < 0.9 && z > -3.2) || nearTrail(x, z)) continue;
     const s = 0.08 + Math.pow(random(), 2) * 0.55;
     const g = boulderGeometry(i * 3 + 7, s > 0.3 ? 5 : 3);
     g.applyMatrix4(new THREE.Matrix4().compose(new THREE.Vector3(x, terrainHeight(x, z) + s * 0.18, z), new THREE.Quaternion().setFromEuler(new THREE.Euler(0, random() * 6.28, 0)), new THREE.Vector3(s * (1.2 + random()), s * 0.55, s)));
@@ -541,12 +728,14 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   }
   scene.add(beads);
 
+  yield 'rain';
   // ---- Rain ----------------------------------------------------------------------
   const rainSky = new THREE.Color(1.15, 1.25, 1.3);
   const rainLayers = [
-    createRainLayer({ time, count: 1600, min: new THREE.Vector3(-3.2, GROUND_Y - 0.1, -5), max: new THREE.Vector3(3.2, 4.2, -2.3), speed: 7.2, width: 0.0019, shutter: 0.032, radiance: rainSky, opacity: 0.6, boost: 1.7, seed: 1, wind: new THREE.Vector2(0.06, 0.02), nearFade: 0.8 }),
-    createRainLayer({ time, count: 5200, min: new THREE.Vector3(-9, GROUND_Y - 0.1, -14), max: new THREE.Vector3(9, 8, -5), speed: 7.6, width: 0.0016, shutter: 0.03, radiance: rainSky, opacity: 0.55, boost: 1.3, seed: 2, wind: new THREE.Vector2(0.06, 0.02) }),
-    createRainLayer({ time, count: 9000, min: new THREE.Vector3(-24, GROUND_Y - 0.1, -42), max: new THREE.Vector3(24, 16, -14), speed: 8, width: 0.0015, shutter: 0.03, radiance: rainSky, opacity: 0.5, boost: 1, seed: 3, wind: new THREE.Vector2(0.06, 0.02) }),
+    // Rain reads against the dark trunks and understory; against bright mist it all but vanishes.
+    createRainLayer({ time, count: 1400, min: new THREE.Vector3(-3.2, GROUND_Y - 0.1, -5), max: new THREE.Vector3(3.2, 4.2, -2.3), speed: 7.2, width: 0.0019, shutter: 0.032, radiance: rainSky, opacity: 0.42, boost: 1.1, seed: 1, wind: new THREE.Vector2(0.06, 0.02), nearFade: 0.8, variation: 1, occlusion: 0.9 }),
+    createRainLayer({ time, count: 5600, min: new THREE.Vector3(-9, GROUND_Y - 0.1, -14), max: new THREE.Vector3(9, 8, -5), speed: 7.6, width: 0.0016, shutter: 0.03, radiance: rainSky, opacity: 0.5, boost: 1.1, seed: 2, wind: new THREE.Vector2(0.06, 0.02), variation: 1, occlusion: 0.9, gusts: 0.4, gustScale: 6, gustDrift: new THREE.Vector2(0.5, 0.1) }),
+    createRainLayer({ time, count: 9000, min: new THREE.Vector3(-24, GROUND_Y - 0.1, -42), max: new THREE.Vector3(24, 16, -14), speed: 8, width: 0.0015, shutter: 0.03, radiance: rainSky, opacity: 0.45, boost: 1, seed: 3, wind: new THREE.Vector2(0.06, 0.02), variation: 1, occlusion: 0.85, gusts: 0.6, gustScale: 9, gustDrift: new THREE.Vector2(0.6, 0.1) }),
   ];
   // Drips off the door hood: they fall from rest and accelerate.
   const drips = createRainLayer({ time, count: 42, gravity: true, dripPause: 2.2, min: new THREE.Vector3(-1.62, GROUND_Y, LIP_Z - 0.03), max: new THREE.Vector3(1.62, 1.88, LIP_Z + 0.02), sag: 0.82, width: 0.003, shutter: 0.02, radiance: new THREE.Color(1.6, 1.7, 1.75), opacity: 0.9, boost: 1.5, seed: 9 });
@@ -561,6 +750,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   const splashes = createRainSplashes({ points: splashPoints, time, size: 0.05, rate: 1.6, jitter: 0.15, radiance: new THREE.Color(1.1, 1.2, 1.25), opacity: 0.5 });
   outside.add(splashes.mesh);
   disposables.push(...rainLayers, drips, splashes);
+  // Veils of heavier rain drift through the wood between the trunk layers: under the
+  // canopy they read as soft grey sheets against the dark boles.
+  const veils = createRainVeils(time, new THREE.Color(0.36, 0.41, 0.41), [
+    { z: -7.5, width: 26, height: 12, opacity: 0.16, seed: 11 },
+    { z: -12, width: 34, height: 15, opacity: 0.22, seed: 12 },
+    { z: -19, width: 46, height: 18, opacity: 0.26, seed: 13 },
+    { z: -30, width: 70, height: 22, opacity: 0.3, seed: 14 },
+  ], { base: GROUND_Y - 0.2, drift: 0.6, streakScale: 2.2 });
+  outside.add(veils.group); disposables.push(veils);
 
   // ---- State ----------------------------------------------------------------------
   let opening = 0.68, targetOpening = 0.68;
@@ -573,20 +771,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
       saturation: 1.0, contrast: 1.1, shadowTint: [0.99, 0.97, 0.97], highlightTint: [1.02, 1.0, 0.97], vignette: 0.5, grain: 0.03,
     },
     createVolume: () => createMist({
-      skyLight: new THREE.Color(0.66, 0.75, 0.74), glowLight: new THREE.Color(0.12, 0.12, 0.11), glowDirection,
-      density: 0.03, heightFalloff: 0.18, groundY: GROUND_Y,
+      skyLight: new THREE.Color(0.25, 0.3, 0.29), glowLight: new THREE.Color(0.05, 0.05, 0.045), glowDirection,
+      density: 0.036, heightFalloff: 0.18, groundY: GROUND_Y,
       shelter: { normal: new THREE.Vector3(0, 0, -1), offset: 2.0, softness: 1.6 },
       maxDistance: 80, curtains: 0.7, curtainScale: 8, wind: new THREE.Vector2(0.25, 0.05),
     }),
-    prepare(renderer, hdr) {
+    *prepare(renderer, hdr) {
       if (!hdr) return;
-      const skyProbe = captureSkyProbe(renderer, sky.material);
+      const skyProbe = yield* skyProbeSteps(renderer, sky.material);
       probes.push(skyProbe);
       scene.environment = skyProbe.texture;
       scene.environmentIntensity = 1;
-      const hide = [...rainLayers.map(l => l.mesh), drips.mesh, splashes.mesh];
+      const hide = [...rainLayers.map(l => l.mesh), drips.mesh, splashes.mesh, veils.group];
       // Wet ground and leaves reflect the wood itself, not just open sky.
-      const wood = captureProbe(renderer, scene, new THREE.Vector3(0.3, 1.1, -6.5), hide, 128);
+      const wood = yield* probeSteps(renderer, scene, new THREE.Vector3(0.3, 1.1, -6.5), hide, 128);
       probes.push(wood);
       scene.environment = wood.texture;
       // The teal sleeping bag fills the lower half of the probe and stained the canvas
@@ -594,8 +792,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
       const bag = quilt.material as THREE.MeshStandardMaterial;
       const bagColor = bag.color.clone();
       bag.color.set('#6a5a48');
-      const inside = captureProbe(renderer, scene, EYE, hide, 128);
-      bag.color.copy(bagColor);
+      let inside: THREE.WebGLRenderTarget;
+      try { inside = yield* probeSteps(renderer, scene, EYE, hide, 128); }
+      finally { bag.color.copy(bagColor); }
       probes.push(inside);
       // The canvas already carries its own glow; little extra fill keeps its gradient.
       for (const fabric of [vault, flapFabric, visorFabric, backFabric]) { fabric.envMap = inside.texture; fabric.envMapIntensity = 0.18; }
@@ -615,10 +814,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
       flaps[0].scale.x = spread; flaps[1].scale.x = spread;
       flaps[0].position.x = -0.1 * opening; flaps[1].position.x = 0.1 * opening;
       lantern.update(t);
+      const lamp = lantern.light;
+      lanternUniform.value.set(lamp.position.x, lamp.position.y, lamp.position.z, lamp.intensity);
     },
     resize(aspect) {
       const portrait = aspect < 0.82;
-      lantern.place(portrait ? -0.62 : -0.88, 0.027, portrait ? -0.52 : 0.4);
+      lantern.place(portrait ? -0.42 : -0.88, 0.027, portrait ? -0.95 : 0.4);
+      mug.position.set(portrait ? -0.66 : -1.0, 0.03, portrait ? -1.08 : -0.5);
       camera.fov = portrait ? 69 : 62;
       camera.position.set(portrait ? 0 : 0.1, portrait ? 0.75 : 0.78, portrait ? 1.77 : 2.05);
       camera.lookAt(portrait ? 0 : 0.02, portrait ? 0.84 : 0.83, -6);

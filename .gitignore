@@ -25,3 +25,6 @@ dist-ssr
 
 # Decoded original Blender assets (reconstructed by prebuild/predev)
 /public/immersive-worlds/mosi/
+
+# World stage build (scripts/world-stage)
+/scripts/world-stage/.build/

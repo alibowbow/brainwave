@@ -96,6 +96,90 @@ attribute. Canopy leaves do not cast shadow-map shadows (the cookie stands in);
 shadows stay static (`autoUpdate=false`) as before. Small undergrowth is hidden
 during the planar reflection pass to bound its cost.
 
+Frame cost (2026-11-28): the seat never moves, so the large meshes (wood,
+canopy, floor, undergrowth) are split into wedges around it
+(`shared/render/chunks.ts`) and each pass draws only the wedges its frustum
+can hold (`EyeCulling`). The pool's mirror is scissored to the water's mirrored
+screen rectangle and skips what cannot reach it (`MirrorCulling`); it draws
+coarser stand-ins of the trees and floor (same shapes, `TreeSpec.tessellation`)
+and, while the view is still, refreshes 15 times a second (a turn refreshes it
+at once; round 2 below spreads each refresh over four frames instead). Fallen leaves beyond 8 m use a coarser leaf, and floor under the seat
+that no view can reach is dropped. Captures before and after match to the
+pixel outside the pool, and within ripple noise inside it.
+
+Frame cost, round 2 (2026-11-28): no frame redraws the whole mirror any more.
+Each refresh of the pool's mirror is spread over four animated frames
+(`shared/render/rollingMirror.ts`): the objects the mirror can see are dealt
+into four slices of about equal triangle count, drawn one per frame into a
+second target on top of the previous slices' depth, and the targets swap when
+the image is complete (the water never samples a half-drawn mirror; still 15
+refreshes a second at 60 fps). The seat only turns, so an image drawn for an
+earlier view direction stays exact through its own texture matrix; refreshes
+taken while the view turns draw a slightly wider frustum to keep the water's
+edges covered. The first frame, a resize and a new projection still draw a
+whole mirror at once, exactly as before. Because the eye never moves, wood and
+floor triangles that face away from it by more than about 7 degrees (wind
+tilts wood by a degree at most) are back faces in every view: the views no
+longer submit them, and the wood's share renders only into the shadow map,
+which still sees every caster. The canopy and wood split into three
+elevation bands (above 39 degrees only the mirror and the shadow map reach; 32
+to 39 only the portrait view), the mirror-only band in finer pieces, and the
+ground layers split off what lies under every view. Fern fronds beyond 16 m
+(under 60 px long) and grass tufts beyond 14 m (blades under half a pixel
+wide) use flatter versions with the same outlines and colours
+(`farFrondGeometry`, `grassClumpGeometry(…, 2)`), and the bird's nine parts
+are one draw per material. Static captures match the previous ones to the
+pixel except inside those distant fronds and tufts, where pinna shading moves
+by a few levels (0.2 % of pixels by more than 8 levels on desktop, 0.4 % on
+portrait; no change is visible at twice the size). Measured heaviest frames (shadow and mirror
+passes included): desktop 1280x800 typical 0.95M/112 draws → 0.77M/122,
+mirror frames 1.39M/174 → 0.88M/138; portrait 390x844 typical 0.68M → 0.54M,
+mirror frames 1.03M → 0.62M. The first frame (whole static shadow map, whole
+mirror and the view together) is 1.74M → 1.53M desktop, 1.38M → 1.21M
+portrait.
+
+### Living brook and old-growth detail (2026-11-28)
+
+- **Brook.** A brook runs down the valley floor from the mist and spills over a
+  row of lip stones into the pool (`forestMath.ts`: analytic centreline,
+  `streamSurface`, a carved channel in `groundHeight` and its GLSL twin
+  `GLSL_STREAM`/`forestWaterSurface`). Its ribbon (`forestWater.ts`) hangs under
+  the pool's reflector, so the reflector hides it during its own mirror pass
+  (no feedback loop); it reads the pool's reflection near the lip and an
+  analytic forest reflection higher up (the planar mirror would show it its own
+  banks). Ripples are 2D gradient noise with analytic derivatives, advected
+  along the flow in two cross-faded phases; riffle bars, stone collars, V-wakes
+  and foam move with the current; leaves ride it down to the pool. The pool
+  takes the current from the inlet (spreading ripples, rings, a drifting dust
+  film, inlet foam). Underwater caustics and absorption follow whichever water
+  surface lies above (`forestWaterSurface`). Taps on the brook ripple the pool
+  like any water tap (the brook is a child of the reflector).
+- **Trunks.** Near trunks are lofted with real furrows in cylinder space
+  (`barkFurrow`, up to 4 cm deep) and carry their cylinder coordinates
+  (`aBark`, `aRelief`) so the bark shader re-evaluates the same field per pixel
+  (`GLSL_BARK_FURROW`): narrow black furrows, pale corky plates, horizontal
+  checks, moss kept to the furrows and the foot. Buttress roots are tall planks
+  that snake out over the litter and sink, with side roots.
+- **Floor.** Leaf litter is drawn as individual overlapping leaves where they
+  resolve (one leaf per cell, stacked by a layer order) over the earlier noise
+  litter; cushion-moss mounds gather between roots and along the banks; wood
+  sorrel trefoils; forked fallen branches. Stones gain a real moss mantle on
+  their crowns (a displaced shell with a frayed, discarded margin), crustose
+  lichen and a wet line where the brook touches; the brook bed has gravel,
+  cobbles and bank stones.
+- **Motes.** About 900 points, mostly seeded inside the canopy gaps' sun
+  columns; they glow only in a shaft, brighten looking into the sun, drift a
+  few centimetres a second, and the nearest blur into dim discs.
+- **QA.** `harness.html?t=<seconds>` starts the scene clock later
+  (`setForestQaStartTime`), so motion can be graded from two static captures:
+  `FOREST_QA_QUERY=t=20` and `t=27`.
+- **Cost.** First frame (shadow pass included, reflection pass included) went
+  from about 1.85 M to 2.27 M triangles; the shadow map stays static, so later
+  frames skip the shadow pass. Shader cost added: the brook (about 6 noise
+  layers per pixel on a narrow ribbon), three noise layers on the pool, the
+  per-pixel bark furrow (near trunks only) and a 3×3 leaf-cell loop on the floor
+  where leaves resolve.
+
 ```ts
 interface ForestInteraction {
   kind: 'water' | 'leaf';

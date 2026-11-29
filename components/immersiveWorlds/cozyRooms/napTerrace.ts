@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { WorldBuild } from './contracts';
 import { clothSheet, cushion, stoneBlock } from './geometry';
-import { captureRoomProbe } from './lighting';
+import { roomProbeSteps } from './lighting';
 import { createWoodMaterial } from '../shared/render/woodSurface';
 import { createFabricMaterial } from '../shared/render/fabricSurface';
 import { createGlazeMaterial, patchSurface } from '../shared/render/interiorSurface';
@@ -13,8 +13,9 @@ import { fbm3, noise3, seeded } from '../shared/render/noise';
 import { cypressSprayAtlas, meadowAtlas, MEADOW_VARIANTS, oliveSprayAtlas, type MeadowVariant } from './gardenPaint';
 import {
   OLIVE_BARK, TO_SUN, blobGeometry, groundBounce, buildCypress, buildOlive, createGardenVolume, farmhouseGeometry, groundY, groveOlive, instanceTufts, meadowDry,
-  meadowLush, mergeCrowns, oliveCanopy, pathX, ridgeGeometry, ridgeSurface, shadowDecals, tuftGeometry, type Crown, type OliveSpec, type TuftPlacement,
+  meadowLush, mergeCrowns, oliveCanopy, pathX, ridgeGeometry, ridgeSurface, shadowDecals, tuftGeometry, type Crown, type OliveBuild, type OliveSpec, type TuftPlacement,
 } from './napGarden';
+import { runBuildNow, type BuildSteps } from '../shared/render/stagedBuild';
 
 /*
  * 파워 냅: reclined on a teak chaise under a tensioned linen sail on a limestone
@@ -116,9 +117,16 @@ function deepFurrows<T extends THREE.MeshStandardMaterial>(material: T, width: n
   return material;
 }
 
+/** Builds the nap terrace at once. */
 export function createNapTerraceWorld(): WorldBuild {
+  return runBuildNow(napTerraceWorldSteps());
+}
+
+/** Builds the nap terrace in stages (see stagedBuild); `track` receives the scene as soon as it exists. */
+export function* napTerraceWorldSteps(track?: (root: THREE.Object3D) => void): BuildSteps<WorldBuild> {
   const rng = randomSeed(48203);
   const scene = new THREE.Scene();
+  track?.(scene);
   scene.background = new THREE.Color('#a9bfd3');
   const camera = new THREE.PerspectiveCamera(55, 1, 0.05, 520);
   const target = new THREE.Vector3();
@@ -134,7 +142,12 @@ export function createNapTerraceWorld(): WorldBuild {
     { seed: 737, x: 10.4, z: -19.5, strands: 2, girth: 0.33, split: 1.0, crown: 4.0, detail: 'mid', leafSize: 0.64, cards: 10 },
     { seed: 622, x: 3.8, z: -25.5, strands: 1, girth: 0.3, split: 1.0, crown: 4.0, detail: 'mid', leafSize: 0.68, cards: 10 },
   ];
-  const olives = oliveSpecs.map(buildOlive);
+  // One tree a stage: the old hero olive alone is a large share of the build.
+  const olives: OliveBuild[] = [];
+  for (const spec of oliveSpecs) {
+    olives.push(buildOlive(spec));
+    yield 'olives';
+  }
   const crowns: Crown[] = [...olives[0].crowns, ...olives.slice(1).map(o => mergeCrowns(o.crowns, 0.88))];
   // Leaves a metre or two above the sail and flags cast crisp dapples: a narrow transition width.
   const canopy = oliveCanopy({ crowns: crowns.map(c => ({ centre: c.centre, radius: c.radius.clone().multiplyScalar(0.92) })), density: 1.8, gaps: -0.04, softness: 0.1, fleck: 6.5, clump: 2.2, time: timeUniform });
@@ -157,6 +170,7 @@ export function createNapTerraceWorld(): WorldBuild {
   leafMesh.receiveShadow = true; leafMesh.name = 'olive-leaves'; scene.add(leafMesh);
   olives.forEach(o => { o.bark.dispose(); o.leaves.dispose(); });
 
+  yield 'grove';
   // The grove on the rising slope: three tree forms, instanced in planted rows.
   const groveRandom = seeded(5021);
   const groveForms = [groveOlive(401, 8, 0.95), groveOlive(402, 7, 1.0), groveOlive(403, 8, 0.9)];
@@ -199,6 +213,7 @@ export function createNapTerraceWorld(): WorldBuild {
   cypressCore.name = 'cypress-core'; scene.add(cypressCore);
   cypresses.forEach(c => { c.leaves.dispose(); c.core.dispose(); });
 
+  yield 'ground';
   // ---- Ground: meadow, path and grove slope --------------------------------------------------------
   const terrainPositions: number[] = [], terrainIndices: number[] = [];
   const rows = 96, columns = 110;
@@ -246,6 +261,7 @@ diffuseColor.rgb = mColor;`,
   }), { key: 'nap-meadow-v2', canopy });
   const terrain = new THREE.Mesh(terrainGeometry, terrainMaterial); terrain.receiveShadow = true; terrain.name = 'meadow-ground'; scene.add(terrain);
 
+  yield 'meadow';
   // Meadow tufts: drawn cards in clumps, varied by the same low-frequency fields
   // the ground shader uses; a dense near band and a coarser far band (LOD).
   const meadowMap = meadowAtlas(7);
@@ -309,6 +325,7 @@ diffuseColor.rgb = mColor;`,
     if (far[variant].length) { const m = instanceTufts(tuftGeometry(column, MEADOW_VARIANTS.length, 2, 1, 60 + column), grassMaterial, far[variant]); m.name = `meadow-far-${variant}`; scene.add(m); }
   });
 
+  yield 'distance';
   // ---- Distance: farmed ridges, a far blue range, farmhouses, more olives and cypresses -------------
   const ridgeMaterial = (key: string, base: string, detail: number) => patchSurface(new THREE.MeshStandardMaterial({ color: base, roughness: 1 }), {
     key,
@@ -378,6 +395,7 @@ diffuseColor.rgb = rColor;`,
   }));
   decals.name = 'grove-shadows'; scene.add(decals);
 
+  yield 'terrace';
   // ---- Terrace, chaise, table, sail --------------------------------------------------------------------
   const warmWood = createWoodMaterial('#8a6440', { key: 'nap-teak', axis: 'z', objectSpace: true, rings: 36, figure: 0.55, pores: 0.45, wear: 0.35, varnish: 0.15, roughness: 0.6 });
   const stemMaterial = new THREE.MeshStandardMaterial({ color: '#5d5544', roughness: 0.95 });
@@ -430,6 +448,7 @@ fbBase *= 1.0 - 0.3 * max(sBand, sTape) - 0.25 * sPatch;`,
     key: 'nap-brass', color: 'float brN = bwFbm3(vSurfaceWorld * 14.0); diffuseColor.rgb *= 0.7 + 0.3 * brN;', roughness: 'roughnessFactor = clamp(roughnessFactor + 0.2 * brN, 0.12, 1.0);',
   });
   const hemMat = createFabricMaterial('#c9bd9c', { key: 'nap-hem', weave: 'twill', threads: [500, 120], roughness: 0.9 });
+  yield 'flags';
   // Honed limestone flags: random rectangular stones, grass in the joints, sun-faded tops.
   const floorStone = applyFoliageShading(patchSurface(new THREE.MeshStandardMaterial({ color: '#c3b799', roughness: 0.72 }), {
     key: 'nap-flags',
@@ -504,6 +523,7 @@ diffuseColor.rgb = fColor;`,
     const seam = cylinderBetween(new THREE.Vector3(side * 0.589, 0.5, 0.10), new THREE.Vector3(side * 0.589, 0.61, 2.80), 0.006, pipeMat);
     chair.add(seam);
   }
+  yield 'throw';
   // A draped sage throw folds over the near right arm and the recliner foot.
   const throwGeo = clothSheet(60, 70, (u, v, target) => {
     const x = (u - 0.5) * 1.1, t = 1 - v;
@@ -540,6 +560,7 @@ diffuseColor.rgb = fColor;`,
   const tea = new THREE.Mesh(new THREE.CircleGeometry(0.071, 40), new THREE.MeshPhysicalMaterial({ color: '#3a2a14', roughness: 0.04, clearcoat: 1, clearcoatRoughness: 0.02 })); tea.rotation.x = -Math.PI / 2; tea.position.set(-0.19, 0.821, -0.12); table.add(tea);
   const handle = new THREE.Mesh(new THREE.TorusGeometry(0.042, 0.012, 8, 24, Math.PI * 1.7), cupMat); handle.position.set(-0.275, 0.774, -0.12); handle.rotation.z = Math.PI * 0.15; table.add(handle);
 
+  yield 'sail';
   // Architectural tensioned sail, real fabric geometry with a curved edge and
   // corner loads. A narrow rolled hem, ropes and fittings make its thickness legible.
   const sailGeo = new THREE.PlaneGeometry(7.3, 5.0, 48, 36);
@@ -600,6 +621,8 @@ diffuseColor.rgb = fColor;`,
   const cordGrip = addMesh(new THREE.CapsuleGeometry(0.028, 0.11, 4, 8), warmWood, 1.46, 1.57, -1.4); cordGrip.userData.cozyAction = 'canopy';
   let currentTime = 0, responseStarted = -20;
 
+  /** The composition the sun's shadow map was last drawn for. */
+  let layout: boolean | null = null;
   const resize = (aspect: number) => {
     camera.aspect = aspect;
     // Portrait is composed from the recliner itself: close cloth and armrests at
@@ -616,7 +639,9 @@ diffuseColor.rgb = fColor;`,
     camera.position.set(portrait ? 0.05 : 0.12, portrait ? 1.16 : 1.19, portrait ? 2.50 : 2.72);
     target.set(portrait ? 0.02 : -0.18, portrait ? 1.30 : 1.23, -5.2);
     camera.lookAt(target); camera.updateProjectionMatrix();
-    sun.shadow.needsUpdate = true;
+    // Moved props need the sun's shadow redrawn once. Only the portrait switch
+    // moves them; a same-layout resize keeps the map already drawn.
+    if (layout !== portrait) { sun.shadow.needsUpdate = true; layout = portrait; }
   };
   resize(1.6);
   let probe: THREE.WebGLRenderTarget | null = null;
@@ -638,10 +663,10 @@ diffuseColor.rgb = fColor;`,
         sail: [2.95, -3.65, 3.65, -3.15, 2.05], anisotropy: 0.6, steps: 22,
       });
     },
-    prepare(renderer) {
+    *prepare(renderer) {
       // Sky, sail and sunlit garden as seen from the chaise light the shade.
       sailGain.value = 0.3;
-      try { probe = captureRoomProbe(renderer, scene, new THREE.Vector3(0.1, 1.2, 1.4), 0.66, { far: 500 }); }
+      try { probe = yield* roomProbeSteps(renderer, scene, new THREE.Vector3(0.1, 1.2, 1.4), 0.66, { far: 500 }); }
       finally { sailGain.value = 1; }
     },
     dispose() { probe?.dispose(); probe = null; },

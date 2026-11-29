@@ -2,6 +2,14 @@ import { StrictMode, useEffect, useRef, useState, type CSSProperties } from 'rea
 import { createRoot } from 'react-dom/client';
 import ForestWorld, { type ForestInteraction } from './ForestWorld';
 import { forestHost } from './forestHost';
+import { setForestQaStartTime } from './forestMath';
+
+// `t=<seconds>` starts the scene clock later, to grade motion without running
+// thousands of software-rendered frames.
+{
+  const start = Number(new URLSearchParams(window.location.search).get('t'));
+  if (Number.isFinite(start) && start > 0) setForestQaStartTime(start);
+}
 
 // An explicit byte-path test switch, chosen before renderer construction. It
 // does not hide extensions or replace WebGL functions. `post=off` keeps the

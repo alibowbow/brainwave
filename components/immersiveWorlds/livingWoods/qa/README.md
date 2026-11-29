@@ -23,6 +23,17 @@ Optional environment variables:
 
 `node components/immersiveWorlds/livingWoods/qa/capture-quality.mjs` builds this harness, serves it on port 4316 (`LIVING_WOODS_PORT` overrides) and writes canvas PNGs for 1280×800 and 390×844 to `LIVING_WOODS_QA_OUTPUT`. `LIVING_WOODS_QUERY=post=off` captures the direct renderer (no HDR pipeline) for comparison; `LIVING_WOODS_ACTIVE=<frames>` runs the animation (wind, rain, drips, water) and captures after that many frames. `LIVING_WOODS_WORLDS` and `LIVING_WOODS_VIEWPORTS` narrow the run. Page errors, shader errors and render faults fail the run. Side-by-side before/after JPGs live in `evidence/hdr-upgrade/`. SwiftShader output grades appearance only, not device speed or heat.
 
+### GPU-safety diagnostics
+
+Software Chromium computes every shader in fp32 and quietly returns sensible values where GLSL leaves a result undefined, so it never shows the NaN/Inf faults that phone GPUs turn into black blocks. The harness can expose them (QA only, see `debugTools.ts`):
+
+- `strict=1` gives every shader strict `pow`/`log`/`log2`/`atan`/`normalize`: NaN for a negative or zero base, the log of zero, `atan(0, 0)` and zero-length vectors, as GPUs that evaluate `pow(x, y)` as `exp2(y * log2(x))` do.
+- `nan=1` (or `captureCanvas({ nan: true })`) makes the HDR composite paint, before tone mapping, magenta where the scene target holds NaN/Inf, cyan for the volume target, yellow for the AO/volume combine, orange for bloom and blue above `nanThreshold` (default 30000, near the 65504 half-float ceiling). Count those flat colours in the PNG.
+- `mediump=1` declares `precision mediump float` in fragment shaders (only meaningful on hardware that honours it).
+- `t=<seconds>` or `captureCanvas({ time })` draws a frame at that scene time, for motion comparisons; `__livingWoodsQA.interactTarget(index, time)` performs a target's interaction (the tea's ripple) at a scene time; `debug()` returns a geometry audit (NaN/zero normals) and the triangle budget.
+
+On the earlier morning scene, `strict=1&nan=1` painted 98 % of the frame cyan (the mist banks squared a negative distance with `pow`) and the three steam ribbons magenta (`pow` of a negative offset): on such a GPU the whole view would have gone black. The current scene reports no coded pixel on desktop or portrait.
+
 For interactive inspection, run the existing Vite dev server and open `/components/immersiveWorlds/livingWoods/qa/index.html?world=morning&controls=1`. World keys are `morning`, `rainy`, `ancient`, and `bamboo`. `active=0` and `static=1` exercise first-frame states. `window.__livingWoodsQA` offers state toggles, captured interaction events, and projected target coordinates.
 
 The runner first creates an independent production build, then checks actual WebGL pixel movement; stable frame and simulation-time counters for pause, static mode, reduced motion, and synthetic hidden state; raycast interaction using a real mouse click; drag versus tap; synthetic pointer cancellation; identical canvas/engine through a second-holder overlay; rapid remount reuse and delayed disposal. Desktop (1280×800), portrait (390×844), and Fold-inner-like (882×768) viewport PNGs are captured for every selected world. The latter is a viewport simulation, not physical Fold hardware. Hidden state is synthetic, not a real tab-switch claim. The overlay checks scene ownership; production fullscreen integration remains with the integration owner. No measured frame rate or thermal claim is made.

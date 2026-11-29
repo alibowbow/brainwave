@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLSL_NOISE } from '../../shared/render/glsl';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
+import { pmremSteps, type BakeSteps } from '../../shared/render/prepare';
 
 /*
  * Rain-world atmosphere, all procedural: an HDR overcast/storm sky that is the
@@ -36,6 +37,12 @@ export interface SkyOptions {
   glowPower?: number;
   /** Width of the thin-to-thick cloud transition; small values give crisper cloud forms. */
   softness?: number;
+  /**
+   * A heavy, low storm deck instead of the layered overcast: billowed rolls and
+   * lumps whose flanks are lit from the bright clearing, dark cores, ragged scud
+   * below, a far bright band crossed by rain shafts (needs `storm`).
+   */
+  heavy?: boolean;
 }
 
 const SKY_FRAGMENT = /* glsl */ `
@@ -49,6 +56,61 @@ float layer(vec2 p, float t) {
   vec3 warp = vec3(bwFbm3(q * 0.7 + 3.1), bwFbm3(q * 0.7 + 9.7), 0.0);
   return bwFbm5(q + warp * 0.9) * 0.5 + 0.5;
 }
+#ifdef SKY_HEAVY
+// Rounded lumps: |noise| fBm has soft crowns and sharp creases, like a cloud base from below.
+float hsBillow(vec3 p) {
+  float s = 0.0, a = 0.5;
+  for (int i = 0; i < 4; i++) { s += a * abs(bwNoise(p)); p = BW_ROT * p * 2.07; a *= 0.5; }
+  return s;
+}
+vec3 heavySky(vec3 d, float glow, float t) {
+  float up = d.y;
+  float h = max(up, 0.0);
+  float az = atan(d.x, -d.z);
+  float el = asin(clamp(up, -1.0, 1.0));
+  float sunAz = atan(uGlowDir.x, -uGlowDir.z);
+  float towardSun = pow(max(cos(az - sunAz), 0.0), 2.0);
+  // The leading edge of the storm deck: a lumpy shelf whose underside sits a few
+  // degrees above the horizon, lower where the storm is heaviest.
+  float edge = 0.165 + 0.05 * bwFbm3(vec3(az * 1.4 + t * 0.4, 1.0, 3.0)) + 0.018 * (hsBillow(vec3(az * 7.0 + t * 1.2, 2.0, t * 0.1)) - 0.25);
+  float inDeck = smoothstep(edge - 0.006, edge + 0.01, el);
+  // The deck seen from below is one lumpy cloud base on a plane: perspective alone
+  // shrinks its lumps toward the shelf, so nothing is stretched into bands. Lumps are
+  // lit on the flanks that face the far clearing, dark in their cores, and the light
+  // from the clearing reaches the underside most strongly near the shelf.
+  vec2 cq = d.xz / (h + 0.03) * uScale * 0.55 + vec2(t, t * 0.25);
+  vec2 sunQ = normalize(uGlowDir.xz + 1e-4) * 0.12;
+  // Broad dark and pale regions of the deck, and the rounded lumps hanging from it.
+  float big = bwFbm3(vec3(cq * 0.35, t * 0.03 + 1.7)) * 0.5 + 0.5;
+  float D = big * 1.1 + hsBillow(vec3(cq * 1.7, t * 0.05)) * 0.9;
+  float Ds = (bwFbm3(vec3((cq + sunQ) * 0.35, t * 0.03 + 1.7)) * 0.5 + 0.5) * 1.1 + hsBillow(vec3((cq + sunQ) * 1.7, t * 0.05)) * 0.9;
+  float lit = clamp((D - Ds) * 4.0 + 0.25, 0.0, 1.0);
+  float nearShelf = exp(-max(el - edge, 0.0) * 5.0);
+  // Thick, low parts of the base are slate; thinner rises between them are paler.
+  vec3 deck = uCloudDark * (0.5 + 1.6 * smoothstep(0.35, 1.25, D) * (1.0 - smoothstep(1.05, 1.6, D)));
+  deck *= 0.75 + 0.5 * (1.0 - big);
+  deck += mix(uCloudLight * 0.3, uGlow * 0.42, 0.3 + 0.55 * towardSun) * lit * lit * (0.22 + 0.78 * nearShelf);
+  // Ragged scud drifting fast under the shelf.
+  float scudMask = smoothstep(0.58, 0.8, bwFbm3(vec3(az * 6.0 - t * 2.4, el * 30.0, t * 0.3)) * 0.5 + 0.5)
+    * smoothstep(edge - 0.05, edge - 0.01, el) * (1.0 - smoothstep(edge + 0.02, edge + 0.07, el));
+  // Under the edge: a bright clearing far away, distant towers standing in it, and
+  // grey rain shafts slanting down from the shelf to the horizon.
+  float towerTop = 0.04 + 0.07 * smoothstep(0.1, 0.7, bwFbm3(vec3(az * 2.2, 5.0, 1.0)) * 0.5 + 0.5) + 0.012 * hsBillow(vec3(az * 14.0, 6.0, 0.0));
+  float tower = 1.0 - smoothstep(towerTop - 0.006, towerTop + 0.004, el);
+  float towerLit = clamp(0.35 + 1.4 * (towerTop - el) * 10.0 * towardSun, 0.0, 1.0);
+  vec3 clearing = mix(uHorizon * 1.1, uGlow * 1.25, 0.25 + 0.55 * towardSun) * (0.85 + 0.25 * smoothstep(0.0, edge, el));
+  vec3 towers = mix(uHorizon * 0.75, uCloudLight * 1.1 + uGlow * 0.3 * towardSun, towerLit);
+  clearing = mix(clearing, towers, tower * 0.85);
+  float shaft = smoothstep(0.2, 0.65, bwNoise(vec3(az * 7.0 + el * 9.0, 2.0, t * 0.3)) * 0.5 + 0.5)
+    * (0.6 + 0.4 * (bwNoise(vec3(az * 60.0 + el * 70.0, 5.0, t)) * 0.5 + 0.5));
+  clearing = mix(clearing, mix(uHorizon * 0.8, uCloudDark * 1.5, 0.5), shaft * 0.75 * smoothstep(0.0, edge, el + 0.02));
+  vec3 sky = mix(clearing, deck, inDeck);
+  sky = mix(sky, uCloudDark * 0.55 + uHorizon * 0.06, scudMask * 0.85);
+  // A thin luminous rim where the clearing meets the shelf.
+  sky += uGlow * 0.35 * towardSun * exp(-pow((el - edge) / 0.006, 2.0));
+  return sky;
+}
+#endif
 void main() {
   vec3 d = normalize(vDir);
   float up = d.y;
@@ -56,8 +118,11 @@ void main() {
   // CIE-overcast-like gradient: the zenith is about three times the horizon.
   vec3 sky = mix(uHorizon, uZenith, pow(h, 0.6));
   float glow = pow(max(dot(d, uGlowDir), 0.0), uGlowPower);
-  vec2 p = d.xz / (h + 0.13) * uScale;
   float t = uTime * uDrift;
+#ifdef SKY_HEAVY
+  sky = heavySky(d, glow, t);
+#else
+  vec2 p = d.xz / (h + 0.13) * uScale;
   float body = layer(p * 0.45 + vec2(t, t * 0.3), t * 0.1);
   float detail = bwFbm3(vec3(p * 2.1 + vec2(t * 1.6, 0.0), 7.0 + t * 0.2)) * 0.5 + 0.5;
   float thickness = smoothstep(1.0 - uCoverage, 1.0 - uCoverage + uSoftness, body * 0.82 + detail * 0.25);
@@ -112,6 +177,7 @@ void main() {
     sky = mix(sky, heapColor, heapBody * 0.92);
   }
 #endif
+#endif
   sky = mix(uGround, sky, smoothstep(-0.04, 0.0, up));
   gl_FragColor = vec4(sky, 1.0);
   #include <tonemapping_fragment>
@@ -120,7 +186,7 @@ void main() {
 
 export function createSky(options: SkyOptions) {
   const material = new THREE.ShaderMaterial({
-    defines: options.storm ? { SKY_STORM: '' } : {},
+    defines: { ...(options.storm ? { SKY_STORM: '' } : {}), ...(options.heavy ? { SKY_HEAVY: '' } : {}) },
     uniforms: {
       uTime: options.time, uZenith: { value: options.zenith }, uHorizon: { value: options.horizon },
       uCloudDark: { value: options.cloudDark }, uCloudLight: { value: options.cloudLight },
@@ -255,6 +321,30 @@ export function captureSkyProbe(renderer: THREE.WebGLRenderer, skyMaterial: THRE
   } finally {
     pmrem.dispose();
     dome.geometry.dispose();
+  }
+}
+
+/** captureSkyProbe as bake steps, with the same result (see pmremSteps). */
+export function* skyProbeSteps(renderer: THREE.WebGLRenderer, skyMaterial: THREE.ShaderMaterial, size = 64): BakeSteps<THREE.WebGLRenderTarget> {
+  const probe = new THREE.Scene();
+  const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMaterial);
+  probe.add(dome);
+  try {
+    // The dome alone is cheap to draw: no separate warm-up of the filter programs.
+    return yield* pmremSteps(renderer, probe, 0, 0.1, 100, { size, warm: false });
+  } finally {
+    dome.geometry.dispose();
+  }
+}
+
+/** captureProbe as bake steps, with the same result (see pmremSteps); the hidden objects stay hidden until the capture is done. */
+export function* probeSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, hide: THREE.Object3D[] = [], size = 128, far = 400): BakeSteps<THREE.WebGLRenderTarget> {
+  const visible = hide.map(object => object.visible);
+  hide.forEach(object => { object.visible = false; });
+  try {
+    return yield* pmremSteps(renderer, scene, 0, 0.05, far, { size, position });
+  } finally {
+    hide.forEach((object, i) => { object.visible = visible[i]; });
   }
 }
 

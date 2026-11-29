@@ -1,29 +1,112 @@
 import * as THREE from 'three';
 import type { Reflector } from 'three/addons/objects/Reflector.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { LiveSceneEngine } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
 import { createTarget, disposeTarget } from '../shared/render/targets';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
+import { chunkInstances, chunkMesh, chunkedInstanceCount } from '../shared/render/chunks';
+import { showForShadows, splitBySeatFacing } from '../shared/render/seatFacing';
+import { EyeCulling, MirrorCulling } from '../shared/render/viewCulling';
+import { RollingMirror } from '../shared/render/rollingMirror';
 import type { ForestInteraction } from './forestHost';
 import { createForestMaterials, createBroadleafPlant, createForegroundMaterials } from './botany';
-import { forestRandom, groundHeight, forestPixelRatio, FOREST_LOOK, FOREST_FEEL } from './forestMath';
+import { forestRandom, forestQaStartTime, groundHeight, forestPixelRatio, streamDistance, streamMask, streamX, FOREST_LOOK, FOREST_FEEL } from './forestMath';
 import { ForestFrameScheduler } from './forestFrameScheduler';
 import { createForestTargetPolicy, createForestEnvironment, configureForestReflectionTarget, checkForestFramebuffer, type ForestFramebufferCheck, type ForestTargetPolicy } from './forestRenderTargets';
-import { applyForestSurface, createCanopyCookie, createForestLightUniforms, createMistNoise, GLSL_CANOPY_LIGHT, SUN_COLOR, SUN_DIRECTION, SUN_INTENSITY, type CanopyCookie, type ForestLightUniforms } from './forestLight';
+import { applyForestSurface, createCanopyCookie, createForestLightUniforms, createMistNoise, GLSL_CANOPY_LIGHT, SUN_COLOR, SUN_DIRECTION, SUN_INTENSITY, WATER_LEVEL, type CanopyCookie, type ForestLightUniforms } from './forestLight';
 import { createProbeScene, createSky, createForestVolume, disposeProbeScene, FOREST_POST, forestFog } from './forestAtmosphere';
-import { CanopyBuilder, WoodBuilder, createBarkMaterial, createCanopyMaterial, growLog, growSapling, growTree, type TreeSpec } from './forestTrees';
-import { createCanopyAtlas, leafClusterGeometry } from './forestFoliage';
-import { createFloatingLeaves, createGroundGeometry, createGroundMaterial, createUndergrowth } from './forestUndergrowth';
+import { CanopyBuilder, WoodBuilder, createBarkMaterial, createCanopyMaterial, growFallenBranches, growLog, growSapling, growTree, type TreeSpec } from './forestTrees';
+import { createCanopyAtlas, farFrondGeometry, grassClumpGeometry, leafClusterGeometry, litterLeafGeometry } from './forestFoliage';
+import { createFloatingLeaves, createGroundGeometry, createGroundMaterial, createUndergrowth, FERN_PINNAE, GRASS_CLUMP } from './forestUndergrowth';
 import { createForestStones } from './forestStones';
 import { createForestWater } from './forestWater';
 
 const V = (x = 0, y = 0, z = 0) => new THREE.Vector3(x, y, z);
+/** The seat: the camera turns a few degrees but never moves from here. */
+const FOREST_EYE = V(0, 1.42, 5.0);
+/** Split depth (2^n pieces at most, compact around the eye) of the large forest meshes. */
+const FOREST_CHUNKS: Record<string, number> = {
+  'forest-floor': 3, 'forest-trees': 4, 'forest-canopy': 4, 'forest-ferns-far': 2, 'forest-ferns-near': 1,
+  'forest-grass': 1, 'forest-litter': 2, 'forest-cushion-moss': 1, 'forest-sorrel': 1,
+};
+/**
+ * Elevation bands (degrees from the seat) of the canopy and wood: above 39 no
+ * view any aspect or look allows reaches (33 + 1 + 3.3), so only the mirror
+ * and the shadow map draw it; 32 to 39 only the taller portrait view reaches
+ * (the landscape view stops at 27.5 + 1 + 3.3).
+ */
+const OVERHEAD = [32, 39];
+/** Split depth per band: the overhead band is drawn only by the mirror, finer pieces let it cull more there. */
+const OVERHEAD_DEPTHS = [4, 4, 6];
+/**
+ * Elevation bands (degrees from the seat) of the ground and what grows on it:
+ * below -36 no view reaches (portrait: -33 + 1 - 3.3), -36 to -30 only the
+ * portrait view (landscape: -27.5 + 1 - 3.3). The near ground under the seat
+ * splits off so the landscape view skips it.
+ */
+const UNDERFOOT = [-36, -30];
+/** Split depth below -36 and -36 to -30 (the rest uses the layer's own depth). */
+const underfootDepths = (depth: number) => [0, 1, depth];
+/** Fallen leaves beyond this distance from the seat are 2-10 px wide: a coarser leaf draws them. */
+const LITTER_FAR = 8;
+/** Fern fronds beyond this distance from the seat are under 60 px long, their pinnae 3-4 px wide: a flatter frond draws them. */
+const FERN_FAR = 16;
+/** Grass tufts beyond this distance are under 25 px tall, their blades under half a pixel wide: two segments a blade draw them. */
+const GRASS_FAR = 14;
+/** The floor is never seen nearer than this (z) to the seat: the steepest view clears it. */
+const FLOOR_NEAR_Z = 3.3;
+/** Ring/side scale of the trees the pool's rippled mirror sees (same shapes, coarser tubes). */
+const MIRROR_TESSELLATION = 0.4;
+/** Animated frames one refresh of the pool's mirror is spread over (15 refreshes a second at 60 fps). */
+const MIRROR_PARTS = 4;
 
 export interface ForestEngineOptions {
   /** Owned QA byte-target path; chosen before any render target exists. */
   forceByteTargets?: boolean;
   /** Owned QA comparison: keep the direct renderer even where HDR targets work. */
   preferDirect?: boolean;
+}
+
+/** Drops floor triangles wholly nearer than FLOOR_NEAR_Z: under and behind the seat, never in any view or mirror. */
+function trimFloor(geometry: THREE.BufferGeometry) {
+  const index = geometry.index!, position = geometry.attributes.position;
+  const kept: number[] = [];
+  for (let t = 0; t < index.count; t += 3) {
+    const a = index.getX(t), b = index.getX(t + 1), c = index.getX(t + 2);
+    if (Math.min(position.getZ(a), position.getZ(b), position.getZ(c)) < FLOOR_NEAR_Z) kept.push(a, b, c);
+  }
+  geometry.setIndex(kept);
+  return geometry;
+}
+
+/**
+ * Single-sided triangles that face away from the seat by more than this
+ * (cosine past edge-on, about 7 degrees) are never drawn by any view: the eye
+ * never moves and wind tilts wood by about a degree at most.
+ */
+const BACK_FACING = 0.12;
+
+/**
+ * Splits an instanced layer at `distance` from the seat: nearer instances keep
+ * its geometry, farther ones get `far` (same size and shape, fewer triangles).
+ * Every instance keeps its matrix, colour and order of draw.
+ */
+function splitByDistance(mesh: THREE.InstancedMesh, distance: number, far: THREE.BufferGeometry) {
+  const matrix = new THREE.Matrix4(), color = new THREE.Color(), at = new THREE.Vector3();
+  const near: number[] = [], away: number[] = [];
+  for (let i = 0; i < mesh.count; i++) { mesh.getMatrixAt(i, matrix); (at.setFromMatrixPosition(matrix).distanceTo(FOREST_EYE) > distance ? away : near).push(i); }
+  return ([[near, mesh.geometry], [away, far]] as const).filter(([ids]) => ids.length).map(([ids, geometry]) => {
+    const part = new THREE.InstancedMesh(geometry, mesh.material, ids.length);
+    ids.forEach((id, k) => {
+      mesh.getMatrixAt(id, matrix); part.setMatrixAt(k, matrix);
+      if (mesh.instanceColor) { mesh.getColorAt(id, color); part.setColorAt(k, color); }
+    });
+    part.name = mesh.name; part.castShadow = mesh.castShadow; part.receiveShadow = mesh.receiveShadow; part.renderOrder = mesh.renderOrder;
+    part.computeBoundingSphere();
+    return part;
+  });
 }
 
 /** Original, seated eye-height woodland. All geometry and maps are generated locally. */
@@ -34,7 +117,7 @@ export class ForestEngine implements LiveSceneEngine {
   private look = new LookSpring(FOREST_LOOK, FOREST_FEEL);
   private rng = forestRandom();
   private clock = { value: 0 };
-  private time = 0;
+  private time = forestQaStartTime();
   private frame = 0;
   private scheduler: ForestFrameScheduler<{ dataUrl: string; width: number; height: number; time: number; method: 'same-task-webgl-png'; readbackMs: number }>;
   private requestedSize: { width: number; height: number; ratio: number } | null = null;
@@ -65,6 +148,14 @@ export class ForestEngine implements LiveSceneEngine {
   private cookie: CanopyCookie | null = null;
   private mist: THREE.Texture | null = null;
   private directOnly: THREE.Object3D[] = [];
+  /** Direction-cone culling of the split meshes, for the main view and the pool's mirror. */
+  private cones = new EyeCulling(FOREST_EYE, WATER_LEVEL);
+  /** [full, mirror] pairs: the pool's reflection draws the coarser stand-in of each. */
+  private mirrorSwaps: Array<[THREE.Object3D, THREE.Object3D]> = [];
+  private moteMaterial: THREE.ShaderMaterial | null = null;
+  private rollingMirror: RollingMirror | null = null;
+  /** Shadow casters no view draws (wood facing away from the seat): visible only while shadow maps render. */
+  private shadowOnly: THREE.Object3D[] = [];
 
   constructor(private canvas: HTMLCanvasElement, onContextLost: () => void, private options: ForestEngineOptions = {}) {
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: false, powerPreference: 'high-performance' });
@@ -76,6 +167,9 @@ export class ForestEngine implements LiveSceneEngine {
     // three r186 maps PCFSoft onto PCF; ask for PCF directly (same filtering, no warning).
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.shadowMap.autoUpdate = false;
+    // The camera only turns: split meshes outside its view are skipped (see buildWorld).
+    this.cones.attach(this.renderer, this.scene, this.camera);
+    showForShadows(this.renderer, this.shadowOnly);
     // Count both the planar reflection pass and the main pass honestly.
     this.renderer.info.autoReset = false;
     this.scheduler = new ForestFrameScheduler({
@@ -128,6 +222,13 @@ export class ForestEngine implements LiveSceneEngine {
     if (!this.disposed && !this.scheduler.state.fault) this.ready = true;
   }
 
+  /** After init's scene compile: the reflection's variant on the direct path,
+   * the image passes, linking off the main thread and texture uploads. */
+  async prepare() {
+    if (!this.ready || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(this.scene, this.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed || !!this.scheduler.state.fault });
+  }
+
   /** The HDR pipeline exists only where the forest's own policy found native, complete half-float targets. */
   private createPipeline() {
     const policy = this.targetPolicy;
@@ -171,7 +272,7 @@ export class ForestEngine implements LiveSceneEngine {
     const mist = createMistNoise(); this.mist = mist; this.resources.push(mist);
     const light = this.light = createForestLightUniforms(this.cookie, this.clock);
     this.scene.background = new THREE.Color(0.08, 0.09, 0.06);
-    this.camera.position.set(0, 1.42, 5.0);
+    this.camera.position.copy(FOREST_EYE);
     this.camera.lookAt(0, 1.65, -9);
 
     // One motivated key light: the low sun behind the canopy. Shadows come from
@@ -212,9 +313,16 @@ export class ForestEngine implements LiveSceneEngine {
     this.canvas.dataset.environmentPath = environment.kind;
     this.resources.push(environment);
 
-    const floor = new THREE.Mesh(createGroundGeometry(), createGroundMaterial(light));
-    floor.name = 'forest-floor'; floor.receiveShadow = true;
-    this.scene.add(floor); this.solidSurfaces.push(floor);
+    // Every large mesh below is split into compact pieces with the same
+    // triangles, so the main view, the shadow camera and the pool's mirror each
+    // draw only the pieces their frustum can see.
+    const floorMaterial = createGroundMaterial(light);
+    // Floor that faces away from the seat (far sides of banks and hummocks) is never seen and casts no shadow.
+    const floorMesh = new THREE.Mesh(splitBySeatFacing(trimFloor(createGroundGeometry()), [FOREST_EYE], BACK_FACING)[0]!, floorMaterial);
+    floorMesh.name = 'forest-floor'; floorMesh.receiveShadow = true;
+    const floor = chunkMesh(floorMesh, FOREST_CHUNKS['forest-floor'], { eye: FOREST_EYE, bands: UNDERFOOT, bandDepths: underfootDepths(FOREST_CHUNKS['forest-floor']) });
+    this.scene.add(floor); this.solidSurfaces.push(...floor.children); this.cones.add(floor);
+    this.addMirrorStandIn(floor, new THREE.Mesh(createGroundGeometry(66, 75), floorMaterial), 'forest-floor-mirror', 2, 0);
 
     // --- Trees: near, middle and far stands, all wood one mesh, all leaves one instanced draw.
     const specs: TreeSpec[] = [];
@@ -239,7 +347,7 @@ export class ForestEngine implements LiveSceneEngine {
     const understory = forestRandom(3307);
     for (let i = 0; i < 26; i++) {
       const z = -7 - understory() * 34, x = (understory() - 0.5) * (16 + (-z) * 0.9);
-      if (Math.abs(x) < 1.2 && z > -12) continue;
+      if ((Math.abs(x) < 1.2 && z > -12) || (streamMask(z) > 0 && streamDistance(x, z) < 1.3)) continue;
       specs.push({ x, z, height: 6 + understory() * 6, radius: .1 + understory() * .1, detail: 1, seed: 3401 + i * 13, crownStart: 0.3 });
     }
     // The surrounding stand closes the woodland beyond the frustum.
@@ -250,27 +358,46 @@ export class ForestEngine implements LiveSceneEngine {
       specs.push({ x, z, height: 15 + stand() * 6, radius: .22 + stand() * .2, detail: 0, seed: 5001 + row * 41 + column, crownStart: 0.34 });
     }
     const wood = new WoodBuilder(), canopy = new CanopyBuilder();
-    for (const spec of specs) growTree(spec, wood, canopy);
+    // The same trees again, coarser, for the pool's mirror (their leaves are discarded).
+    const mirrorWood = new WoodBuilder(), discarded = new CanopyBuilder();
+    for (const spec of specs) { growTree(spec, wood, canopy); growTree({ ...spec, tessellation: MIRROR_TESSELLATION }, mirrorWood, discarded); }
     // Understory saplings of uneven age between the trunks.
     for (let i = 0; i < 34; i++) {
       const angle = random() * Math.PI * 2, distance = 4.5 + random() * 24;
       const x = Math.cos(angle) * distance * 1.2, z = Math.sin(angle) * distance - 9;
-      if (z > 2 || Math.hypot((x + .18) / 2.55, (z + .55) / 3.45) < 1.5 || (Math.abs(x) < 2.2 && z > -6)) continue;
-      growSapling(x, z, 1.4 + random() * 3.2, 7001 + i, wood, canopy);
+      if (z > 2 || Math.hypot((x + .18) / 2.55, (z + .55) / 3.45) < 1.5 || (Math.abs(x) < 2.2 && z > -6) || (streamMask(z) > 0 && streamDistance(x, z) < 1.1)) continue;
+      const height = 1.4 + random() * 3.2;
+      growSapling(x, z, height, 7001 + i, wood, canopy);
+      growSapling(x, z, height, 7001 + i, mirrorWood, discarded);
     }
-    const bark = createBarkMaterial(light, { key: 'trees', color: '#8a7f6c', moss: 0.8, upMoss: 0.7 });
-    const trees = new THREE.Mesh(wood.build(), bark); trees.name = 'forest-trees';
-    trees.castShadow = true; trees.receiveShadow = true; this.scene.add(trees);
+    const bark = createBarkMaterial(light, { key: 'trees', color: '#8a7f6c', moss: 0.55, upMoss: 0.7 });
+    // About half of every trunk and limb faces away from the seat: no view draws it, the
+    // shadow map still needs it, so it renders only there (see shadowOnly).
+    const [woodFacing, woodAway] = splitBySeatFacing(wood.build(), [FOREST_EYE], BACK_FACING);
+    const woodMesh = new THREE.Mesh(woodFacing!, bark); woodMesh.name = 'forest-trees';
+    woodMesh.castShadow = true; woodMesh.receiveShadow = true;
+    if (woodAway) {
+      const shadowSide = new THREE.Mesh(woodAway, bark);
+      shadowSide.name = 'forest-trees-shadow-side'; shadowSide.castShadow = true; shadowSide.visible = false;
+      this.scene.add(shadowSide); this.shadowOnly.push(shadowSide);
+    }
+    // The margin covers wind sway at the crowns (under 0.4 m at a 20 m top).
+    const woods = chunkMesh(woodMesh, FOREST_CHUNKS['forest-trees'], { margin: 0.5, eye: FOREST_EYE, bands: OVERHEAD });
+    this.scene.add(woods); this.cones.add(woods, 0.5);
+    this.addMirrorStandIn(woods, new THREE.Mesh(mirrorWood.build(), bark), 'forest-trees-mirror', FOREST_CHUNKS['forest-trees'], 1, OVERHEAD);
     const atlas = createCanopyAtlas();
     const leaves = canopy.build(leafClusterGeometry(5), createCanopyMaterial(light, atlas, 'forest-canopy'));
-    leaves.name = 'forest-canopy'; leaves.receiveShadow = true; this.scene.add(leaves);
-    this.canvas.dataset.canopyClusters = String(leaves.count);
+    leaves.name = 'forest-canopy'; leaves.receiveShadow = true;
+    const crowns = chunkInstances(leaves, FOREST_CHUNKS['forest-canopy'], { margin: 0.5, eye: FOREST_EYE, bands: OVERHEAD, bandDepths: OVERHEAD_DEPTHS });
+    this.scene.add(crowns); this.cones.add(crowns, 0.5);
+    this.canvas.dataset.canopyClusters = String(chunkedInstanceCount(crowns));
 
     // Fallen trunks: mossy, half sunk, broken at both ends. The far one holds the bird.
     const logs = new WoodBuilder();
     growLog(V(-4.7, groundHeight(-4.7, -5.95) + .1, -5.95), V(-0.85, groundHeight(-.85, -4.7) + .12, -4.7), .27, 61, logs);
     growLog(V(4.4, groundHeight(4.4, -11.5) + .15, -11.5), V(8.8, groundHeight(8.8, -9.2) + .2, -9.2), .34, 67, logs);
     growLog(V(-6.2, groundHeight(-6.2, -1.6) + .08, -1.6), V(-4.6, groundHeight(-4.6, 1.4) + .1, 1.4), .2, 71, logs, 1);
+    growFallenBranches(logs, forestRandom(5519), (x, z) => Math.hypot((x + .18) / 2.55, (z + .55) / 3.45) < 1.25 || (streamMask(z) > 0 && streamDistance(x, z) < 0.8) || (z > 1.6 && Math.abs(x) < 1.6));
     const logMesh = new THREE.Mesh(logs.build(), createBarkMaterial(light, { key: 'logs', color: '#7a6d58', moss: 0.6, upMoss: 1 }));
     logMesh.name = 'forest-fallen-wood'; logMesh.castShadow = true; logMesh.receiveShadow = true;
     this.scene.add(logMesh); this.solidSurfaces.push(logMesh);
@@ -279,7 +406,21 @@ export class ForestEngine implements LiveSceneEngine {
     this.scene.add(stones); this.solidSurfaces.push(stones.children[0]);
     this.addWater(light);
     this.scene.add(createFloatingLeaves(light, 811));
-    const undergrowth = createUndergrowth(light, 4411);
+    const undergrowth = createUndergrowth(light, 4411, layout.slice(0, 12).map(([x, z, , radius]) => [x, z, radius] as const));
+    for (const layer of [...undergrowth.group.children]) {
+      const depth = FOREST_CHUNKS[layer.name];
+      if (!(layer instanceof THREE.InstancedMesh) || depth === undefined) continue;
+      undergrowth.group.remove(layer);
+      const layers = layer.name === 'forest-litter' ? splitByDistance(layer, LITTER_FAR, litterLeafGeometry(0.1, 3, 2))
+        : layer.name === 'forest-ferns-far' ? splitByDistance(layer, FERN_FAR, farFrondGeometry(FERN_PINNAE.far))
+        : layer.name === 'forest-grass' ? splitByDistance(layer, GRASS_FAR, grassClumpGeometry(GRASS_CLUMP.blades, GRASS_CLUMP.seed, 2)) : [layer];
+      for (const part of layers) {
+        // Litter by the seat wraps round it, mostly under and beside the view: finer pieces cull it.
+        const near = layer.name === 'forest-litter' && part.geometry === layer.geometry;
+        const pieces = chunkInstances(part, depth + (near ? 1 : 0), { margin: 0.2, eye: FOREST_EYE, bands: UNDERFOOT, bandDepths: underfootDepths(depth + (near ? 1 : 0)) });
+        undergrowth.group.add(pieces); this.cones.add(pieces, 0.2);
+      }
+    }
     this.scene.add(undergrowth.group);
 
     // Large, physically near leaves frame the sitting place without blocking
@@ -305,6 +446,20 @@ export class ForestEngine implements LiveSceneEngine {
     this.addBirds(light);
     this.addDirectShafts();
     this.addMotes(light);
+  }
+
+  /**
+   * A coarser copy of `full` drawn only by the pool's mirror, which sees it
+   * upside down through moving ripples: same surface and material, fewer
+   * triangles. It never casts shadows and stays hidden in the main view.
+   */
+  private addMirrorStandIn(full: THREE.Object3D, mesh: THREE.Mesh, name: string, depth: number, margin: number, bands?: number[]) {
+    mesh.name = name; mesh.receiveShadow = true; mesh.castShadow = false;
+    const standIn = chunkMesh(mesh, depth, { margin, eye: FOREST_EYE, bands, bandDepths: bands && OVERHEAD_DEPTHS });
+    mesh.geometry.dispose();
+    standIn.visible = false;
+    this.scene.add(standIn); this.cones.add(standIn, margin);
+    this.mirrorSwaps.push([full, standIn]);
   }
 
   /** Audit the actual lazily-created shadow FBO after Three allocates it. */
@@ -361,14 +516,49 @@ export class ForestEngine implements LiveSceneEngine {
     configureForestReflectionTarget(this.renderer, this.reflection.getRenderTarget(), this.targetPolicy);
     const material = this.reflection.material as THREE.ShaderMaterial;
     this.waterUniforms = material.uniforms;
-    // Small litter and grass never reach the mirror image: skip them there.
-    const render = this.reflection.onBeforeRender.bind(this.reflection);
-    this.reflection.onBeforeRender = (...args: Parameters<THREE.Object3D['onBeforeRender']>) => {
-      const hidden = this.scene.children.filter((object) => object.name === 'forest-undergrowth' && object.visible);
-      const inner: THREE.Object3D[] = [];
-      for (const group of hidden) for (const child of group.children) if (child.name !== 'forest-ferns-near' && child.visible) { child.visible = false; inner.push(child); }
-      try { render(...args); } finally { for (const child of inner) child.visible = true; }
-    };
+    // The pool samples its mirror only where it shows on screen, and the brook
+    // reuses it just above the lip (higher up it reflects analytically). The
+    // mirror renders only that part of its image, and only what can reach it.
+    this.reflection.updateMatrixWorld(true);
+    const pool = this.reflection.geometry.boundingBox ?? (this.reflection.geometry.computeBoundingBox(), this.reflection.geometry.boundingBox!);
+    const footprint = [0, 1, 2, 3].map((i) => V(i & 1 ? pool.max.x : pool.min.x, i & 2 ? pool.max.y : pool.min.y, 0).applyMatrix4(this.reflection.matrixWorld));
+    const lip: THREE.Vector3[] = [];
+    for (const z of [-4.05, -3.65, -3.25]) for (const side of [-0.75, 0.75]) for (const y of [WATER_LEVEL, WATER_LEVEL + 0.14]) lip.push(V(streamX(z) + side, y, z));
+    const mirror = new MirrorCulling({ level: WATER_LEVEL, footprint, above: lip, margin: 0.08 });
+    const isWater = (object: THREE.Object3D) => { for (let o: THREE.Object3D | null = object; o; o = o.parent) if (o === this.reflection) return true; return false; };
+    // The mirror image changes only when the view turns or the wind moves the
+    // trees. Each refresh deals what the mirror sees into MIRROR_PARTS slices
+    // of about equal triangle count, drawn one per animated frame into a second
+    // target that replaces the shown one when complete (15 refreshes a second
+    // at 60 fps, as before; sway seen through moving ripples reads the same as at 60 Hz).
+    // The first frame, a resize or a scene time out of order draw a whole
+    // image at once.
+    const own = this.reflection.getRenderTarget();
+    const back = new THREE.WebGLRenderTarget(own.width, own.height, { samples: 0, type: own.texture.type });
+    back.texture.generateMipmaps = own.texture.generateMipmaps;
+    configureForestReflectionTarget(this.renderer, back, this.targetPolicy, 'reflection-back');
+    if (back.texture.type !== own.texture.type) {
+      // The second allocation fell back to bytes: both images share one format.
+      own.dispose();
+      configureForestReflectionTarget(this.renderer, own, this.targetPolicy, 'reflection-byte-match');
+    }
+    this.rollingMirror = new RollingMirror(this.reflection, {
+      back, parts: MIRROR_PARTS, clipBias: 0.003, time: () => this.time, culling: mirror, cones: this.cones, keep: isWater,
+      // The look spring turns at most about 0.2 rad/s: an image is shown at most 7 frames after its view was taken.
+      turnMargin: 0.1,
+      around: (render) => {
+        // Small litter and grass never reach the mirror image: skip them there.
+        const hidden = this.scene.children.filter((object) => object.name === 'forest-undergrowth' && object.visible);
+        const inner: THREE.Object3D[] = [];
+        for (const group of hidden) for (const child of group.children) if (child.name !== 'forest-ferns-near' && child.visible) { child.visible = false; inner.push(child); }
+        for (const [full, standIn] of this.mirrorSwaps) { full.visible = false; standIn.visible = true; }
+        try { render(); } finally {
+          for (const child of inner) child.visible = true;
+          for (const [full, standIn] of this.mirrorSwaps) { full.visible = true; standIn.visible = false; }
+        }
+        this.canvas.dataset.mirror = JSON.stringify({ ...mirror.report, ...this.rollingMirror?.report });
+      },
+    });
     this.scene.add(this.reflection);
   }
 
@@ -387,6 +577,19 @@ export class ForestEngine implements LiveSceneEngine {
     for (const side of [-1, 1]) { const eye = new THREE.Mesh(new THREE.SphereGeometry(.012, 8, 6), eyeMat); eye.position.set(side * .052, .135, .12); bird.add(eye); }
     const tail = new THREE.Mesh(new THREE.ConeGeometry(.05, .22, 6), bodyMat); tail.rotation.x = -1.25; tail.position.set(0, -.03, -.2); tail.scale.set(1, 1, .35); bird.add(tail);
     for (const side of [-.034, .034]) { const leg = new THREE.Mesh(new THREE.CylinderGeometry(.006, .004, .08, 5), eyeMat); leg.position.set(side, -.12, .01); bird.add(leg); }
+    // Nine parts, three materials: one draw per material (same triangles, baked into the bird's frame).
+    const parts = new Map<THREE.Material, THREE.BufferGeometry[]>();
+    for (const part of [...bird.children] as THREE.Mesh[]) {
+      part.updateMatrix();
+      const material = part.material as THREE.Material;
+      if (!parts.has(material)) parts.set(material, []);
+      parts.get(material)!.push(part.geometry.clone().applyMatrix4(part.matrix));
+      part.geometry.dispose(); bird.remove(part);
+    }
+    for (const [material, geometries] of parts) {
+      bird.add(new THREE.Mesh(mergeGeometries(geometries), material));
+      geometries.forEach((geometry) => geometry.dispose());
+    }
     bird.scale.setScalar(.62);
     bird.position.set(x, logTop + .12 * .62, z); bird.rotation.y = .65;
     bird.traverse((object) => { object.castShadow = true; object.receiveShadow = true; });
@@ -414,21 +617,49 @@ export class ForestEngine implements LiveSceneEngine {
     }
   }
 
+  /**
+   * Dust, pollen and spores drifting through the sun shafts: they glow only
+   * inside a shaft, brightest looking into the sun (forward scattering), and
+   * the nearest few blur into soft discs. Slow, unsynchronised drift.
+   */
   private addMotes(light: ForestLightUniforms) {
+    const random=forestRandom(6151);
     const pos:number[]=[], phase:number[]=[];
-    for(let i=0;i<160;i++){pos.push((this.rng()-.5)*14,this.rng()*5+.4,1.5-this.rng()*22);phase.push(this.rng()*6.28);}
+    const shafts=[[0.35,-1.0],[2.4,-8.6],[-3.4,-12.8],[1.0,1.1],[-1.6,1.9],[1.9,2.6],[5.6,-16.5],[-1.0,-21.5]];
+    for(let i=0;i<900;i++){
+      // Most motes start inside a canopy gap's column of light; the rest anywhere near the seat.
+      let x:number,y:number,z:number;
+      if(i<640){
+        const [gx,gz]=shafts[i%shafts.length];const h=random()*6+.2;
+        x=gx+(random()-.5)*2.2+SUN_DIRECTION.x/SUN_DIRECTION.y*h;z=gz+(random()-.5)*2.2+SUN_DIRECTION.z/SUN_DIRECTION.y*h;y=h;
+      }else{x=(random()-.5)*9;y=random()*3.2+.3;z=3.6-random()*12;}
+      pos.push(x,y,z);phase.push(random()*6.28);
+    }
     const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('phase',new THREE.Float32BufferAttribute(phase,1));
     const mat=new THREE.ShaderMaterial({transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,
-      uniforms:{time:this.clock,uForestCookie:light.uForestCookie,uForestCookieRect:light.uForestCookieRect,uForestSun:light.uForestSun},
-      vertexShader:`uniform float time;attribute float phase;varying float fade;${GLSL_CANOPY_LIGHT}
-        void main(){vec3 p=position;p.x+=sin(time*.05+phase)*.4;p.y+=sin(time*.07+phase*1.3)*.25;p.z+=cos(time*.045+phase)*.35;
-        vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;gl_PointSize=clamp(16./-mv.z,1.,2.4);
-        fade=forestCanopyCookie(p)*(.35+.65*pow(max(0.,sin(phase*3.+time*.21)),2.));}`,
-      fragmentShader:`varying float fade;void main(){float a=1.-smoothstep(.1,.5,length(gl_PointCoord-.5));gl_FragColor=vec4(vec3(2.4,2.1,1.5)*a*fade,1.);
+      uniforms:{time:this.clock,uForestCookie:light.uForestCookie,uForestCookieRect:light.uForestCookieRect,uForestSun:light.uForestSun,uPixel:{value:1}},
+      vertexShader:`uniform float time;uniform float uPixel;attribute float phase;varying float fade;varying float soft;${GLSL_CANOPY_LIGHT}
+        void main(){vec3 p=position;
+          // A few centimetres a second: slow loops plus a faint updraft in the warm shafts.
+          float t=time+phase*40.;
+          p+=vec3(sin(t*.043+phase)*.45+sin(t*.11+phase*2.)*.08,mod(t*.012+phase*.3,1.)*.5-.25+sin(t*.07+phase*1.3)*.18,cos(t*.037+phase)*.4+cos(t*.13+phase*3.)*.07);
+          vec4 mv=modelViewMatrix*vec4(p,1.);gl_Position=projectionMatrix*mv;
+          float dist=-mv.z;
+          // A 1-3 mm mote; out-of-focus close to the eye, where it spreads into a dim disc.
+          float size=(0.004+0.003*fract(phase*7.1))*projectionMatrix[1][1]*uPixel*0.5/dist*800.;
+          float blur=smoothstep(2.2,.5,dist)*14.;
+          gl_PointSize=clamp(size+blur,1.3,18.);
+          soft=clamp(blur/(size+blur),0.,1.);
+          vec3 view=normalize(p-cameraPosition);
+          float forward=pow(max(dot(view,uForestSun),0.),5.)*3.+.35;
+          float glint=.4+.6*pow(max(0.,sin(phase*3.+time*.31)),3.);
+          fade=forestCanopyCookie(p)*forward*glint*smoothstep(.4,3.,dist+.8)*mix(1.,.12,soft)/max(1.,gl_PointSize*gl_PointSize/9.);}`,
+      fragmentShader:`varying float fade;varying float soft;void main(){float r=length(gl_PointCoord-.5);float a=1.-smoothstep(mix(.12,.38,soft),.5,r);gl_FragColor=vec4(vec3(4.4,3.7,2.7)*a*fade,1.);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
     });
+    this.moteMaterial=mat;
     const motes=new THREE.Points(g,mat);motes.name='forest-sunlit-motes';motes.frustumCulled=false;this.scene.add(motes);
   }
 
@@ -459,6 +690,7 @@ export class ForestEngine implements LiveSceneEngine {
     // Preserve the near pool + canopy in narrow folded screens, without zooming into a trunk.
     this.camera.fov=this.camera.aspect<.8?66:this.camera.aspect>2?45:55;this.camera.updateProjectionMatrix();
     this.canvas.dataset.dpr=String(this.renderer.getPixelRatio());
+    if(this.moteMaterial)this.moteMaterial.uniforms.uPixel.value=this.renderer.getPixelRatio()*next.height/800;
   }
 
   renderFrame(dt:number){
@@ -544,7 +776,7 @@ export class ForestEngine implements LiveSceneEngine {
     for(const m of materials){for(const value of Object.values(m))if(value instanceof THREE.Texture)textures.add(value);m.dispose();}
     geometries.forEach(g=>g.dispose());textures.forEach(t=>t.dispose());
     this.post?.dispose();this.post=null;
-    this.reflection?.getRenderTarget().dispose();this.resources.forEach(r=>r.dispose());
+    this.reflection?.getRenderTarget().dispose();this.rollingMirror?.dispose();this.resources.forEach(r=>r.dispose());
     this.renderer.renderLists.dispose();this.renderer.dispose();this.renderer.forceContextLoss();this.scene.clear();
     this.canvas.dataset.disposed='true';
     this.canvas.dataset.disposeFinishedAt=String(performance.now());

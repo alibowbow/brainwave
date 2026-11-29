@@ -28,6 +28,12 @@ export interface RoofSpec {
   /** How far in from the eave the visible underside extends (m); Infinity = whole roof. */
   soffit?: number;
   detail?: number;
+  /**
+   * Real tile relief (m): convex cover rows standing over concave pan channels
+   * in the geometry, aligned with the end tiles. 0 (default) keeps the flat
+   * shaded surface. Raise `detail` so each row gets a few vertices.
+   */
+  corrugate?: number;
 }
 
 export interface RoofMaterials {
@@ -143,7 +149,17 @@ export function buildRoof(spec: RoofSpec, materials: RoofMaterials) {
   const row = spec.row ?? .3, thickness = spec.thickness ?? .34, soffit = Math.min(spec.soffit ?? Infinity, D);
   const detail = spec.detail ?? 1;
   const slopeLength = Math.hypot(D, spec.ridgeY - spec.eaveY) / D;
-  const nu = Math.ceil(W * 2 / .25 * detail), nv = Math.ceil(D / .3 * detail);
+  // Corrugated tiles need about four vertices per row across the slope; rows along it stay coarse.
+  const nu = spec.corrugate ? Math.ceil(W * 2 / ((spec.row ?? .3) / 4)) : Math.ceil(W * 2 / .25 * detail), nv = Math.ceil(D / .3 * detail);
+  const corrugate = spec.corrugate ?? 0;
+  // Cover rows centred on the end tiles (one row pitch apart from each eave corner).
+  const relief = (across: number) => {
+    if (!corrugate) return 0;
+    const local = ((across / row) % 1 + 1) % 1 - 0.5;
+    const cover = Math.sqrt(Math.max(0, 1 - (local / 0.26) ** 2));
+    return (Math.max(cover, 0.35 * (Math.abs(local) * 2 - 1) + 0.12) - 0.3) * corrugate;
+  };
+  const tileX = (x: number) => corrugate ? x + W : x, tileZ = (z: number) => corrugate ? z + D : z;
 
   // Upper (tiled) and lower (soffit) surfaces for the four slopes.
   const top = grid(), under = grid();
@@ -152,16 +168,16 @@ export function buildRoof(spec: RoofSpec, materials: RoofMaterials) {
     const face = (drop: number, vMax: number, target: Grid, flip: boolean) => addGrid(target, nu, Math.max(2, Math.ceil(nv * vMax / D)), (iu, iv) => {
       const v = iv / Math.max(2, Math.ceil(nv * vMax / D)) * vMax, u = iu / nu * 2 - 1;
       const x = u * (W - Math.min(v, xg)), z = side * (D - v);
-      return { p: point(x, z, v, drop), uv: [x, v * slopeLength] };
+      return { p: point(x, z, v, drop - (target === top ? relief(x + W) : 0)), uv: [tileX(x), v * slopeLength] };
     }, side > 0 ? !flip : flip);
     face(0, D, top, false);
     face(thickness, soffit, under, true);
     // Hipped end slopes.
-    const nEnd = Math.ceil(D * 2 / .25 * detail), nvEnd = Math.max(2, Math.ceil(xg / .3 * detail));
+    const nEnd = spec.corrugate ? Math.ceil(D * 2 / ((spec.row ?? .3) / 4)) : Math.ceil(D * 2 / .25 * detail), nvEnd = Math.max(2, Math.ceil(xg / .3 * detail));
     const end = (drop: number, vMax: number, target: Grid, flip: boolean) => addGrid(target, nEnd, nvEnd, (iu, iv) => {
       const v = iv / nvEnd * Math.min(xg, vMax), u = iu / nEnd * 2 - 1;
       const z = u * (D - v), x = side * (W - v);
-      return { p: point(x, z, v, drop), uv: [z, v * slopeLength] };
+      return { p: point(x, z, v, drop - (target === top ? relief(z + D) : 0)), uv: [tileZ(z), v * slopeLength] };
     }, side > 0 ? flip : !flip);
     end(0, xg, top, false);
     end(thickness, soffit, under, true);

@@ -80,18 +80,19 @@ export function configureForestReflectionTarget(
   renderer: TargetRenderer,
   target: THREE.WebGLRenderTarget,
   policy: ForestTargetPolicy,
+  label = 'reflection',
 ) {
   // Reflector r186 creates its CPU-side target as HalfFloat, without allocating GL storage.
   target.texture.type = policy.halfFloatEnabled ? THREE.HalfFloatType : THREE.UnsignedByteType;
   target.texture.internalFormat = null;
-  let result = checkForestFramebuffer(renderer, target, 'reflection', policy.checks);
+  let result = checkForestFramebuffer(renderer, target, label, policy.checks);
   if (!result.complete && target.texture.type === THREE.HalfFloatType) {
     // A real failed allocation must be disposed before allocating a different format.
     target.dispose();
     useByteTargets(policy);
     target.texture.type = THREE.UnsignedByteType;
     target.texture.internalFormat = null;
-    result = checkForestFramebuffer(renderer, target, 'reflection-byte-fallback', policy.checks);
+    result = checkForestFramebuffer(renderer, target, `${label}-byte-fallback`, policy.checks);
   }
   if (!result.complete) throw new Error('Forest reflection framebuffer is incomplete.');
   return result;

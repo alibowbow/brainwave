@@ -14,6 +14,8 @@ export function buildCafeShelves(m: ShelfMaterials): {
   group: THREE.Group;
   materials: THREE.Material[];
   textures: THREE.Texture[];
+  /** The glazes: they shade in object space, so their pieces must keep their own transforms. */
+  glazes: THREE.Material[];
 } {
   const group = new THREE.Group();
   group.name = 'Asymmetrical cafe service shelves';
@@ -192,5 +194,5 @@ export function buildCafeShelves(m: ShelfMaterials): {
   leaves.castShadow = leaves.receiveShadow = true;
   group.add(leaves);
   group.userData.provenance = 'Original procedural shelf geometry; no external assets.';
-  return { group, materials, textures };
+  return { group, materials, textures, glazes: [stone, cream, umber] };
 }

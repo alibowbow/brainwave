@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { LiveSceneEngine, LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import { LiveSceneHost } from '../../liveScene/liveSceneHost';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import { buildMountainWorld } from './mountainScene';
 import { buildDeepNightWorld } from './deepScene';
 import { buildLakesideWorld } from './lakesideScene';
@@ -37,6 +38,8 @@ export class NightEngine implements LiveSceneEngine {
   private disposed = false;
   private raf = 0;
   private lastTime = 0;
+  /** The composition the shadow maps were last drawn for. */
+  private shadowLayout = '';
   private elapsed = 0;
   private frameCount = 0;
   private lastInteraction = -Infinity;
@@ -77,6 +80,13 @@ export class NightEngine implements LiveSceneEngine {
     this.composeView();
   }
 
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare() {
+    const recipe = this.recipe;
+    if (!recipe || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(recipe.scene, this.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
+  }
+
   setSize(width: number, height: number, devicePixelRatio: number) {
     this.width = Math.max(1, width);
     this.height = Math.max(1, height);
@@ -97,8 +107,11 @@ export class NightEngine implements LiveSceneEngine {
     this.baseTarget.fromArray(view.target);
     this.camera.position.copy(this.basePosition);
     this.applyView();
-    // Layout may move props (portrait compositions): refresh the shadow maps once.
-    this.renderer.shadowMap.needsUpdate = true;
+    // Layout may move props (portrait compositions): refresh the shadow maps once
+    // when it changes. A resize that keeps the composition (the same portrait or
+    // landscape layout) leaves every caster and light where it was.
+    const layout = JSON.stringify(view);
+    if (layout !== this.shadowLayout) { this.shadowLayout = layout; this.renderer.shadowMap.needsUpdate = true; }
   }
 
   private applyView() {

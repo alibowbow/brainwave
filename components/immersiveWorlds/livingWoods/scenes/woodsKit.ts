@@ -4,6 +4,7 @@ import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeli
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
 import { applyFoliageShading, beforeMain, withNoise, type CanopyLight, type FoliageWind } from '../../shared/render/foliageShading';
 import { seeded } from '../../shared/render/noise';
+import { pmremSteps, type BakeSteps } from '../../shared/render/prepare';
 
 /*
  * Shared building blocks for the four Living Woods worlds: an HDR sky (also
@@ -53,8 +54,10 @@ uniform float uSkyTime;
 uniform vec4 uSkyWall;
 vec3 woodsSky(vec3 d) {
   float h = d.y;
-  float toward = dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), normalize(vec3(uSkyToSun.x, 0.0, uSkyToSun.z) + 1e-5)) * 0.5 + 0.5;
-  vec3 horizon = mix(uSkyHorizonAway, uSkyHorizon, pow(toward, 4.0));
+  // Clamped: rounding can push the cosine just past -1, and pow() of a negative base is NaN on many GPUs.
+  float toward = clamp(dot(normalize(vec3(d.x, 0.0, d.z) + 1e-5), normalize(vec3(uSkyToSun.x, 0.0, uSkyToSun.z) + 1e-5)) * 0.5 + 0.5, 0.0, 1.0);
+  float toward2 = toward * toward;
+  vec3 horizon = mix(uSkyHorizonAway, uSkyHorizon, toward2 * toward2);
   vec3 c = mix(horizon, uSkyZenith, pow(clamp(h, 0.0, 1.0), 0.42));
   c = mix(c, uSkyGround, smoothstep(0.0, -0.15, h));
   float mu = dot(d, uSkyToSun);
@@ -69,7 +72,8 @@ vec3 woodsSky(vec3 d) {
   }
   c += uSkySun * smoothstep(uSkySunCos, uSkySunCos + 0.0002, mu);
   if (uSkyWall.w > 0.0) {
-    float az = atan(d.z, d.x);
+    // atan(0, 0) is undefined (NaN on some GPUs) straight up or down.
+    float az = atan(d.z, abs(d.x) + abs(d.z) > 1e-6 ? d.x : 1e-6);
     // Crowns along the top edge, faint trunks below: a far forest, not a mountain range.
     float edge = uSkyWall.w * (0.8 + 0.2 * bwNoise(vec3(az * 2.6, 0.0, 1.7)) + 0.1 * bwNoise(vec3(az * 14.0, 2.0, 0.0))
       + 0.07 * bwNoise(vec3(az * 47.0, 5.0, 0.0)) + 0.05 * bwNoise(vec3(az * 150.0, h * 60.0, 3.0)));
@@ -124,12 +128,37 @@ export function createSky(o: SkyOptions, radius = 150) {
  * prefiltered by PMREM: soft directional ambient plus glossy reflections.
  */
 export function bakeEnvironment(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sky: SkyOptions, options: { intensity: number; canopy?: { color: THREE.Color; cover: number } }) {
+  const probe = environmentProbe(sky, options);
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const target = pmrem.fromScene(probe, 0.03, 0.1, 100);
+  pmrem.dispose();
+  releaseProbe(probe);
+  scene.environment = target.texture;
+  scene.environmentIntensity = options.intensity;
+  return target;
+}
+
+/** bakeEnvironment as bake steps, with the same result: the probe scene is compiled before its capture (see pmremSteps). */
+export function* environmentSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sky: SkyOptions, options: { intensity: number; canopy?: { color: THREE.Color; cover: number } }): BakeSteps<THREE.WebGLRenderTarget> {
+  const probe = environmentProbe(sky, options);
+  let target: THREE.WebGLRenderTarget;
+  try {
+    // A sky dome is cheap to draw: no separate warm-up of the filter programs.
+    target = yield* pmremSteps(renderer, probe, 0.03, 0.1, 100, { warm: false });
+  } finally {
+    releaseProbe(probe);
+  }
+  scene.environment = target.texture;
+  scene.environmentIntensity = options.intensity;
+  return target;
+}
+
+function environmentProbe(sky: SkyOptions, options: { canopy?: { color: THREE.Color; cover: number } }) {
   const probe = new THREE.Scene();
   const skyMesh = new THREE.Mesh(new THREE.SphereGeometry(40, 48, 24), createSkyMaterial(sky));
   probe.add(skyMesh);
-  let roof: THREE.Mesh | null = null;
   if (options.canopy) {
-    roof = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({
+    const roof = new THREE.Mesh(new THREE.SphereGeometry(30, 48, 24), new THREE.ShaderMaterial({
       side: THREE.BackSide, transparent: true, depthWrite: false,
       uniforms: { uColor: { value: c3(options.canopy.color) }, uCover: { value: options.canopy.cover } },
       vertexShader: 'varying vec3 vDir; void main(){ vDir = position; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -140,13 +169,11 @@ void main(){ vec3 d = normalize(vDir); float leaf = smoothstep(-0.1, 0.25, d.y) 
     }));
     probe.add(roof);
   }
-  const pmrem = new THREE.PMREMGenerator(renderer);
-  const target = pmrem.fromScene(probe, 0.03, 0.1, 100);
-  pmrem.dispose();
+  return probe;
+}
+
+function releaseProbe(probe: THREE.Scene) {
   probe.traverse(object => { if (object instanceof THREE.Mesh) { object.geometry.dispose(); (object.material as THREE.Material).dispose(); } });
-  scene.environment = target.texture;
-  scene.environmentIntensity = options.intensity;
-  return target;
 }
 
 // ---- Directional key light ------------------------------------------------------------------------
@@ -166,6 +193,43 @@ export function createSun(scene: THREE.Scene, o: { toSun: THREE.Vector3; color: 
   return sun;
 }
 
+/**
+ * three.js PCF shadows take five taps rotated per pixel by interleaved gradient
+ * noise: every penumbra is a fixed dither that reads as grain on a phone and
+ * crawls over swaying grass. This swaps, for the materials under `root`, that
+ * filter for a 3x3 tent of hardware-filtered taps: smooth, noise-free edges of
+ * the same width. Untouched if the chunk ever changes shape.
+ */
+export function smoothShadows(root: THREE.Object3D) {
+  const dithered = /float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;\s*shadow = \([\s\S]*?\) \* 0\.2;/;
+  const chunk = THREE.ShaderChunk.shadowmap_pars_fragment;
+  if (!dithered.test(chunk)) return;
+  const smooth = chunk.replace(dithered, `vec2 bwTap = texelSize * max( shadowRadius, 1.0 ) * 0.5;
+				shadow = 0.0;
+				for ( int bwX = -1; bwX <= 1; bwX ++ ) {
+					for ( int bwY = -1; bwY <= 1; bwY ++ ) {
+						float bwW = ( bwX == 0 ? 2.0 : 1.0 ) * ( bwY == 0 ? 2.0 : 1.0 );
+						shadow += bwW * texture( shadowMap, vec3( shadowCoord.xy + vec2( float( bwX ), float( bwY ) ) * bwTap, shadowCoord.z ) );
+					}
+				}
+				shadow *= 0.0625;`);
+  const done = new Set<THREE.Material>();
+  root.traverse((object) => {
+    const materials = (object as THREE.Mesh).material;
+    for (const material of Array.isArray(materials) ? materials : materials ? [materials] : []) {
+      if (done.has(material) || !(material as THREE.MeshStandardMaterial).isMeshStandardMaterial) continue;
+      done.add(material);
+      const previous = material.onBeforeCompile;
+      material.onBeforeCompile = (shader, renderer) => {
+        previous.call(material, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace('#include <shadowmap_pars_fragment>', smooth);
+      };
+      const base = material.customProgramCacheKey.bind(material);
+      material.customProgramCacheKey = () => `${base()}|lw-soft-shadow`;
+    }
+  });
+}
+
 // ---- Volume: mist and canopy shafts ---------------------------------------------------------------
 
 export interface VolumeOptions {
@@ -181,10 +245,19 @@ export interface VolumeOptions {
   mist?: [number, number, number, number];
   anisotropy?: number;
   steps?: number;
+  /** Distances (metres) over which the medium fades in from the viewer, keeping the near field crisp. */
+  clear?: [number, number];
+  /**
+   * Mist banks at chosen distances: [distance, width, density, thickness] each (up to 3), added to
+   * the ground mist where a ray passes that far from the viewer (layers of mist between tree rows).
+   * Thickness is the e-folding height in metres above the haze base.
+   */
+  banks?: Array<[number, number, number, number]>;
 }
 
 export function createWoodsVolume(o: VolumeOptions): VolumeEffect {
   const steps = Math.min(40, o.steps ?? 28);
+  const banks = (o.banks ?? []).slice(0, 3);
   const fragmentShader = /* glsl */ `
 ${VOLUME_PRELUDE}
 ${GLSL_NOISE}
@@ -195,6 +268,7 @@ uniform vec3 uVolAmbient;
 uniform vec4 uVolHaze;
 uniform vec4 uVolMist;
 uniform float uVolG;
+${banks.length ? `uniform vec4 uVolBanks[${banks.length}];` : ''}
 void main() {
   vec3 ro, rd; float surface;
   bwSceneRay(vUv, ro, rd, surface);
@@ -218,7 +292,17 @@ void main() {
     float haze = uVolHaze.x * exp(-max(height, 0.0) * uVolHaze.y);
     float mist = uVolMist.x * exp(-max(height, 0.0) / max(uVolMist.y, 0.05))
       * smoothstep(0.2, 0.8, bwValue(p * uVolMist.z + vec3(uTime * uVolMist.w, 0.0, uTime * uVolMist.w * 0.6)));
+    ${banks.length ? `{
+      float bankNoise = smoothstep(0.25, 0.75, bwValue(p * 0.09 + vec3(uTime * 0.012, 0.0, 3.0)));
+      for (int b = 0; b < ${banks.length}; b++) {
+        vec4 bank = uVolBanks[b];
+        // Squared by multiplication: pow() of the negative offsets nearer than the bank is NaN on many GPUs.
+        float bankOffset = (length(p.xz - ro.xz) - bank.x) / bank.y;
+        mist += bank.z * exp(-bankOffset * bankOffset) * exp(-max(height, 0.0) / bank.w) * (0.45 + 0.55 * bankNoise);
+      }
+    }` : ''}
     float density = (haze + mist) * (0.7 + 0.3 * bwValue(p * 0.21 + vec3(0.0, uTime * 0.015, uTime * 0.02)));
+    ${o.clear ? `density *= smoothstep(${o.clear[0].toFixed(3)}, ${o.clear[1].toFixed(3)}, t);` : ''}
     float sun = bwCanopy(p);
     vec3 radiance = uVolSun * phase * sun + uVolAmbient;
     float stepT = exp(-density * dt);
@@ -239,6 +323,7 @@ void main() {
       uVolHaze: { value: new THREE.Vector4(...o.haze) },
       uVolMist: { value: new THREE.Vector4(...mist) },
       uVolG: { value: o.anisotropy ?? 0.6 },
+      ...(banks.length ? { uVolBanks: { value: banks.map(b => new THREE.Vector4(...b)) } } : {}),
     },
   });
   return { material };
@@ -399,7 +484,9 @@ roughnessFactor = mix(roughnessFactor, 0.22, floorWet * (1.0 - floorMoss * 0.7))
     vec3 r1 = cross(sy, normal), r2 = cross(normal, sx);
     float det = dot(sx, r1);
     vec2 dh = vec2(dFdx(floorCarpetH), dFdy(floorCarpetH)) * fade;
-    normal = normalize(abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2));
+    vec3 bumped = abs(det) * normal - sign(det) * (dh.x * r1 + dh.y * r2);
+    // Degenerate screen derivatives (a sliver seen edge-on) keep the normal instead of NaN.
+    normal = dot(bumped, bumped) > 1e-30 ? normalize(bumped) : normal;
   }` : ''}
 }`);
   };
@@ -571,4 +658,48 @@ export function scatter(count: number, seed: number, sample: (random: Random) =>
     if (p) result.push(p);
   }
   return result;
+}
+
+// ---- Dew and rain beads --------------------------------------------------------------------------
+
+/**
+ * Water beads on blades and leaves (chain after applyFoliageShading with translucency): each
+ * small cell may hold a droplet whose tiny sphere mirrors the sun toward the viewer. The glint
+ * uses the direct sun after canopy and shadow-map visibility, so beads in shade stay dark, peaks
+ * with Fresnel when looking toward the sun, twinkles as wind moves the blades, and fades where
+ * cells would shrink below a pixel. One hash and a few ALU per fragment.
+ */
+export function applyDewGlints<T extends THREE.MeshStandardMaterial>(material: T, o: { key: string; toSun: THREE.Vector3; cells?: number; cover?: number; strength?: number;
+  /** Cells per pixel over which beads fade out (default [0.35, 1.1]); lower keeps every bead a few pixels wide (no sub-pixel sparkle). */
+  fade?: [number, number] }): T {
+  const previous = material.onBeforeCompile;
+  const toSun = o.toSun.clone().normalize();
+  material.onBeforeCompile = (shader, renderer) => {
+    previous.call(material, shader, renderer);
+    const marker = '// Thin leaves pass sunlight through to the shaded side';
+    if (!shader.fragmentShader.includes(marker)) return;
+    shader.fragmentShader = beforeMain(shader.fragmentShader, `${withNoise(shader.fragmentShader)}
+vec3 bwDewSun = vec3(0.0);`)
+      .replace(marker, `bwDewSun = directLight.color;\n\t\t\t${marker}`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+{
+  vec3 dewCellP = vBwWorld * ${(o.cells ?? 70).toFixed(2)};
+  vec3 dewCell = floor(dewCellP);
+  vec3 dewHash = bwHash3(dewCell + 17.0);
+  vec3 dewLocal = fract(dewCellP) - (0.25 + 0.5 * dewHash);
+  float dewFoot = length(fwidth(dewCellP));
+  float dewBead = step(1.0 - ${(o.cover ?? 0.3).toFixed(3)}, dewHash.z) * (1.0 - smoothstep(0.18, 0.32, length(dewLocal) / max(1.0, dewFoot * 0.6)));
+  vec3 dewV = normalize(cameraPosition - vBwWorld);
+  vec3 dewL = vec3(${toSun.x.toFixed(4)}, ${toSun.y.toFixed(4)}, ${toSun.z.toFixed(4)});
+  vec3 dewHalf = dewV + dewL;
+  float dewVH = saturate(dot(dewV, dewHalf * inversesqrt(max(dot(dewHalf, dewHalf), 1e-8))));
+  // A bead is a tiny sphere: some facet always faces the half vector; grazing (back-lit) views reflect most.
+  float dewFresnel = 0.04 + 0.96 * pow(1.0 - dewVH, 3.0);
+  float dewNear = 1.0 - smoothstep(${(o.fade?.[0] ?? 0.35).toFixed(3)}, ${(o.fade?.[1] ?? 1.1).toFixed(3)}, dewFoot);
+  reflectedLight.directSpecular += bwDewSun * dewBead * dewFresnel * dewNear * ${(o.strength ?? 6).toFixed(3)} * (0.4 + 0.6 * dewHash.x);
+}`);
+  };
+  const base = material.customProgramCacheKey.bind(material);
+  material.customProgramCacheKey = () => `${base()}|lw-dew-v1|${o.key}`;
+  return material;
 }

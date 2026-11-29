@@ -244,6 +244,14 @@ export default function App() {
   const changeNatureScene = (id: NatureSceneId) => { invalidateSceneState(); setNatureSceneId(id); };
   const [soundPlayback, setSoundPlayback] = useState<SoundPlaybackSnapshot>({});
   useEffect(() => engine.onPlaybackState(setSoundPlayback), [engine]);
+  // Intent on a card, or an opened session screen, fetches what playing that world needs.
+  const prefetch = useMemo(() => import('./components/immersiveWorlds/prefetchWorld'), []);
+  useEffect(() => {
+    let stop: (() => void) | undefined, live = true;
+    prefetch.then(module => { if (live) stop = module.watchWorldIntent(); }, () => {});
+    return () => { live = false; stop?.(); };
+  }, [prefetch]);
+  useEffect(() => { if (viewMode === 'config') prefetch.then(module => module.prefetchWorld(sessionWorldId), () => {}); }, [prefetch, sessionWorldId, viewMode]);
   const endTimeRef = useRef<number | null>(null);
   const runStartRef = useRef<number | null>(null);
   const playedMsRef = useRef(0);

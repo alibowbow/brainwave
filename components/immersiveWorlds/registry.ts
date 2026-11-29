@@ -48,15 +48,29 @@ export function createWorldRegistry(loaders: WorldLoaders) {
     if (!isWorldId(id) || isProtectedWorldId(id)) throw new Error(`Cannot register immersive world: ${id}`);
   }
   const components = new Map<string, LazyExoticComponent<ComponentType<ImmersiveWorldProps>>>();
+  // One download per world: a prefetch and the later lazy mount share it.
+  // A failed download is forgotten, so the next attempt can retry.
+  const loading = new Map<string, ReturnType<ImmersiveWorldLoader>>();
+  const load = (id: string) => {
+    let pending = loading.get(id);
+    if (!pending) {
+      pending = entries.get(id)!().catch((error) => { loading.delete(id); components.delete(id); throw error; });
+      loading.set(id, pending);
+    }
+    return pending;
+  };
   return {
     has(id: unknown): boolean { return typeof id === 'string' && entries.has(id); },
+    /** Start fetching a world's code without mounting it. */
+    preload(id: unknown) {
+      if (typeof id === 'string' && entries.has(id)) load(id).catch(() => {});
+    },
     get(id: unknown) {
       if (typeof id !== 'string') return undefined;
-      const load = entries.get(id);
-      if (!load) return undefined;
+      if (!entries.has(id)) return undefined;
       let component = components.get(id);
       if (!component) {
-        component = lazy(load);
+        component = lazy(() => load(id));
         components.set(id, component);
       }
       return component;

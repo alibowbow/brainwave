@@ -1,11 +1,17 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { fbm3, noise3, ridged3, seeded } from '../../shared/render/noise';
+import { cacheKey, cachedGeometry } from '../../shared/render/cpuCache';
 
 /* Procedural organic geometry shared by the rain shelters: no primitives left bare. */
 
-/** Faceted, eroded stone normalised to a unit box (scale gives exact extents). */
+/** Faceted, eroded stone normalised to a unit box (scale gives exact extents).
+ * Carved once per page for the same inputs (see cpuCache); each call gets its own copy. */
 export function boulderGeometry(seed: number, detail = 6, flatBase = -0.3) {
+  return cachedGeometry(cacheKey('rain:boulder', seed, detail, flatBase), () => carveBoulder(seed, detail, flatBase));
+}
+
+function carveBoulder(seed: number, detail: number, flatBase: number) {
   const random = seeded(seed * 7919 + 13);
   const base = new THREE.IcosahedronGeometry(1, detail);
   base.deleteAttribute('normal'); base.deleteAttribute('uv');

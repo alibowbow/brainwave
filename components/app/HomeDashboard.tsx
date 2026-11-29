@@ -27,6 +27,7 @@ import { getSoundLabel } from '../../audioOptions';
 import { currentStreak, getAmbienceVisual, getPresetVisual, minutesOnDate } from './catalog';
 import { getAdaptiveRecommendation } from './adaptiveRecommendation';
 import { displayPresetName } from './homeLaunchers';
+import { worldIdForCard } from '../immersiveWorlds/worldCatalog';
 
 export interface LastSessionSummary {
   name: string;
@@ -209,7 +210,7 @@ export const HomeDashboard: React.FC<Props> = ({
         <button type="button" onClick={onCreateCustom}><SlidersHorizontal size={18} /> 직접 조합하기</button>
       </section>
       <section className="home-listening-grid" aria-label="빠른 재생">
-        <article className="home-nature-feature">
+        <article className="home-nature-feature" data-world={`nature:${NATURE_MIXES[0].id}`}>
           <img src={artworkUrl(NATURE_SCENES.rural_summer_night.image)} alt="" width="1000" height="500" />
           <div className="home-nature-copy">
             <span className="home-recording-label">REAL · 직접 녹음한 소리</span>
@@ -226,10 +227,10 @@ export const HomeDashboard: React.FC<Props> = ({
           <h2 id="adaptive-pick-title">{displayPresetName(recommendation.primary.name)}</h2>
           <p className="home-pick-reason">{recommendation.reason}</p>
           <div className="home-pick-actions">
-            <button type="button" onClick={() => onQuickStartPreset(recommendation.primary)}><Play size={16} fill="currentColor" /> {recommendation.primary.defaultDurationMinutes}분 시작</button>
+            <button type="button" data-world={recommendation.primary.id} onClick={() => onQuickStartPreset(recommendation.primary)}><Play size={16} fill="currentColor" /> {recommendation.primary.defaultDurationMinutes}분 시작</button>
             <button type="button" aria-label="추천 루틴 세부 조절" onClick={() => onOpenPreset(recommendation.primary)}><SlidersHorizontal size={18} /></button>
           </div>
-          <div className="home-other-rhythms">{recommendation.alternatives.map((preset) => <button type="button" key={preset.id} onClick={() => onQuickStartPreset(preset)}><span>{displayPresetName(preset.name)}</span><small>{preset.defaultDurationMinutes}분</small><Play size={13} /></button>)}</div>
+          <div className="home-other-rhythms">{recommendation.alternatives.map((preset) => <button type="button" key={preset.id} data-world={preset.id} onClick={() => onQuickStartPreset(preset)}><span>{displayPresetName(preset.name)}</span><small>{preset.defaultDurationMinutes}분</small><Play size={13} /></button>)}</div>
         </aside>
       </section>
 
@@ -363,7 +364,7 @@ export const HomeDashboard: React.FC<Props> = ({
               const emoji = entry.kind === 'ambience' || entry.kind === 'nature' ? entry.source.emoji : null;
 
               return (
-                <article key={entry.id} className="content-auto group relative min-h-[286px] overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-white shadow-md transition-all hover:-translate-y-1 hover:border-slate-600 hover:shadow-xl dark:border-white/10 dark:bg-slate-900">
+                <article key={entry.id} data-world={worldIdForCard(entry.id)} className="content-auto group relative min-h-[286px] overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-white shadow-md transition-all hover:-translate-y-1 hover:border-slate-600 hover:shadow-xl dark:border-white/10 dark:bg-slate-900">
                   <div className={`absolute inset-x-0 top-0 h-[60%] bg-gradient-to-br ${gradient}`} aria-hidden="true">
                     {artwork ? <img src={artworkUrl(artwork)} alt="" loading="lazy" decoding="async" width="1000" height="400" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /> : null}
                     {emoji && !artwork ? <span className="absolute -right-2 top-1/2 -translate-y-1/2 text-[108px] opacity-[0.16]">{emoji}</span> : null}

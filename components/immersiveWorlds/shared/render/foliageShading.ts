@@ -179,7 +179,8 @@ ${options.fragmentHeader ?? ''}
 {
   vec2 bwTexel = vMapUv * vec2(textureSize(map, 0));
   vec2 bwDx = dFdx(bwTexel), bwDy = dFdy(bwTexel);
-  float bwMip = max(0.0, 0.5 * log2(max(dot(bwDx, bwDx), dot(bwDy, bwDy))));
+  // log2(0) is undefined (NaN on some GPUs) where the texel footprint vanishes; it would make alpha NaN.
+  float bwMip = max(0.0, 0.5 * log2(max(max(dot(bwDx, bwDx), dot(bwDy, bwDy)), 1e-12)));
   diffuseColor.a *= 1.0 + bwMip * 0.25;
 }
 #endif`);
@@ -204,15 +205,22 @@ function normalised([x, z]: [number, number]): [number, number] {
  */
 export function layerCanopy(options: { key: string; toSun: THREE.Vector3; height: number; scale: number; cover: number; softness?: number; floor?: number; time: { value: number };
   /** Gaps that light a chosen world point (x, y, z) with a patch of `radius` metres at the leaf layer. */
-  clearings?: Array<{ target: THREE.Vector3; radius: number }> }): CanopyLight {
+  clearings?: Array<{ target: THREE.Vector3; radius: number }>;
+  /**
+   * Optional fine, faster leaf-scale breakup (0 = off, the default): small
+   * dapples that drift and shimmer as individual leaves move. Leaves the
+   * shader unchanged when absent.
+   */
+  flicker?: { amount: number; scale: number; speed: number } }): CanopyLight {
   const toSun = options.toSun.clone().normalize();
+  const flicker = options.flicker && options.flicker.amount > 0 ? options.flicker : null;
   const clearings = (options.clearings ?? []).slice(0, 4).map(({ target, radius }) => {
     const rise = options.height - target.y;
     return new THREE.Vector4(target.x + toSun.x / Math.max(toSun.y, 0.2) * rise, target.z + toSun.z / Math.max(toSun.y, 0.2) * rise, radius, 1);
   });
   while (clearings.length < 4) clearings.push(new THREE.Vector4(0, 0, 1, 0));
   return {
-    key: `layer-${options.key}`,
+    key: `layer-${options.key}${flicker ? '-flicker' : ''}`,
     uniforms: {
       uBwToSun: { value: toSun },
       uBwCanopy: { value: new THREE.Vector4(options.height, options.cover, options.scale, options.softness ?? 0.12) },
@@ -234,7 +242,14 @@ float bwCanopy(vec3 p) {
   // Broad crowns, then leaf-scale holes that breathe slowly with the wind.
   float crowns = bwNoise(vec3(s * uBwCanopy.z, 1.3));
   float leaves = bwNoise(vec3(s * uBwCanopy.z * 3.7 + vec2(sin(t * 0.21), cos(t * 0.17)) * 0.18, 7.1 + t * 0.03));
-  float open = crowns * 0.7 + leaves * 0.3;
+  float open = crowns * 0.7 + leaves * 0.3;${flicker ? `
+  {
+    vec2 fs = s * ${flicker.scale.toFixed(4)};
+    float ft = t * ${flicker.speed.toFixed(4)};
+    float fine = bwNoise(vec3(fs + vec2(sin(ft * 0.7), cos(ft * 0.53)) * 0.6, 2.7 + ft * 0.21)) * 0.65
+      + bwNoise(vec3(fs * 2.3 + vec2(cos(ft * 0.9), sin(ft * 1.1)) * 0.4, 9.1 + ft * 0.37)) * 0.35;
+    open += fine * ${flicker.amount.toFixed(4)};
+  }` : ''}
   for (int i = 0; i < 4; i++) {
     vec4 g = uBwClearing[i];
     if (g.w > 0.0) open = max(open, (uBwCanopy.y + uBwCanopy.w * 1.5) * (1.0 - smoothstep(g.z * 0.45, g.z, distance(s, g.xy))) + leaves * 0.12);

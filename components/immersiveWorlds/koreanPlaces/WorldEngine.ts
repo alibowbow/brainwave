@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import type { SceneContent, WorldId, WorldInteraction } from './types';
 
 type Factory = (renderer: THREE.WebGLRenderer) => SceneContent;
@@ -13,7 +14,12 @@ const factories: Record<WorldId, () => Promise<Factory>> = {
 
 // Only the isolated QA harness calls this, to capture the direct fallback path.
 let qaDirectRendering = false;
-export function configureRenderingQA(options: { direct?: boolean } = {}) { qaDirectRendering = !!options.direct; }
+let qaStartTime = 0;
+/** `startTime` (seconds) lets captures grade a chosen moment of the scene's animation. */
+export function configureRenderingQA(options: { direct?: boolean; startTime?: number } = {}) {
+  qaDirectRendering = !!options.direct;
+  qaStartTime = Math.max(0, options.startTime ?? 0);
+}
 
 /** One renderer per world, transported between player and fullscreen by LiveSceneHost. */
 export class WorldEngine implements LiveSceneEngine {
@@ -43,6 +49,7 @@ export class WorldEngine implements LiveSceneEngine {
     this.contextLost = event => { event.preventDefault(); onLost(); };
     canvas.addEventListener('webglcontextlost', this.contextLost);
     canvas.dataset.world = id;
+    this.time = qaStartTime;
   }
 
   async init() {
@@ -68,6 +75,13 @@ export class WorldEngine implements LiveSceneEngine {
       // rejected import/compile from a retired engine must not tear down its successor.
       if (!this.disposed) throw error;
     }
+  }
+
+  /** Compile the rest (image passes, reflections), settle and upload before the first visible frame. */
+  async prepare() {
+    const content = this.content;
+    if (!content || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(content.scene, content.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
   }
 
   /** HDR is the quality path. Without colour-renderable float targets (or if the

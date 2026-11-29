@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { buildTree, concatGeometries, loftTube } from '../shared/render/treeGeometry';
+import { concatGeometries, loftTube } from '../shared/render/treeGeometry';
+import { cachedTree } from '../shared/render/cachedProcedural';
 import { beforeMain, type CanopyLight } from '../shared/render/foliageShading';
 import { GLSL_NOISE } from '../shared/render/glsl';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../shared/render/hdrPipeline';
@@ -415,7 +416,7 @@ export function buildOlive(spec: OliveSpec): OliveBuild {
     }
     for (const leader of leaders) {
       const reach = (spec.reach ?? 0.9) * range(0.75, 1.15) * leader.reach;
-      const tree = buildTree({
+      const tree = cachedTree({
         seed: spec.seed * 31 + leader.seed, base: leader.base, height: spec.crown * range(0.88, 1.08), radius: leader.radius, form: 'broadleaf',
         lean: [leader.out.x * reach + (lean[0] * 0.5 + crownLean[0]) * leader.lean, leader.out.z * reach + (lean[1] * 0.5 + crownLean[1]) * leader.lean],
         gnarl: spec.gnarl ?? 0.85, flare: 0, buttresses: 0,
@@ -444,7 +445,7 @@ export function mergeCrowns(crowns: Crown[], shrink = 0.9): Crown {
 
 /** A small olive for the grove on the slope, built at the origin for instancing. */
 export function groveOlive(seed: number, cards: number, size: number) {
-  return buildTree({
+  return cachedTree({
     seed, base: new THREE.Vector3(0, -0.1, 0), height: 4.2, radius: 0.16, form: 'broadleaf', lean: [0.4, 0.2], gnarl: 0.9, flare: 0.6, buttresses: 3,
     crownStart: 0.22, limbs: 5, levels: 1, children: 3, spread: 0.5, curl: 0.3, radial: 5, ringsPerMetre: 1.5, flex: 0.5,
     leaves: { cardsPerTwig: cards, size, reach: 0.85, atlasColumns: 4, crownNormals: 0.82, shade: [0.35, 1.05], skyward: 0.3, fill: 0.4 },

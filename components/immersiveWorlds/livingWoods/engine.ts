@@ -6,14 +6,18 @@ import { configureReflectorTarget } from './reflectorCompatibility';
 import type { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import { SubmissionGate } from './submissionGate';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, runBakeNow, runBakeSteps, scenePasses } from '../shared/render/prepare';
+import { nextFrame, releaseObject, runBuildNow, runBuildSteps, stageEvidence, type BuildSteps } from '../shared/render/stagedBuild';
 
-type Builder = (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => WorldContent;
+/** Builds a world at once, or in stages a loader runs a frame apart. */
+type Builder = (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => WorldContent | BuildSteps<WorldContent>;
+const isBuildSteps = (value: WorldContent | BuildSteps<WorldContent>): value is BuildSteps<WorldContent> => typeof (value as BuildSteps<WorldContent>).next === 'function';
 // Each world loads only its own scene code.
 const builders: Record<LivingWorld, () => Promise<Builder>> = {
-  morning: () => import('./scenes/morningPorch').then(module => module.createMorningPorch),
-  rainy: () => import('./scenes/rainyForest').then(module => module.createRainyForest),
-  ancient: () => import('./scenes/ancientForest').then(module => module.createAncientForest),
-  bamboo: () => import('./scenes/bamboo').then(module => module.createBamboo),
+  morning: () => import('./scenes/morningPorch').then(module => module.morningPorchSteps),
+  rainy: () => import('./scenes/rainyForest').then(module => module.rainyForestSteps),
+  ancient: () => import('./scenes/ancientForest').then(module => module.ancientForestSteps),
+  bamboo: () => import('./scenes/bamboo').then(module => module.bambooSteps),
 };
 type QAWindow = Window & { __livingWoodsQAForceByte?: boolean; __livingWoodsQADirect?: boolean };
 let engineSerial = 0;
@@ -60,7 +64,16 @@ export class WoodsEngine implements LiveSceneEngine {
     const build = await builders[this.world]();
     // The host may have released this engine while its scene code loaded.
     if (this.disposed) return;
-    this.content = build(this.scene, this.camera);
+    // A staged world builds a few stages a frame apart, so building never
+    // holds the page; a build stopped part-way releases what it had added.
+    const made = build(this.scene, this.camera);
+    const timings: Record<string, number> = {};
+    const content = !isBuildSteps(made) ? made : typeof requestAnimationFrame === 'function'
+      ? await runBuildSteps(made, nextFrame, () => this.disposed, { release: () => releaseObject(this.scene), timings })
+      : runBuildNow(made);
+    this.canvas.dataset.buildStages = stageEvidence(timings);
+    if (!content || this.disposed) return;
+    this.content = content;
     // Reflector's constructor has not allocated its GPU target yet. Select and
     // validate its actual color-renderable format before the first scene draw.
     const qa = window as QAWindow;
@@ -70,7 +83,14 @@ export class WoodsEngine implements LiveSceneEngine {
         this.canvas.dataset.reflectorCompatibility = JSON.stringify(configureReflectorTarget(object as Reflector, this.renderer, { forceByte }));
       }
     });
-    this.content.prepare?.(this.renderer);
+    // The radiance probe is captured a task at a time, its programs compiled
+    // first; without animation frames (tests) it runs at once.
+    const bake = this.content.prepare?.(this.renderer);
+    if (bake) {
+      if (typeof requestAnimationFrame === 'function') await runBakeSteps(this.renderer, this.camera, bake, () => this.disposed);
+      else runBakeNow(bake);
+      if (this.disposed) return;
+    }
     // HDR is the quality path; without float targets the direct path remains.
     if (qa.__livingWoodsQADirect !== true) {
       const content = this.content;
@@ -81,6 +101,11 @@ export class WoodsEngine implements LiveSceneEngine {
     this.content.resize?.(this.aspect);
     this.baseRotation.copy(this.camera.quaternion);
     this.renderer.shadowMap.needsUpdate = true;
+  }
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare() {
+    if (!this.content || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(this.scene, this.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
   }
   setSize(width: number, height: number, dpr: number) {
     if (this.disposed) return;
@@ -125,7 +150,10 @@ export class WoodsEngine implements LiveSceneEngine {
     if (!this.content) return;
     this.applySize();
     this.staticDirty = false;
-    const step = Math.min(0.05, Math.max(0, dt));
+    // Scene time follows the clock even on a slow GPU: at 0.05 s per frame a phone drawing ten frames a
+    // second ran every breeze, ripple and wisp at half speed, which reads as a frozen scene. A resume
+    // restarts the clock (start()), so only a hitch can be this long.
+    const step = Math.min(0.25, Math.max(0, dt));
     this.time += step;
     this.look.lerp(this.lookTarget, step ? 1 - Math.exp(-step * 5) : 1);
     this.content.update(this.time, step);

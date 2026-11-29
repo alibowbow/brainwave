@@ -53,6 +53,12 @@ vec3 bwLinearToSrgb(vec3 c) {
 }
 /** Interleaved gradient noise (screen space), stable under small blurs. */
 float bwIgn(vec2 pixel) { return fract(52.9829189 * fract(dot(pixel, vec2(0.06711056, 0.00583715)))); }
+/**
+ * True for NaN or Inf (anything outside the half-float range). The comparison
+ * catches NaN even where a driver folds isnan() away. Every finite half-float
+ * value passes, so guarding with it never changes a valid image.
+ */
+bool bwBad(vec3 c) { return any(isnan(c)) || any(isinf(c)) || !all(lessThanEqual(abs(c), vec3(65504.0))); }
 `;
 
 /** Depth-buffer helpers shared by screen-space passes. */

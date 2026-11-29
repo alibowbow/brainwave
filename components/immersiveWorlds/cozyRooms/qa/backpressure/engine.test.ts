@@ -265,12 +265,23 @@ describe('CozyEngine one-batch completion backpressure (protocol doubles only)',
     step(64);expect(f.renderer.render).toHaveBeenCalledTimes(2);
   });
 
+  it('keeps the two-minute deadline for every batch after the first',async()=>{
+    const f=await fixture();f.engine.renderFrame(0);f.gl.signal();step(32);
+    expect(f.engine.diagnostics().gpu.completed).toBe(1);
+    f.engine.releaseDrag();f.engine.renderFrame(0);step(32);
+    expect(f.renderer.render).toHaveBeenCalledTimes(2);expect(f.onLost).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(120001);
+    expect(f.onLost).toHaveBeenCalledTimes(1);expect(f.engine.diagnostics().gpu.failure).toMatch(/120000/);
+  });
+
   it('fails a requested completion after a finite deadline instead of silently opening another slot',async()=>{
     const f=await fixture();f.engine.renderFrame(0);f.engine.releaseDrag();f.engine.renderFrame(0);f.engine.stop();
-    vi.advanceTimersByTime(120001);
+    // The first frame may take a software GPU minutes: its deadline is five.
+    vi.advanceTimersByTime(120001);expect(f.onLost).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(180000);
     expect(f.onLost).toHaveBeenCalledTimes(1);expect(f.renderer.render).toHaveBeenCalledTimes(1);
     expect(f.engine.diagnostics().gpu).toMatchObject({inFlight:0,pending:null,completed:0,pollScheduled:false});
-    expect(f.engine.diagnostics().gpu.failure).toMatch(/120000/);
+    expect(f.engine.diagnostics().gpu.failure).toMatch(/300000/);
     expect(f.gl.outstanding).toHaveLength(1); // Handle cleanup did not claim GPU completion.
     f.engine.renderFrame(0);f.engine.start();step(1000);
     expect(f.renderer.render).toHaveBeenCalledTimes(1);expect(callbacks.size).toBe(0);

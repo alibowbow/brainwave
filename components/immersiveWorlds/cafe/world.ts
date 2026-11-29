@@ -6,6 +6,7 @@ import { makeCafeMaterials, metricUv } from './materials';
 import { createCafePlant } from './plant';
 import { buildCafeShelves } from './shelves';
 import { buildCafeExterior } from './exterior';
+import { mergeProps } from '../shared/render/mergeProps';
 
 export type CafeInteraction = 'cup' | 'lamp' | 'window';
 
@@ -421,6 +422,17 @@ diffuseColor.rgb = mix(diffuseColor.rgb + chDust, vec3(0.86, 0.84, 0.78), clamp(
   // A wall sconce behind the seat (out of frame): a low, warm motivated fill so the
   // camera-facing side of the cup and table keeps its shape.
   const sconce = new T.PointLight('#ffb070', 2.4, 6, 2); sconce.position.set(1.4, 1.9, 2.6); scene.add(sconce);
+
+  // Still props draw once per material (each piece was its own draw, in every
+  // pass: refraction, view and the glass's reflection). The groups the shot
+  // moves (cup, lamp, book, steam), the batched street, surfaces patterned in
+  // object space (glazes, coffee, the notebook, the shade, the chalk board) and
+  // unevenly scaled pieces keep their own meshes.
+  const moving = new Set<T.Object3D>([cup, lamp, book, steam, exterior.group]);
+  const objectSpace = new Set<T.Material>([m.ceramic, m.coffee, paper, shadeMat, slate, ...shelves.glazes]);
+  const still = new Set<T.Material>();
+  scene.traverse(o => { if (o instanceof T.Mesh && !Array.isArray(o.material) && !(o.material instanceof T.ShaderMaterial) && !objectSpace.has(o.material)) still.add(o.material); });
+  mergeProps(scene, still, { uniformScale: true, skip: mesh => { for (let o: T.Object3D | null = mesh; o; o = o.parent) if (moving.has(o)) return true; return false; } });
 
   const shadowCasters = [key, ...pendantLights.filter(l => l.castShadow)];
 

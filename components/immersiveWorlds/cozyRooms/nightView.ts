@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { Painter } from './gardenPaint';
-import { buildTree, concatGeometries } from '../shared/render/treeGeometry';
+import { concatGeometries } from '../shared/render/treeGeometry';
+import { cachedTree } from '../shared/render/cachedProcedural';
 import { applyFoliageShading, crownCanopy, type CanopyLight } from '../shared/render/foliageShading';
 import { applyBarkSurface } from '../shared/render/barkSurface';
 import { createNightSky } from '../shared/render/skyNight';
@@ -135,12 +136,12 @@ void main() {
   const time = o.time;
   const atlas = limeSprayAtlas(91);
   const trees = [
-    buildTree({
+    cachedTree({
       seed: 211, base: new THREE.Vector3(1.9, -0.5, -7.4), height: 10, radius: 0.3, form: 'broadleaf', lean: [-0.45, 0.05], gnarl: 0.45, flare: 0.5,
       crownStart: 0.2, limbs: 7, levels: 2, children: 3, spread: 0.62, curl: 0.12, radial: 10, ringsPerMetre: 3, displace: 0, flex: 0.6,
       leaves: { cardsPerTwig: 7, size: 0.85, reach: 0.7, atlasColumns: 4, crownNormals: 0.75, shade: [0.25, 1.05], skyward: 0.2, fill: 0.2 },
     }),
-    buildTree({
+    cachedTree({
       seed: 223, base: new THREE.Vector3(-6.5, -0.5, -13), height: 8, radius: 0.24, form: 'broadleaf', lean: [0.15, 0], gnarl: 0.4, flare: 0.4,
       crownStart: 0.3, limbs: 6, levels: 1, children: 3, spread: 0.5, curl: 0.2, radial: 7, ringsPerMetre: 2, displace: 0, flex: 0.5,
       leaves: { cardsPerTwig: 9, size: 1.05, reach: 0.8, atlasColumns: 4, crownNormals: 0.85, shade: [0.25, 1.05], skyward: 0.2, fill: 0.3 },

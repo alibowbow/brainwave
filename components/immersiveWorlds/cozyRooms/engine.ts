@@ -2,7 +2,10 @@ import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import type { CozyWorldId, WorldBuild, WorldFactory } from './contracts';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
-import { prepareWorld, scenePasses } from '../shared/render/prepare';
+import { prepareWorld, runBakeNow, runBakeSteps, scenePasses } from '../shared/render/prepare';
+import { nextFrame, releaseObject, runBuildNow, runBuildSteps, stageEvidence, type BuildSteps } from '../shared/render/stagedBuild';
+
+const isBuildSteps=(value:WorldBuild|BuildSteps<WorldBuild>):value is BuildSteps<WorldBuild>=>typeof (value as BuildSteps<WorldBuild>).next==='function';
 
 let serial=0;
 const lifetime={created:0,disposed:0};
@@ -57,17 +60,34 @@ export class CozyEngine implements LiveSceneEngine {
   async init(){
     if(this.dead||this.failure)return;
     try{
-      this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();this.world=this.factory();this.phases.factoryEnd=performance.now();
+      this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();
+      // A staged factory builds a few stages a frame apart, so loading never
+      // holds the page; a build stopped part-way releases what it made.
+      let partial:THREE.Object3D|null=null;
+      const made=this.factory(root=>{partial=root;});
+      const timings:Record<string,number>={};
+      const built=!isBuildSteps(made)?made:typeof requestAnimationFrame!=='function'?runBuildNow(made)
+        :await runBuildSteps(made,nextFrame,()=>this.dead||!!this.failure,{release:()=>{if(partial)releaseObject(partial);},timings});
+      this.canvas.dataset.buildStages=stageEvidence(timings);
+      if(!built)return;
+      if(this.dead||this.failure){releaseObject(built.scene);built.dispose?.();return;}
+      this.world=built;this.phases.factoryEnd=performance.now();
       this.gpu.phase='init';this.world.resize(this.aspect);this.rotation.copy(this.world.camera.quaternion);this.world.update(this.time,0);
-      // The radiance probe draws the room offscreen: compile that first, without blocking the page.
       const world=this.world;
-      if(world.prepare)await prepareWorld(this.renderer,{passes:[{scene:world.scene,camera:world.camera,output:'offscreen'}],cancelled:()=>this.dead||!!this.failure||this.world!==world});
-      if(this.dead||this.failure||this.world!==world)return;
-      this.gpu.phase='post';this.preparePost(world);
+      this.gpu.phase='post';const bake=this.preparePost(world);
+      // The radiance probe draws the room offscreen. Its programs are compiled
+      // right before the capture, as the room then stands, and the capture is a
+      // task of its own; without animation frames (tests) it runs at once.
+      if(bake){
+        if(typeof requestAnimationFrame==='function')await runBakeSteps(this.renderer,world.camera,bake,()=>this.dead||!!this.failure||this.world!==world);
+        else runBakeNow(bake);
+        if(this.dead||this.failure||this.world!==world)return;
+      }
       this.gpu.phase='initialized';this.phases.initEnd=performance.now();
     }catch(error){this.fail(error,false);throw error;}
   }
-  /** HDR is the quality path; without float targets the direct path remains. Runs once, before the first frame. */
+  /** HDR is the quality path; without float targets the direct path remains. Runs once, before the first frame.
+   * Returns the world's probe bake, to be run next. */
   private preparePost(world:WorldBuild){
     if(!directPreferred){
       try{this.post=HdrPipeline.create(this.renderer,{settings:world.post,volume:world.createVolume?()=>world.createVolume!():null});}
@@ -78,8 +98,8 @@ export class CozyEngine implements LiveSceneEngine {
     // Sizes already applied are forwarded; later sizes go through applySize.
     if(this.post&&this.requestedSize&&!this.sizeDirty)this.post.setSize(this.requestedSize.width,this.requestedSize.height,this.requestedSize.dpr);
     world.setPostActive?.(!!this.post);
-    world.prepare?.(this.renderer);
     this.canvas.dataset.post=this.post?JSON.stringify(this.post.report):'direct';
+    return world.prepare?.(this.renderer)??undefined;
   }
   /** Compile and upload before the first visible frame, without blocking the page. */
   async prepare(){
@@ -154,7 +174,11 @@ export class CozyEngine implements LiveSceneEngine {
     }
     if(status===this.gl.TIMEOUT_EXPIRED){
       this.gpu.lastWait='TIMEOUT_EXPIRED';this.gpu.timeouts++;
-      if(performance.now()-this.gpu.lastSubmit>=120000)throw new Error('Cozy GPU batch incomplete after 120000 ms');
+      // A software GPU compiles every pipeline during the first frame and can
+      // take minutes over it while the page stays responsive (the host keeps
+      // that frame out of sight); later batches get the usual two minutes.
+      const limit=this.gpu.completed===0?300000:120000;
+      if(performance.now()-this.gpu.lastSubmit>=limit)throw new Error(`Cozy GPU batch incomplete after ${limit} ms`);
       return false;
     }
     this.gpu.lastWait=status===this.gl.WAIT_FAILED?'WAIT_FAILED':`unexpected ${status}`;

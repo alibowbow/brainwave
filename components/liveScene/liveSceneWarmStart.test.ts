@@ -7,6 +7,17 @@ import { LiveSceneHost, LIVE_SCENE_STATUS_EVENT, type LiveSceneEngine, type Live
 class TestCanvas {
   className = '';
   dataset: Record<string, string> = {};
+  style = { visibility: '' };
+  /** A WebGL2 fence whose GPU work completes when `gpuDone` is set. */
+  gpuDone = true;
+  getContext() {
+    const canvas = this;
+    return {
+      SYNC_GPU_COMMANDS_COMPLETE: 1, TIMEOUT_EXPIRED: 2, ALREADY_SIGNALED: 3,
+      fenceSync: () => ({}), flush() {}, deleteSync() {}, isContextLost: () => false,
+      clientWaitSync() { return canvas.gpuDone ? 3 : 2; },
+    };
+  }
   parentElement: TestMount | null = null;
   setAttribute = vi.fn();
   remove() { this.parentElement = null; }
@@ -74,7 +85,7 @@ afterEach(() => {
 });
 
 describe('warm start in a browser', () => {
-  it('paints before creating and initializing, prepares, is ready at its first frame and presented once that is on screen', async () => {
+  it('paints before creating and initializing, prepares, is ready once its first frame is finished and presented once that is on screen', async () => {
     const { host, engines, create } = setup();
     const view = holder();
     host.acquire(view.holder);
@@ -88,10 +99,11 @@ describe('warm start in a browser', () => {
     engines[0].resolvePrepare();
     await vi.advanceTimersByTimeAsync(0);
     expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
+    // Drawn, but held out of sight until the GPU has finished it.
+    expect(view.holder.onStatus).toHaveBeenLastCalledWith('loading');
+    await frame();
     expect(view.holder.onStatus).toHaveBeenLastCalledWith('ready');
     expect(view.mount.events).toEqual(['loading', 'loading', 'ready/drawn']);
-    await frame();
-    expect(view.mount.events).toHaveLength(3);
     await frame();
     expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
     expect(view.mount.events).toEqual(['loading', 'loading', 'ready/drawn', 'ready/presented']);
@@ -166,11 +178,34 @@ describe('warm start in a browser', () => {
     await frame(); await frame();
     engines[0].resolvePrepare();
     await vi.advanceTimersByTimeAsync(0);
+    await frame();
     const fullscreen = holder();
     host.acquire(fullscreen.holder);
     expect(fullscreen.mount.events).toEqual(['ready/drawn']);
-    await frame(); await frame();
+    await frame();
     expect(fullscreen.mount.events).toEqual(['ready/drawn', 'ready/presented']);
+  });
+
+  it('keeps the canvas out of the paint until the GPU has finished its warmed frame', async () => {
+    const { host, engines } = setup();
+    const view = holder();
+    host.acquire(view.holder);
+    await frame(); await frame();
+    const canvas = (host as unknown as { canvas: TestCanvas }).canvas;
+    canvas.gpuDone = false;
+    engines[0].resolvePrepare();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
+    expect(canvas.style.visibility).toBe('hidden');
+    // A software GPU can take many seconds over a first frame: still hidden, not presented.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(canvas.style.visibility).toBe('hidden');
+    expect(view.mount.events).not.toContain('ready/presented');
+    canvas.gpuDone = true;
+    await frame(); await frame(); await frame(); await frame();
+    expect(canvas.style.visibility).toBe('');
+    expect(view.mount.events).toContain('ready/presented');
+    expect(engines[0].order).toEqual(['init', 'prepare', 'frame']);
   });
 
   it('tells a view joining a ready scene at once', async () => {

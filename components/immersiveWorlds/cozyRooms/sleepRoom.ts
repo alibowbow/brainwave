@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
 import { batchStatic, cushion } from './geometry';
-import { captureRoomProbe, createRoomVolume } from './lighting';
+import { roomProbeSteps, createRoomVolume } from './lighting';
 import { ARCHITRAVE, CORNICE, DADO_RAIL, PANEL_MOULD, PICTURE_FRAME, SKIRTING, createWallpaperMaterial, frameMoulding, metricPlane, onWall, roundedBlock, straightMoulding, wallWithOpenings } from './roomTrim';
 import { type BedBox, duvetGeometry, duvetLift, headboardGeometry, pillowGeometry, sheetGeometry, throwGeometry, turnDownGeometry } from './bedding';
 import { createLeafMaterial, fiddleLeafFig } from './houseplant';
@@ -12,6 +12,7 @@ import { applyFabricSurface, createFabricMaterial } from '../shared/render/fabri
 import { createGlazeMaterial, createPlasterMaterial, patchSurface } from '../shared/render/interiorSurface';
 import { applyFoliageShading, type CanopyLight } from '../shared/render/foliageShading';
 import { seeded } from '../shared/render/noise';
+import { runBuildNow, type BuildSteps } from '../shared/render/stagedBuild';
 
 /*
  * 수면 준비: a bedroom at night, seen from a reading chair in the corner. The
@@ -36,8 +37,15 @@ const BED: BedBox = { x0: -2.42, x1: -0.5, z0: -2.16, z1: -0.66, top: 0.6 };
 const DADO = 0.9;
 const ROD_Y = 2.55;
 
+/** Builds the bedroom at once. */
 export function createSleepRoomWorld(): WorldBuild {
+  return runBuildNow(sleepRoomWorldSteps());
+}
+
+/** Builds the bedroom in stages (see stagedBuild); `track` receives the scene as soon as it exists. */
+export function* sleepRoomWorldSteps(track?: (root: THREE.Object3D) => void): BuildSteps<WorldBuild> {
   const scene = new THREE.Scene();
+  track?.(scene);
   scene.background = new THREE.Color(0.01, 0.014, 0.03);
   const camera = new THREE.PerspectiveCamera(50, 1, 0.05, 160);
   const random = seeded(0x51ee9);
@@ -63,6 +71,7 @@ export function createSleepRoomWorld(): WorldBuild {
   /** Interior surfaces in the moonbeam take the tree's dapples on the moon (first directional) light. */
   const dappled = <T extends THREE.MeshStandardMaterial>(material: T, key: string) => applyFoliageShading(material, { key: `sleep-dapple-${key}`, canopy });
 
+  yield 'garden';
   // --- Materials --------------------------------------------------------------------------
   const wallpaper = dappled(createWallpaperMaterial('#5f6a66', { key: 'sleep-wall', ink: '#77827c', emboss: 0.0005, repeat: [0.2, 0.29] }), 'wallpaper');
   const panelPaint = dappled(patchSurface(new THREE.MeshStandardMaterial({ color: '#d6d2c6', roughness: 0.5 }), {
@@ -134,6 +143,7 @@ export function createSleepRoomWorld(): WorldBuild {
 
   // --- Room shell: wallpaper over a panelled dado, skirting, cornice ----------------------
   const W = ROOM.x1 - ROOM.x0, D = ROOM.z1 - ROOM.z0;
+  yield 'walls';
   // Back wall (window wall) around the opening, as rectangles so uv stays continuous.
   const backRect = (x0: number, y0: number, x1: number, y1: number, material: THREE.Material) =>
     add(place(metricPlane(x1 - x0, y1 - y0, [1, 1], [x0 - ROOM.x0, y0]), (x0 + x1) / 2, (y0 + y1) / 2, ROOM.z0), material, true);
@@ -155,6 +165,7 @@ export function createSleepRoomWorld(): WorldBuild {
   add(place(new THREE.PlaneGeometry(W, D), 0, 0, (ROOM.z0 + ROOM.z1) / 2, -Math.PI / 2), floor, false).name = 'sleep-floor';
   add(place(new THREE.PlaneGeometry(W, D), 0, ROOM.h, (ROOM.z0 + ROOM.z1) / 2, Math.PI / 2), ceilingPaint, true);
 
+  yield 'joinery';
   // Joinery: one merged mesh of painted mouldings.
   const trim: THREE.BufferGeometry[] = [];
   const walls: Array<{ origin: THREE.Vector3; yaw: number; length: number; spans: Array<[number, number]> }> = [
@@ -198,6 +209,7 @@ export function createSleepRoomWorld(): WorldBuild {
   bar(fw, WIN.y1 - WIN.y0, 0.09, WIN.x1 - fw / 2, (WIN.y0 + WIN.y1) / 2);
   bar(WIN.x1 - WIN.x0, fw, 0.09, WIN_CX, WIN.y1 - fw / 2);
   bar(WIN.x1 - WIN.x0, 0.08, 0.1, WIN_CX, WIN.y0 + 0.04);
+  yield 'sashes';
   // Leaves meet at the centre; each has stiles, rails and glazing bars (2 x 3 panes).
   const leafW = (WIN.x1 - WIN.x0 - fw * 2) / 2, ly0 = WIN.y0 + 0.08, ly1 = WIN.y1 - fw;
   for (let k = 0; k < 2; k++) {
@@ -286,6 +298,7 @@ totalEmissiveRadiance += vec3(0.4, 0.48, 0.7) * uCurtainGlow * (0.6 + 0.4 * (1.0
   add(sheetGeometry(BED, BED.x0 - 0.02, headEdge + 0.2, 0.2), cotton);
   const duvet = add(duvetGeometry(BED, headEdge, 0.46, 3), duvetLinen); duvet.name = 'sleep-duvet';
   add(turnDownGeometry(BED, headEdge - 0.015, 0.34, 0.44, 5), duvetLinen);
+  yield 'bed';
   // Pillows: two euro shams upright, two sleeping pillows, a velvet cushion.
   const pillow = (w: number, d: number, t: number, seed: number, material: THREE.Material, x: number, y: number, z: number, lean: number, yaw = 0, dent = 0) => {
     const g = pillowGeometry(w, d, t, seed, { dent, creases: 1.2 });
@@ -357,6 +370,7 @@ totalEmissiveRadiance += vec3(0.4, 0.48, 0.7) * uCurtainGlow * (0.6 + 0.4 * (1.0
     fringe.push(place(g, x, 0.007, rugZ + side * (rugD / 2 + len / 2), Math.PI / 2 + (random() - 0.5) * 0.25, 0, (random() - 0.5) * 0.4).toNonIndexed());
   }
   add(mergeGeometries(fringe, false)!, rugWool, false); fringe.forEach(g => g.dispose());
+  yield 'print';
   // Print: a moonlit landscape in soft washes, under a mat and glass, in a dark frame.
   const pic = { cz: bedCz, y: 1.72, w: 0.94, h: 0.66 };
   const picOrigin = new THREE.Vector3(ROOM.x0, 0, 0);
@@ -438,9 +452,9 @@ diffuseColor.rgb = c;`,
       volumeUniforms = effect.uniforms;
       return effect;
     },
-    prepare(renderer) {
+    *prepare(renderer) {
       // The garden adds no measurable bounce; leaving it out keeps the probe to the room itself.
-      probe = captureRoomProbe(renderer, scene, new THREE.Vector3(-0.2, 1.3, -0.3), 0.85, { hide: [pane, picGlass, view.foliage] });
+      probe = yield* roomProbeSteps(renderer, scene, new THREE.Vector3(-0.2, 1.3, -0.3), 0.85, { hide: [pane, picGlass, view.foliage] });
     },
     update(time, dt) {
       timeUniform.value = time; view.update(time);

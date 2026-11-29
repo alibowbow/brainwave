@@ -1,7 +1,8 @@
 // Measures what choosing each immersive world costs: chunk download and
 // evaluation, engine init(), shader preparation, the first frame, the reveal
 // (the first frame presented; before warm start existed, the ready status),
-// the moment the page is free again, and the longest main-thread block.
+// the moment the page is free again, the longest main-thread block and the
+// longest gap between animation frames (a frozen page, task or paint).
 //   node scripts/measure-world-load.mjs                     every registered world
 //   WORLDS=amb:focus_cafe,relax node scripts/measure-world-load.mjs
 //   MEASURE_QUERY=hdr=force    keep the HDR pipeline on software rasterisers
@@ -83,6 +84,7 @@ try {
       live,
       longest: result.longest,
       blocking: result.blocking,
+      frameGap: result.frameGap ?? null,
       longTasks: result.tasks,
       errors,
     };
@@ -95,8 +97,8 @@ try {
   await new Promise(resolve => server.httpServer.close(resolve));
 }
 const cell = value => (value == null ? '–' : String(value));
-const table = ['| world | chunk | create | init | prepare | first frame | reveal | live | longest task | blocking |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
-  ...rows.map(r => `| ${r.world}${r.outcome === 'ready' ? '' : ` (${r.outcome})`} | ${cell(r.chunk)} | ${cell(r.create)} | ${cell(r.init)} | ${cell(r.prepare)} | ${cell(r.firstFrame)} | ${cell(r.ready)} | ${cell(r.live)} | ${cell(r.longest)} | ${cell(r.blocking)} |`)].join('\n');
+const table = ['| world | chunk | create | init | prepare | first frame | reveal | live | longest task | blocking | longest frame gap |', '|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|',
+  ...rows.map(r => `| ${r.world}${r.outcome === 'ready' ? '' : ` (${r.outcome})`} | ${cell(r.chunk)} | ${cell(r.create)} | ${cell(r.init)} | ${cell(r.prepare)} | ${cell(r.firstFrame)} | ${cell(r.ready)} | ${cell(r.live)} | ${cell(r.longest)} | ${cell(r.blocking)} | ${cell(r.frameGap)} |`)].join('\n');
 await writeFile(path.join(out, 'load.json'), `${JSON.stringify({ viewport: { width, height }, query, rows }, null, 2)}\n`);
 await writeFile(path.join(out, 'load.md'), `${table}\n`);
 console.log(`\nAll times in ms from selection.\n${table}`);

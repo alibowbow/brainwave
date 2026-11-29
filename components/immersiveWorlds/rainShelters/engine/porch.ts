@@ -6,13 +6,13 @@ import { fbm3, noise3, seeded } from '../../shared/render/noise';
 import { createRockMaterial } from '../../shared/render/rockSurface';
 import { applyWetSurface, GLSL_WET_RIPPLES } from '../../shared/render/wetSurface';
 import { createRainLayer, createRainSplashes, createRunoff, type RunoffStream } from '../../shared/render/rainStreaks';
-import { assignProbe, captureProbe, captureSkyProbe, createMist, createSky } from './atmosphere';
+import { assignProbe, createMist, createSky, probeSteps, skyProbeSteps } from './atmosphere';
 import { applyFoliage, applyGround, applyTimber, TimberSet } from './surfaces';
 import { boulderGeometry, limbGeometry } from './geometry';
-import { buildTree, concatGeometries } from '../../shared/render/treeGeometry';
+import { concatGeometries, type TreeBuild } from '../../shared/render/treeGeometry';
 import { applyBarkSurface } from '../../shared/render/barkSurface';
 import { applyFoliageShading, type FoliageWind } from '../../shared/render/foliageShading';
-import { broadleafClusterTexture, fernFrondTexture } from '../../shared/render/foliageTextures';
+import { broadleafClusterTexture, fernFrondTexture, cachedTree } from '../../shared/render/cachedProcedural';
 import { fernClumpGeometry, mossCushionGeometry, mossMaterial, shrubGeometry, tuftGeometry, wetLeafMaterial } from './wetFoliage';
 import { mapleSprayTexture } from './leafAtlas';
 import { puddleBlobs, puddleMaterial } from './puddles';
@@ -36,7 +36,7 @@ const EAVE_SLOPE = (RAFTER_MID.y - RAFTER_TIP.y) / (RAFTER_MID.z - RAFTER_TIP.z)
 const TILE_Z = -0.86, TILE_Y = 2.53, TILE_RISE = 0.5;
 const TILE_PITCH = 0.3;
 
-export const buildPorch: WorldBuilder = ({ scene, camera }) => {
+export const buildPorch: WorldBuilder = function* ({ scene, camera }) {
   const random = seeded(520731);
   const range = (a: number, b: number) => a + random() * (b - a);
   const time = { value: 0 };
@@ -98,6 +98,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
     key: 'porch-garden', soil: '#1c1912', litter: ['#3a2716', '#5a3c1c'], litterAmount: 0.4, moss: '#1c3612', mossAmount: 0.62,
   }), { key: 'porch-garden', time, wetness: 0.95, darkening: 0.5, wetRoughness: 0.42, puddles: 0.3, puddleSize: 1.1, ripples: 1, rippleDensity: 9 });
 
+  yield 'porch';
   // ---- The porch: floor, posts, beams ---------------------------------------------
   const wood = new TimberSet(11), framing = new TimberSet(23);
   for (let i = 0; i < 31; i++) {
@@ -154,6 +155,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
     plinths.push(g);
   }
 
+  yield 'eave';
   // ---- Tiled eave: concave channels, convex covers and their end tiles ------------
   const tiles: THREE.BufferGeometry[] = [];
   // Concave channel (∪) and convex cover (∩), both running down the slope (z).
@@ -198,6 +200,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
   scene.add(eaveTiles);
   tiles.forEach(g => g.dispose()); [channel, cover, coverEnd, boss, lip].forEach(g => g.dispose());
 
+  yield 'ground';
   // ---- Garden ground, drip trench, stones --------------------------------------------
   // The stepping-stone path's centre line (the stones below sit on it).
   const pathX = (z: number) => { const i = (-1.55 - z) / 0.77; return -0.8 + Math.sin(i * 0.74) * 1.1 - i * 0.06; };
@@ -282,6 +285,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
   scene.add(boulderMesh);
   boulders.forEach(g => g.dispose());
 
+  yield 'wall';
   // ---- Vegetation ---------------------------------------------------------------------
   // Layered, soaked garden planting: maples whose crowns are leaf-cluster cards with a
   // water film, clipped azalea mounds and a hedge before the wall, ferns at the path.
@@ -303,6 +307,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
     key: 'porch-bark', scale: 2.4, stretch: 4, depth: 0.02, plate: '#5a554b', fissure: '#15120e', wetness: 0.9,
     lichen: { color: '#7d8b74', amount: 0.2 }, moss: { color: '#36561d', amount: 0.75, below: 0.9, up: 0.85 },
   }), { key: 'porch-bark', wind: gardenWind });
+  yield 'maples';
   // Two maples frame the view; others stand back in layers behind the stones and the wall.
   const treeSpots: [number, number, number, number][] = [
     [-5.7, -8.6, 6.2, 0.2], [5.5, -9.3, 6.8, 0.22],
@@ -312,16 +317,23 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
     // A closing wall of older trees behind, so the garden is held by woodland, not sky.
     [-3.6, -31, 12, 0.3], [4.2, -33, 12.5, 0.3], [-10.5, -32, 11.5, 0.28], [11, -31.5, 11.8, 0.28], [-1.5, -37, 13, 0.32], [8.5, -38, 12.5, 0.3], [-17, -30, 11, 0.26], [17.5, -30.5, 11, 0.26],
   ];
-  const treeBuilds = treeSpots.map(([x, z, h, r], i) => buildTree({
-    seed: 300 + i * 13, base: new THREE.Vector3(x, groundHeight(x, z) - 0.08, z), height: h, radius: r, form: 'broadleaf',
-    lean: [range(-0.6, 0.6), range(-0.4, 0.4)], gnarl: 0.5, flare: 0.5, crownStart: 0.26 + range(0, 0.1), limbs: i < 2 ? 8 : 7, levels: i < 16 ? 2 : 1, children: 3,
-    spread: 0.42, curl: 0.12, radial: i < 2 ? 14 : 8, ringsPerMetre: i < 6 ? 2 : 0.8, displace: 0, barkScale: 2.4, barkStretch: 4, flex: 0.4,
-    // The misted back wall needs only big, coarse crowns.
-    leaves: { cardsPerTwig: i < 6 ? 10 : i < 16 ? 9 : 12, size: i < 6 ? 1.7 : i < 16 ? 2.5 : 3.1, reach: 0.8, crownNormals: 0.8, shade: [0.16, 1], fill: 1.0, skyward: 0.45 },
-  }));
+  // A few trees a stage, so growing them never holds the page.
+  const treeBuilds: TreeBuild[] = [];
+  for (let i = 0; i < treeSpots.length; i++) {
+    const [x, z, h, r] = treeSpots[i];
+    treeBuilds.push(cachedTree({
+      seed: 300 + i * 13, base: new THREE.Vector3(x, groundHeight(x, z) - 0.08, z), height: h, radius: r, form: 'broadleaf',
+      lean: [range(-0.6, 0.6), range(-0.4, 0.4)], gnarl: 0.5, flare: 0.5, crownStart: 0.26 + range(0, 0.1), limbs: i < 2 ? 8 : 7, levels: i < 16 ? 2 : 1, children: 3,
+      spread: 0.42, curl: 0.12, radial: i < 2 ? 14 : 8, ringsPerMetre: i < 6 ? 2 : 0.8, displace: 0, barkScale: 2.4, barkStretch: 4, flex: 0.4,
+      // The misted back wall needs only big, coarse crowns.
+      leaves: { cardsPerTwig: i < 6 ? 10 : i < 16 ? 9 : 12, size: i < 6 ? 1.7 : i < 16 ? 2.5 : 3.1, reach: 0.8, crownNormals: 0.8, shade: [0.16, 1], fill: 1.0, skyward: 0.45 },
+    }));
+    if (i % 3 === 2) yield 'trees';
+  }
   const trees = new THREE.Mesh(concatGeometries(treeBuilds.map(t => t.bark)), barkMaterial);
   trees.castShadow = true; trees.receiveShadow = true; trees.name = 'porch-garden-trees'; scene.add(trees);
   const crownParts = treeBuilds.map(t => t.leaves).filter((g): g is THREE.BufferGeometry => !!g);
+  yield 'shrubs';
   // Clipped azalea mounds around the stones and a box hedge before the wall.
   const mounds: [number, number, number][] = [[-2.7, -5.4, 0.75], [3.7, -5.1, 0.85], [-4.7, -6.4, 0.95], [1.9, -9.9, 0.75], [-0.3, -13.2, 1.0], [5.2, -12.3, 1.1], [-7.3, -11.6, 1.05], [2.9, -3.3, 0.5], [-1.4, -9.6, 0.6]];
   const shrubParts: THREE.BufferGeometry[] = [], coreParts: THREE.BufferGeometry[] = [];
@@ -353,6 +365,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
   shrubParts.forEach(g => g.dispose());
   const color = new THREE.Color();
 
+  yield 'groundcover';
   // Ground cover: low ferns arching over the moss, and cushions of moss on the hummocks,
   // around the stones and along the path, so the lawn has real relief and deep darks.
   const fernAtlas = fernFrondTexture({ seed: 41, palette: { base: '#2c4f20', light: '#46742e', dark: '#152b10', stem: '#2e2c18' } });
@@ -406,6 +419,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
     scene.add(cushions); disposables.push(template);
   });
 
+  yield 'puddles';
   // Puddles in the hollows: still dark water mirroring the trees and the bright sky,
   // stippled with rings where the rain lands. The water lies level a little below the
   // rim of its hollow, so the moss itself draws the shoreline.
@@ -440,6 +454,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
   tufts.castShadow = true; tufts.receiveShadow = true; tufts.name = 'porch-mondo-grass'; scene.add(tufts);
   disposables.push(tuftTemplate);
 
+  yield 'hills';
   // Ridges of wooded hills recede into the rain.
   const hills = new THREE.Group(); scene.add(hills);
   for (let layer = 0; layer < 3; layer++) {
@@ -487,6 +502,7 @@ export const buildPorch: WorldBuilder = ({ scene, camera }) => {
   const lanternWindows = new THREE.Mesh(mergeGeometries(windowGeometries)!, new THREE.MeshStandardMaterial({ color: '#0c0d0b', roughness: 0.9 }));
   scene.add(lanternWindows); windowGeometries.forEach(g => g.dispose());
 
+  yield 'basin';
   // ---- The carved granite basin at arm's reach ------------------------------------------
   const basin = new THREE.Group(); basin.position.set(0.64, -0.13, -0.03); scene.add(basin);
   const profile = [new THREE.Vector2(0.09, 0), new THREE.Vector2(0.37, 0.025), new THREE.Vector2(0.55, 0.11), new THREE.Vector2(0.65, 0.25), new THREE.Vector2(0.715, 0.49), new THREE.Vector2(0.7, 0.63), new THREE.Vector2(0.69, 0.655), new THREE.Vector2(0.665, 0.67), new THREE.Vector2(0.588, 0.665), new THREE.Vector2(0.565, 0.645), new THREE.Vector2(0.55, 0.6), new THREE.Vector2(0.51, 0.37), new THREE.Vector2(0.39, 0.23), new THREE.Vector2(0.1, 0.19), new THREE.Vector2(0, 0.19)];
@@ -689,24 +705,24 @@ void main() {
       shelter: { normal: new THREE.Vector3(0, 0, -1), offset: 0.7, softness: 1.4 },
       maxDistance: 110, curtains: 1.5, curtainScale: 9, wind: new THREE.Vector2(0.4, 0.1),
     }),
-    prepare(renderer, hdr) {
+    *prepare(renderer, hdr) {
       if (!hdr) return;
-      const skyProbe = captureSkyProbe(renderer, sky.material);
+      const skyProbe = yield* skyProbeSteps(renderer, sky.material);
       probes.push(skyProbe);
       scene.environment = skyProbe.texture;
       const hide = [...rainLayers.map(l => l.mesh), runoff.mesh, trickle.mesh, streamSplashes.mesh, rainSplashes.mesh, dripMesh];
-      const garden = captureProbe(renderer, scene, new THREE.Vector3(0, 1.3, -5), hide, 128, 140);
+      const garden = yield* probeSteps(renderer, scene, new THREE.Vector3(0, 1.3, -5), hide, 128, 140);
       probes.push(garden);
       scene.environment = garden.texture;
-      const porch = captureProbe(renderer, scene, new THREE.Vector3(0.3, 1.3, 2.2), hide, 128, 140);
+      const porch = yield* probeSteps(renderer, scene, new THREE.Vector3(0.3, 1.3, 2.2), hide, 128, 140);
       probes.push(porch);
       for (const part of porchParts) assignProbe(part, porch.texture, 1, material => material !== waterMat);
       // The basin mirrors what is really above it: the dark eave and the bright gap beyond.
-      const pool = captureProbe(renderer, scene, new THREE.Vector3(0.64, 0.55, -0.03), [...hide, water], 128, 140);
+      const pool = yield* probeSteps(renderer, scene, new THREE.Vector3(0.64, 0.55, -0.03), [...hide, water], 128, 140);
       probes.push(pool);
       waterMat.envMap = pool.texture; waterMat.needsUpdate = true;
       // Puddles see the garden from just above the moss: trunks, crowns and the bright sky.
-      const low = captureProbe(renderer, scene, new THREE.Vector3(-0.8, GROUND + 0.9, -5.2), [...hide, puddles], 128, 140);
+      const low = yield* probeSteps(renderer, scene, new THREE.Vector3(-0.8, GROUND + 0.9, -5.2), [...hide, puddles], 128, 140);
       probes.push(low);
       puddleMat.envMap = low.texture; puddleMat.needsUpdate = true;
     },

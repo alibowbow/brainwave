@@ -330,7 +330,8 @@ export function* skyProbeSteps(renderer: THREE.WebGLRenderer, skyMaterial: THREE
   const dome = new THREE.Mesh(new THREE.SphereGeometry(50, 32, 16), skyMaterial);
   probe.add(dome);
   try {
-    return yield* pmremSteps(renderer, probe, 0, 0.1, 100, { size });
+    // The dome alone is cheap to draw: no separate warm-up of the filter programs.
+    return yield* pmremSteps(renderer, probe, 0, 0.1, 100, { size, warm: false });
   } finally {
     dome.geometry.dispose();
   }

@@ -170,18 +170,20 @@ const bakeGenerators = new WeakMap<THREE.WebGLRenderer, BakeGenerator>();
 /**
  * PMREMGenerator.fromScene as bake steps, with the same result. It yields the
  * scene first (so a runner compiles the programs the capture draws with).
- * Inside runBakeSteps the captures of a bake share one generator, and the
- * first capture of each size first links the generator's own filter programs
- * on an empty capture and pauses: no capture then waits on a program link,
- * which would also wait for its six faces to finish on the GPU. Run at once
- * (runBakeNow), it is exactly fromScene.
+ * Inside runBakeSteps the captures of a bake share one generator, and unless
+ * `warm` is false the first capture of each size first links the generator's
+ * own filter programs on an empty capture and pauses: no capture then waits
+ * on a program link, which would also wait for its six faces to finish on
+ * the GPU. That costs a filter pass on the GPU; a capture whose faces are
+ * cheap (a sky dome) can skip it. Run at once (runBakeNow), it is exactly
+ * fromScene.
  */
-export function* pmremSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sigma = 0, near = 0.1, far = 100, options: { size?: number; position?: THREE.Vector3 } = {}): BakeSteps<THREE.WebGLRenderTarget> {
+export function* pmremSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, sigma = 0, near = 0.1, far = 100, options: { size?: number; position?: THREE.Vector3; warm?: boolean } = {}): BakeSteps<THREE.WebGLRenderTarget> {
   const shared = bakeGenerators.get(renderer);
   const pmrem = shared ? shared.pmrem : new THREE.PMREMGenerator(renderer);
   try {
     yield scene;
-    if (shared) {
+    if (shared && options.warm !== false) {
       // A new size replaces the generator's filter materials (and programs).
       const size = options.size ?? 256;
       if (shared.size !== size) { shared.size = size; shared.linked.clear(); }
@@ -191,7 +193,7 @@ export function* pmremSteps(renderer: THREE.WebGLRenderer, scene: THREE.Scene, s
         yield undefined;
       }
     }
-    return pmrem.fromScene(scene, sigma, near, far, options);
+    return pmrem.fromScene(scene, sigma, near, far, { size: options.size, position: options.position });
   } finally {
     if (!shared) pmrem.dispose();
   }
@@ -229,7 +231,10 @@ export async function runBakeSteps<T>(renderer: THREE.WebGLRenderer, camera: THR
       }
       const scene = step.value as THREE.Object3D | undefined;
       if (scene) await readyForCapture(renderer, scene, camera, cancelled);
-      else await gpuSettled(renderer, cancelled);
+      else {
+        await gpuSettled(renderer, cancelled);
+        if (!cancelled()) await touchPrograms(renderer, cancelled);
+      }
       await nextTask();
     }
   } finally {

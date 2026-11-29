@@ -140,7 +140,8 @@ export function* environmentSteps(renderer: THREE.WebGLRenderer, scene: THREE.Sc
   const probe = environmentProbe(sky, options);
   let target: THREE.WebGLRenderTarget;
   try {
-    target = yield* pmremSteps(renderer, probe, 0.03, 0.1, 100);
+    // A sky dome is cheap to draw: no separate warm-up of the filter programs.
+    target = yield* pmremSteps(renderer, probe, 0.03, 0.1, 100, { warm: false });
   } finally {
     releaseProbe(probe);
   }

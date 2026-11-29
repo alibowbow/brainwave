@@ -77,7 +77,9 @@ export default function WorldSurface({ world, active, static3D = false, onIntera
       clear();
     };
   }, [host, motion, status]);
-  return <div ref={root} className={`living-woods living-woods-${world}`} data-world={world} data-status={status} data-motion={motion ? 'running' : 'paused'} role="img" aria-label={`${worldMetadata[world].label} — 앉아서 바라보는 숲. 천천히 끌어 둘러보고 가까운 ${world === 'morning' ? '찻잔' : '잎'}을 눌러 보세요.`}>
+  return <div ref={root} className={`living-woods living-woods-${world}`} data-world={world} data-status={status} data-motion={motion ? 'running' : 'paused'} role="img" aria-label={world === 'morning'
+    ? `${worldMetadata[world].label} — 툇마루에서 바라보는 맑은 아침 정원. 찻잔에서 김이 오르고 잎과 풀이 바람에 흔들립니다. 천천히 끌어 둘러보고 가까운 찻잔을 눌러 보세요.`
+    : `${worldMetadata[world].label} — 앉아서 바라보는 숲. 천천히 끌어 둘러보고 가까운 잎을 눌러 보세요.`}>
     <div ref={mount} className="living-woods-mount" />
     {status === 'loading' && <span className="living-woods-message" role="status">숲을 준비하고 있어요</span>}
     {status === 'failed' && <span className="living-woods-message" role="status">이 환경에서 3D 숲을 표시할 수 없어요</span>}

@@ -131,7 +131,10 @@ export class WoodsEngine implements LiveSceneEngine {
     if (!this.content) return;
     this.applySize();
     this.staticDirty = false;
-    const step = Math.min(0.05, Math.max(0, dt));
+    // Scene time follows the clock even on a slow GPU: at 0.05 s per frame a phone drawing ten frames a
+    // second ran every breeze, ripple and wisp at half speed, which reads as a frozen scene. A resume
+    // restarts the clock (start()), so only a hitch can be this long.
+    const step = Math.min(0.25, Math.max(0, dt));
     this.time += step;
     this.look.lerp(this.lookTarget, step ? 1 - Math.exp(-step * 5) : 1);
     this.content.update(this.time, step);

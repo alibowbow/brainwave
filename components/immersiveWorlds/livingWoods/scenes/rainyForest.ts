@@ -177,7 +177,9 @@ float puddleHeight(vec2 p) {
     vec2 centre = (id + r.xy) / 2.2;
     float age = fract(uRainTime * 0.55 + r.z);
     float d = distance(p, centre);
-    float ring = sin(d * 70.0 - age * 22.0) * exp(-pow((d - age * 0.22) * 18.0, 2.0)) * (1.0 - age);
+    // Squared by multiplication: pow() of a negative base is NaN on many phone GPUs.
+    float front = (d - age * 0.22) * 18.0;
+    float ring = sin(d * 70.0 - age * 22.0) * exp(-front * front) * (1.0 - age);
     h += ring * 0.0035;
   }
   return h;

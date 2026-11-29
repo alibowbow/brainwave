@@ -126,7 +126,9 @@ function applyCulmSurface<T extends THREE.MeshStandardMaterial>(material: T): T 
   float w = max(fwidth(f) * 1.5, 0.006);
   float line = 1.0 - smoothstep(0.0, w * 1.5, min(f, 1.0 - f));
   float ridge = smoothstep(0.0, w, f) * (1.0 - smoothstep(0.03, 0.06, f));
-  float scar = exp(-pow((f - 0.045) / max(w * 0.8, 0.006), 2.0));
+  // Squared by multiplication: pow() of a negative base is NaN on many phone GPUs.
+  float scarOffset = (f - 0.045) / max(w * 0.8, 0.006);
+  float scar = exp(-scarOffset * scarOffset);
   vec3 q = vBwWorld;
   float fibre = bwNoise(vec3(q.x * 95.0, q.y * 1.4, q.z * 95.0));
   float streak = bwNoise(vec3(q.x * 31.0, q.y * 0.45, q.z * 31.0));
@@ -143,7 +145,8 @@ function applyCulmSurface<T extends THREE.MeshStandardMaterial>(material: T): T 
   c = mix(c, vec3(0.24, 0.24, 0.2), culmSpot * 0.55);
   c = mix(c, vec3(0.56, 0.58, 0.5) * (0.85 + 0.3 * fibre), lichen * 0.75);
   // Dead culms: weathered grey with long splits.
-  float split = exp(-pow(bwNoise(vec3(q.x * 22.0, q.y * 0.22, q.z * 22.0)), 2.0) * 260.0) * dead;
+  float splitNoise = bwNoise(vec3(q.x * 22.0, q.y * 0.22, q.z * 22.0));
+  float split = exp(-splitNoise * splitNoise * 260.0) * dead;
   c = mix(c, vec3(0.34, 0.32, 0.26) * (0.8 + 0.3 * streak), dead * 0.85);
   c *= 1.0 - split * 0.75;
   c *= 1.0 - line * 0.65;

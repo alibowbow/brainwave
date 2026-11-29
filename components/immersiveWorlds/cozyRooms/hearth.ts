@@ -570,6 +570,8 @@ diffuseColor.rgb = c;`,
   let probe: THREE.WebGLRenderTarget | null = null;
   let volumeUniforms: Record<string, THREE.IUniform> | null = null;
   const fireOpening = { centre: new THREE.Vector3(0, 1.0, BREAST.front + 0.02), right: new THREE.Vector3(OPENING.rx, 0, 0), up: new THREE.Vector3(0, 1.0, 0) };
+  /** The composition the shadow maps were last drawn for (narrow or not). */
+  let layout: boolean | null = null;
   return {
     scene, camera,
     post: {
@@ -608,8 +610,9 @@ diffuseColor.rgb = c;`,
       const near = aspect < 0.8 ? -0.5 : 0;
       chairArms.forEach((arm, i) => { arm.position.x = (i === 0 ? -1 : 1) * (aspect < 0.8 ? 0.7 : 1.04); arm.position.z = 2.02 + near; });
       seat.position.z = 2.42 + near; throwMesh.position.z = near;
-      // Moved furniture needs its shadows redrawn once.
-      readingLamp.shadow.needsUpdate = true; fire.light.shadow.needsUpdate = true;
+      // Moved furniture needs its shadows redrawn once. Only the narrow switch
+      // moves it; a same-layout resize keeps the maps already drawn.
+      if (layout !== (near !== 0)) { readingLamp.shadow.needsUpdate = true; fire.light.shadow.needsUpdate = true; layout = near !== 0; }
       camera.updateProjectionMatrix();
     },
     update(time, dt) {

@@ -600,6 +600,8 @@ diffuseColor.rgb = fColor;`,
   const cordGrip = addMesh(new THREE.CapsuleGeometry(0.028, 0.11, 4, 8), warmWood, 1.46, 1.57, -1.4); cordGrip.userData.cozyAction = 'canopy';
   let currentTime = 0, responseStarted = -20;
 
+  /** The composition the sun's shadow map was last drawn for. */
+  let layout: boolean | null = null;
   const resize = (aspect: number) => {
     camera.aspect = aspect;
     // Portrait is composed from the recliner itself: close cloth and armrests at
@@ -616,7 +618,9 @@ diffuseColor.rgb = fColor;`,
     camera.position.set(portrait ? 0.05 : 0.12, portrait ? 1.16 : 1.19, portrait ? 2.50 : 2.72);
     target.set(portrait ? 0.02 : -0.18, portrait ? 1.30 : 1.23, -5.2);
     camera.lookAt(target); camera.updateProjectionMatrix();
-    sun.shadow.needsUpdate = true;
+    // Moved props need the sun's shadow redrawn once. Only the portrait switch
+    // moves them; a same-layout resize keeps the map already drawn.
+    if (layout !== portrait) { sun.shadow.needsUpdate = true; layout = portrait; }
   };
   resize(1.6);
   let probe: THREE.WebGLRenderTarget | null = null;

@@ -16,14 +16,15 @@ import * as THREE from 'three';
  * the medians so leaves carry similar work; `scale` stretches axes before the
  * widest one is chosen (e.g. favour horizontal splits for tall trees).
  */
-export function kdLeaves(points: ArrayLike<number>, depth: number, options: { weights?: ArrayLike<number>; scale?: [number, number, number]; minPoints?: number; groups?: ArrayLike<number> } = {}) {
+export function kdLeaves(points: ArrayLike<number>, depth: number, options: { weights?: ArrayLike<number>; scale?: [number, number, number]; minPoints?: number; groups?: ArrayLike<number>; groupDepths?: ArrayLike<number> } = {}) {
   const count = Math.floor(points.length / 3);
   const leaves = new Uint16Array(count);
   const scale = options.scale ?? [1, 1, 1];
   const minPoints = Math.max(1, options.minPoints ?? 1);
   let next = 0;
+  let limit = depth;
   const split = (ids: number[], level: number) => {
-    if (level >= depth || ids.length <= minPoints * 2) { const leaf = next++; for (const id of ids) leaves[id] = leaf; return; }
+    if (level >= limit || ids.length <= minPoints * 2) { const leaf = next++; for (const id of ids) leaves[id] = leaf; return; }
     let axis = 0, widest = -1;
     for (let a = 0; a < 3; a++) {
       let lo = Infinity, hi = -Infinity;
@@ -41,7 +42,8 @@ export function kdLeaves(points: ArrayLike<number>, depth: number, options: { we
     split(ids.slice(0, cut), level + 1);
     split(ids.slice(cut), level + 1);
   };
-  // `groups` (one key per point) are split apart first, then each one on its own.
+  // `groups` (one key per point) are split apart first, then each one on its
+  // own (to `groupDepths[key]` levels where given).
   const byGroup = new Map<number, number[]>();
   for (let i = 0; i < count; i++) {
     const key = options.groups ? options.groups[i] : 0;
@@ -49,7 +51,7 @@ export function kdLeaves(points: ArrayLike<number>, depth: number, options: { we
     if (!list) byGroup.set(key, list = []);
     list.push(i);
   }
-  for (const key of [...byGroup.keys()].sort((a, b) => a - b)) split(byGroup.get(key)!, 0);
+  for (const key of [...byGroup.keys()].sort((a, b) => a - b)) { limit = options.groupDepths?.[key] ?? depth; split(byGroup.get(key)!, 0); }
   return { leaves, count: next };
 }
 
@@ -144,7 +146,7 @@ export function splitTriangles(geometry: THREE.BufferGeometry, keys: ArrayLike<n
 }
 
 /** Triangle keys from compact leaves of the triangles' centroids (or of `anchor`, e.g. a per-vertex tree base). */
-export function triangleLeaves(geometry: THREE.BufferGeometry, depth: number, options: { anchor?: (vertex: number, out: THREE.Vector3) => THREE.Vector3; scale?: [number, number, number]; eye?: THREE.Vector3; eyeDepth?: number; bands?: number[] } = {}) {
+export function triangleLeaves(geometry: THREE.BufferGeometry, depth: number, options: { anchor?: (vertex: number, out: THREE.Vector3) => THREE.Vector3; scale?: [number, number, number]; eye?: THREE.Vector3; eyeDepth?: number; bands?: number[]; bandDepths?: number[] } = {}) {
   const total = cornerCount(geometry);
   const position = geometry.attributes.position;
   const centres = new Float32Array(total);
@@ -159,7 +161,7 @@ export function triangleLeaves(geometry: THREE.BufferGeometry, depth: number, op
     centres[t] = x / 3; centres[t + 1] = y / 3; centres[t + 2] = z / 3;
   }
   if (options.eye) toEyeAngles(centres, options.eye, options.eyeDepth);
-  return kdLeaves(centres, depth, { scale: options.scale ?? (options.eye ? EYE_SCALE : undefined), groups: options.eye ? bandsOf(centres, options.bands) : undefined }).leaves;
+  return kdLeaves(centres, depth, { scale: options.scale ?? (options.eye ? EYE_SCALE : undefined), groups: options.eye ? bandsOf(centres, options.bands) : undefined, groupDepths: options.bandDepths }).leaves;
 }
 
 /** Triangle count of a geometry (indexed or not). */
@@ -185,7 +187,7 @@ function copyObjectState(source: THREE.Object3D, target: THREE.Object3D) {
  * their own. Returns a group carrying the mesh's name and transform; the
  * pieces keep its material, shadow flags, render order and name.
  */
-export function chunkMesh(mesh: THREE.Mesh, depth: number, options: { margin?: number; anchor?: (vertex: number, out: THREE.Vector3) => THREE.Vector3; scale?: [number, number, number]; eye?: THREE.Vector3; eyeDepth?: number; bands?: number[] } = {}) {
+export function chunkMesh(mesh: THREE.Mesh, depth: number, options: { margin?: number; anchor?: (vertex: number, out: THREE.Vector3) => THREE.Vector3; scale?: [number, number, number]; eye?: THREE.Vector3; eyeDepth?: number; bands?: number[]; bandDepths?: number[] } = {}) {
   const group = new THREE.Group();
   group.name = mesh.name;
   group.position.copy(mesh.position); group.quaternion.copy(mesh.quaternion); group.scale.copy(mesh.scale);
@@ -203,7 +205,7 @@ export function chunkMesh(mesh: THREE.Mesh, depth: number, options: { margin?: n
  * each its own InstancedMesh with tight bounds. Per-instance geometry
  * attributes (InstancedBufferAttribute) are divided too; vertex data is shared.
  */
-export function chunkInstances(mesh: THREE.InstancedMesh, depth: number, options: { margin?: number; scale?: [number, number, number]; minPoints?: number; eye?: THREE.Vector3; eyeDepth?: number; bands?: number[] } = {}) {
+export function chunkInstances(mesh: THREE.InstancedMesh, depth: number, options: { margin?: number; scale?: [number, number, number]; minPoints?: number; eye?: THREE.Vector3; eyeDepth?: number; bands?: number[]; bandDepths?: number[] } = {}) {
   const count = mesh.count;
   const centres = new Float32Array(count * 3);
   const matrix = new THREE.Matrix4();
@@ -212,7 +214,7 @@ export function chunkInstances(mesh: THREE.InstancedMesh, depth: number, options
     centres[i * 3] = matrix.elements[12]; centres[i * 3 + 1] = matrix.elements[13]; centres[i * 3 + 2] = matrix.elements[14];
   }
   if (options.eye) toEyeAngles(centres, options.eye, options.eyeDepth);
-  const { leaves, count: leafCount } = kdLeaves(centres, depth, { scale: options.scale ?? (options.eye ? EYE_SCALE : undefined), minPoints: options.minPoints, groups: options.eye ? bandsOf(centres, options.bands) : undefined });
+  const { leaves, count: leafCount } = kdLeaves(centres, depth, { scale: options.scale ?? (options.eye ? EYE_SCALE : undefined), minPoints: options.minPoints, groups: options.eye ? bandsOf(centres, options.bands) : undefined, groupDepths: options.bandDepths });
   const members: number[][] = Array.from({ length: leafCount }, () => []);
   for (let i = 0; i < count; i++) members[leaves[i]].push(i);
   const group = new THREE.Group();

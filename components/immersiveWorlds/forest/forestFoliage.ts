@@ -227,8 +227,54 @@ export function frondGeometry(pinnae: number) {
   return geometry;
 }
 
-/** A tuft of curved, tapering grass and sedge blades rooted at the origin (unit height). */
-export function grassClumpGeometry(blades = 7, seed = 3) {
+/**
+ * frondGeometry(pinnae) for fronds a few pixels across: the same spine, pinna
+ * outlines, colours and lifted normals, with each pinna's crease flattened
+ * (two triangles instead of four) and a coarser rachis.
+ */
+export function farFrondGeometry(pinnae: number, rachisSegments = 4) {
+  const full = frondGeometry(pinnae);
+  const position = full.attributes.position as THREE.BufferAttribute, color = full.attributes.color as THREE.BufferAttribute, uv = full.attributes.uv as THREE.BufferAttribute;
+  const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = [];
+  const copy = (i: number) => {
+    positions.push(position.getX(i), position.getY(i), position.getZ(i));
+    colors.push(color.getX(i), color.getY(i), color.getZ(i)); uvs.push(uv.getX(i), uv.getY(i));
+    return positions.length / 3 - 1;
+  };
+  // Rachis: every n-th cross-section of the full ribbon (2 vertices each).
+  const sections = pinnae + 1;
+  const keep: number[] = [];
+  for (let k = 0; k <= rachisSegments; k++) keep.push(Math.round(k / rachisSegments * (sections - 1)));
+  const rachis = keep.map((s) => [copy(s * 2), copy(s * 2 + 1)]);
+  for (let k = 0; k < rachis.length - 1; k++) { const [a, b] = rachis[k], [c, d] = rachis[k + 1]; indices.push(a, c, b, b, c, d); }
+  // Pinnae: base, side, tip, other side (the crease vertex is dropped).
+  for (let p = 0; p < pinnae * 2; p++) {
+    const first = sections * 2 + p * 5;
+    const a = copy(first), b = copy(first + 1), c = copy(first + 2), d = copy(first + 3);
+    indices.push(a, b, c, a, c, d);
+  }
+  full.dispose();
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
+  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setIndex(indices);
+  geometry.computeVertexNormals();
+  const n = geometry.attributes.normal as THREE.BufferAttribute;
+  for (let i = 0; i < n.count; i++) {
+    const v = new THREE.Vector3(n.getX(i), Math.abs(n.getY(i)) + 0.6, n.getZ(i)).normalize();
+    n.setXYZ(i, v.x, v.y, v.z);
+  }
+  geometry.computeBoundingSphere();
+  return geometry;
+}
+
+/**
+ * A tuft of curved, tapering grass and sedge blades rooted at the origin (unit
+ * height). `segments` per blade: fewer for tufts whose blades are under a
+ * pixel wide (the same blades, bends and colours).
+ */
+export function grassClumpGeometry(blades = 7, seed = 3, segments = 3) {
   const random = seeded(seed);
   const positions: number[] = [], colors: number[] = [], uvs: number[] = [], indices: number[] = [];
   for (let b = 0; b < blades; b++) {
@@ -236,15 +282,15 @@ export function grassClumpGeometry(blades = 7, seed = 3) {
     const ox = (random() - 0.5) * 0.08, oz = (random() - 0.5) * 0.08;
     const hue = 0.2 + random() * 0.06;
     const start = positions.length / 3;
-    for (let j = 0; j <= 3; j++) {
-      const t = j / 3, bend = t * t * lean, w = width * (1 - t * 0.9);
+    for (let j = 0; j <= segments; j++) {
+      const t = j / segments, bend = t * t * lean, w = width * (1 - t * 0.9);
       const cx = ox + Math.cos(angle) * bend, cz = oz + Math.sin(angle) * bend, y = height * t * (1 - lean * t * 0.35);
       for (const k of [-1, 1]) {
         positions.push(cx - Math.sin(angle) * w * k, y, cz + Math.cos(angle) * w * k);
         const c = new THREE.Color().setHSL(hue, 0.42, 0.14 + 0.2 * t);
         colors.push(c.r, c.g, c.b); uvs.push(0.5, t);
       }
-      if (j < 3) { const q = start + j * 2; indices.push(q, q + 2, q + 3, q, q + 3, q + 1); }
+      if (j < segments) { const q = start + j * 2; indices.push(q, q + 2, q + 3, q, q + 3, q + 1); }
     }
   }
   const geometry = new THREE.BufferGeometry();

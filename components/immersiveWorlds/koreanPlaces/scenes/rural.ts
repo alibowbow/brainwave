@@ -76,6 +76,10 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   moonlight.castShadow = true; moonlight.shadow.mapSize.set(2048, 2048);
   Object.assign(moonlight.shadow.camera, { left: -30, right: 30, top: 34, bottom: -26, near: 5, far: 180 });
   moonlight.shadow.radius = 3; moonlight.shadow.bias = -.0003; moonlight.shadow.normalBias = .035;
+  // Nothing that casts a moon shadow moves (wind sways leaves in the shading
+  // only; depth passes draw them still): the map is drawn once, and again
+  // when a resize moves the moon or the lamps.
+  moonlight.shadow.autoUpdate = false; moonlight.shadow.needsUpdate = true;
   moonlight.target.position.set(3, 0, -14);
   scene.add(moonlight, moonlight.target);
   const hemi = new THREE.HemisphereLight('#2c3f63', '#0b0f0c', .12); scene.add(hemi);
@@ -849,6 +853,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     (sky.uniforms.uMoonSun.value as THREE.Vector3).copy(moonDir).negate().add(new THREE.Vector3(.12, 0, 0)).normalize();
     (sky.uniforms.uSkyGlowDir.value as THREE.Vector3).copy(moonDir).setY(0).normalize();
     moonlight.position.copy(moonlight.target.position).addScaledVector(moonDir, 90);
+    moonlight.shadow.needsUpdate = true;
     if (volumeUniforms) (volumeUniforms.uMoonDir.value as THREE.Vector3).copy(moonDir);
   };
   const resize = (aspect: number) => {

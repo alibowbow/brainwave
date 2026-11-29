@@ -432,7 +432,8 @@ diffuseColor.rgb = c;`,
     else if (aspect < 1.32) { camera.fov = 52; camera.position.set(0.85, 1.15, 1.55); camera.lookAt(-1.0, 0.98, -2.0); }
     else { camera.fov = 47; camera.position.set(1.1, 1.12, 1.6); camera.lookAt(-1.0, 0.95, -1.9); }
     camera.updateProjectionMatrix();
-    lampDown.shadow.needsUpdate = true; moon.shadow.needsUpdate = true; skyLight.shadow.needsUpdate = true;
+    // Only the camera moves with the aspect: the shadow maps drawn at build
+    // (and redrawn when the curtains move) stay valid through any resize.
   };
   resize(16 / 9);
   return {

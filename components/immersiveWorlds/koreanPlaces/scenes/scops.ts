@@ -13,6 +13,7 @@ import { grassClump, NIGHT_GRASS, plantMaterial } from './ruralParts';
 import { createWoodMaterial } from '../../shared/render/woodSurface';
 import { createCrownMassMaterial, crownMassGeometry, instanceCrowns } from './nightCanopy';
 import { buildOwl, forestFloor, NIGHT_SKY_GLSL, oakBark } from './scopsParts';
+import { ShadowRegions } from '../../shared/render/shadowRegions';
 
 /** Toward the moon: up and to the left of the stream (azimuth -20 deg, elevation 19 deg), so its light
  * rakes across the banks, stones and water instead of leaving every form a silhouette. */
@@ -719,7 +720,13 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     lanternWorld.set(table.position.x, 1.0, table.position.z);
     starMat.uniforms.uScale.value = Math.max(1, Math.min(2, (renderer.domElement.height || 720) / 720));
     camera.updateProjectionMatrix(); scene.updateMatrixWorld(true);
+    shadowRegions.full();
   }
+  // Of all the moonlit casters only the owl moves (head, tufts, lids, a breath):
+  // shadow refreshes redraw the map under it alone. A resize moves the table
+  // (and the map is redrawn whole).
+  const shadowRegions = new ShadowRegions(renderer, scene, moonLight, [owl.group]);
+  let shadowAge = 0;
   resize(1.6);
   const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   function update(time: number, dt: number) {
@@ -735,6 +742,9 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     owl.head.rotation.x = callWeight * -.065;
     owl.body.scale.y = 1 + callWeight * .03;
     owl.tufts.forEach((t, i) => { t.rotation.x = -.15 + Math.sin(time * .2 + i) * .03; });
+    // The owl turns by millimetres a second: its shadow follows at 8 Hz (every frame while it blinks or calls).
+    shadowAge += dt;
+    if (shadowAge >= 1 / 8 || closing > 0 || callWeight > 0) { shadowRegions.refresh(); shadowAge = 0; }
   }
   function interact(ndc: THREE.Vector2): WorldInteraction | null {
     raycaster.setFromCamera(ndc, camera); scene.updateMatrixWorld(true);
@@ -747,7 +757,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   }
   return {
     scene, camera, resize, update, interact,
-    dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); },
+    dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); shadowRegions.dispose(); },
     audioEvent(type: 'scops-call') { if (type === 'scops-call') callStart = lastTime; },
     post: {
       exposure: 1.6, bloomStrength: .12, bloomThreshold: 0, aoStrength: .8, aoRadius: .6,

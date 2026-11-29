@@ -8,6 +8,8 @@ import { boulderGeometry } from '../../shared/render/rockGeometry';
 import { fbm3, seeded } from '../../shared/render/noise';
 import { chunkMesh, triangleCount } from '../../shared/render/chunks';
 import { EyeCulling } from '../../shared/render/viewCulling';
+import { ShadowRegions } from '../../shared/render/shadowRegions';
+import { showForShadows, splitBySeatFacing } from '../../shared/render/seatFacing';
 import { applyFoliage, applyWeathering, applyWood, bakeStatic, canvasTexture, glowTexture, lathe, taperedTube, KP_NOISE } from './kit';
 import { beamGeometry, beamMaterial, beamTexture, PALETTE, rafterEndTexture } from './dancheong';
 import { buildRoof, tileMaterial } from './koreanRoof';
@@ -269,9 +271,12 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   Object.assign(sun.shadow.camera, { left: -17, right: 17, top: 13, bottom: -13, near: 20, far: 110 });
   sun.shadow.radius = 3; sun.shadow.normalBias = .03; sun.shadow.bias = -.0002;
   // The pavilion, hall, pagoda and pines never move; only the bell, striker,
-  // chime and maple sway, by centimetres. update() refreshes this map at a few
-  // hertz (millimetre steps under a 1.7 cm texel), every frame while a struck
-  // bell or chime swings, and on resize (the tea table moves with the aspect).
+  // chime and maple sway, by centimetres. update() redraws just the patches of
+  // this map under them (ShadowRegions), each at 8 Hz (millimetre steps under a
+  // 1.7 cm texel) and every frame while a struck bell or chime swings; the
+  // whole map on resize (the tea table moves with the aspect). The pine pads'
+  // 0.6 mrad sway (under 2.5 cm at 40 m, over half a minute) keeps the shadow
+  // of their pose at the last whole redraw.
   sun.shadow.autoUpdate = false; sun.shadow.needsUpdate = true;
   scene.add(sun, sun.target);
   // Fake bounce: the sunlit deck throws warm light up into the ceiling and onto the bell.
@@ -651,9 +656,26 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   // by direction (resize() moves the seat per aspect; the cones follow).
   const seat = new THREE.Vector3(.8, 1.62, 4.8);
   const cones = new EyeCulling(seat);
+  // Every eye resize() uses (portrait, square, wide). Single-sided static
+  // triangles that face away from all of them are back faces in every view:
+  // the views skip them, the sun's shadow map still draws them.
+  const seats = [new THREE.Vector3(-1.8, 1.65, 4.9), new THREE.Vector3(.55, 1.65, 4.6), seat];
+  const shadowSides = showForShadows(renderer);
   for (const mesh of bakeStatic(staticRoot, scene)) {
+    const material = mesh.material as THREE.Material;
+    if (material.side === THREE.FrontSide && !material.transparent && !material.alphaTest) {
+      const [facing, away] = splitBySeatFacing(mesh.geometry, seats, .05);
+      if (away && mesh.castShadow) {
+        const shade = new THREE.Mesh(away, material);
+        shade.name = 'Temple shadow side'; shade.castShadow = true; shade.visible = false;
+        scene.add(shade); shadowSides.push(shade);
+      } else away?.dispose();
+      mesh.geometry.dispose();
+      if (!facing) { scene.remove(mesh); continue; }
+      mesh.geometry = facing;
+    }
     const triangles = triangleCount(mesh.geometry);
-    if (triangles < 20000 || (mesh.material as THREE.Material).transparent) continue;
+    if (triangles < 20000 || material.transparent) continue;
     scene.remove(mesh);
     const pieces = chunkMesh(mesh, triangles > 150000 ? 4 : triangles > 60000 ? 3 : 2, { eye: seat });
     scene.add(pieces); cones.add(pieces);
@@ -665,6 +687,13 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
     keep.forEach(m => { m.userData.keep = true; });
     bakeStatic(group, group);
   }
+  // Shadow refreshes redraw only the map under the bell, striker, chime and
+  // maple (where they are and where they were), with only the casters that
+  // reach it; the rest of the map keeps the still casters' depth.
+  const shadowRegions = new ShadowRegions(renderer, scene, sun, [bellPivot, striker, chimePivot, branchGroup]);
+  // The bell, the chime and the maple stand metres apart: each refreshes its own patch in turn.
+  const shadowTurns = [[bellPivot, striker], [chimePivot], [branchGroup]];
+  let shadowTurn = 0;
 
   const raycaster = new THREE.Raycaster();
   let bellImpulse = 0, chimeImpulse = 0, shadowAge = 0;
@@ -680,7 +709,7 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
     }
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
     cones.setEye(camera.position);
-    sun.shadow.needsUpdate = true;
+    shadowRegions.full();
   };
   resize(16 / 9);
 
@@ -695,7 +724,7 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
   return {
     scene, camera, resize,
-    dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); },
+    dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); shadowRegions.dispose(); },
     post: {
       exposure: .96, bloomStrength: .1, bloomThreshold: 0, aoStrength: .9, aoRadius: .7,
       saturation: 1.1, contrast: 1.12, shadowTint: [.93, .98, 1.07], highlightTint: [1.07, 1.0, .91], vignette: .42, grain: .018,
@@ -725,8 +754,11 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
       branchGroup.rotation.z = Math.sin(time * .31) * .0035;
       leafInstances.rotation.y = Math.sin(time * .57) * .002;
       pads.rotation.y = Math.sin(time * .19) * .0006;
+      // Each patch at 8 Hz (millimetre steps, under a texel); a struck bell or chime every frame while it swings.
       shadowAge += dt;
-      if (shadowAge >= 1 / 8 || bellImpulse > .03 || chimeImpulse > .03) { sun.shadow.needsUpdate = true; shadowAge = 0; }
+      if (shadowAge >= 1 / 24) { shadowRegions.refresh(shadowTurns[shadowTurn++ % shadowTurns.length]); shadowAge = 0; }
+      if (bellImpulse > .03) shadowRegions.refresh(shadowTurns[0]);
+      if (chimeImpulse > .03) shadowRegions.refresh(shadowTurns[1]);
       for (let i = 0; i < mists.length; i++) mists[i].position.x = -35 + i * 10 + Math.sin(time * .018 + i) * 1.8;
     },
     interact(ndc): WorldInteraction | null {

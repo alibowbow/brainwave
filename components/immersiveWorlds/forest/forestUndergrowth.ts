@@ -141,6 +141,11 @@ function scatter(count: number, random: () => number, place: () => [number, numb
 export interface Undergrowth { group: THREE.Group; dispose(): void }
 
 /** `anchors`: trunk bases (x, z, radius) that gather moss cushions between their roots. */
+/** Blades and seed of the grass tuft. */
+export const GRASS_CLUMP = { blades: 7, seed: 11 } as const;
+/** Pinnae per side of near and far fern fronds. */
+export const FERN_PINNAE = { near: 22, far: 11 } as const;
+
 export function createUndergrowth(uniforms: ForestLightUniforms, seed: number, anchors: ReadonlyArray<readonly [number, number, number]> = []): Undergrowth {
   const random = seeded(seed);
   const group = new THREE.Group(); group.name = 'forest-undergrowth';
@@ -184,7 +189,7 @@ export function createUndergrowth(uniforms: ForestLightUniforms, seed: number, a
     }
   }
   const fernMaterial = plantMaterial('forest-fern', 0.9, 0.05);
-  for (const [matrices, colors, pinnae, name] of [[near, nearColor, 22, 'forest-ferns-near'], [far, farColor, 11, 'forest-ferns-far']] as const) {
+  for (const [matrices, colors, pinnae, name] of [[near, nearColor, FERN_PINNAE.near, 'forest-ferns-near'], [far, farColor, FERN_PINNAE.far, 'forest-ferns-far']] as const) {
     const mesh = new THREE.InstancedMesh(frondGeometry(pinnae), fernMaterial, Math.max(1, matrices.length));
     mesh.count = matrices.length; mesh.name = name;
     matrices.forEach((m, i) => { mesh.setMatrixAt(i, m); mesh.setColorAt(i, colors[i]); });
@@ -201,7 +206,7 @@ export function createUndergrowth(uniforms: ForestLightUniforms, seed: number, a
     if (random() > open * 0.9 + (pond < 1.5 ? 0.5 : 0)) return null;
     return [x, z];
   });
-  const grass = new THREE.InstancedMesh(grassClumpGeometry(7, 11), plantMaterial('forest-grass', 0.8, 0.04, 0.68), grassSpots.length);
+  const grass = new THREE.InstancedMesh(grassClumpGeometry(GRASS_CLUMP.blades, GRASS_CLUMP.seed), plantMaterial('forest-grass', 0.8, 0.04, 0.68), grassSpots.length);
   grass.name = 'forest-grass';
   grassSpots.forEach(([x, z], i) => {
     dummy.position.set(x, groundHeight(x, z) - 0.02, z); dummy.rotation.set(0, random() * TAU, 0);

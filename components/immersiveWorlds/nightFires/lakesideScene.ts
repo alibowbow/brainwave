@@ -12,6 +12,7 @@ import { createGrass, scatter } from './coastFlora';
 import { applyFabricSurface, createFabricMaterial } from '../shared/render/fabricSurface';
 import { createNightClouds } from './nightClouds';
 import { noise3 } from '../shared/render/noise';
+import { mergeProps } from '../shared/render/mergeProps';
 
 const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 const shore = (x: number) => -5.6 + Math.sin(x * .29 + .8) * .48 + Math.cos(x * .7) * .18 + Math.min(Math.abs(x) * .11, 1.5);
@@ -542,6 +543,8 @@ export function buildLakesideWorld(): WorldRecipe {
     guy(tentPoint(side, 1, .5).add(V(0, .02, 0)), V(side * 2.25, .005, THREE.MathUtils.lerp(frontZ, backZ, .5)));
   }
   guy(V(0, ridgeHeight, frontZ), V(0, .06, frontZ + 1.04));
+  // One draw per material for the groundsheet trim, the bedding, the ropes and the candle's metal.
+  mergeProps(tent, [canvasDark, sleeping, ropeMat, darkMetal]);
 
   // Empty folding chair opposite the tent: rails, sagging canvas and a draped throw.
   // It is turned toward the fire, so the flames light its canvas and frame from the side.
@@ -577,6 +580,7 @@ export function buildLakesideWorld(): WorldRecipe {
   }
   throwGeo.computeVertexNormals(); const throwMesh = new THREE.Mesh(throwGeo, throwMat); throwMesh.castShadow = true; throwMesh.receiveShadow = true; chair.add(throwMesh);
   for (let i = 0; i < 16; i++) chair.add(beam(V(-.085 + i * .03, .28, .58), V(-.08 + i * .03, .21 - rng() * .025, .595), .004, throwMat, 5));
+  mergeProps(chair, [chairFrame, darkMetal, throwMat]);
 
   const campfire = fire(firePosition, .74, { noise, lightIntensity: 7.5, bounceIntensity: 1.4 });
   add(campfire.group);
@@ -656,6 +660,7 @@ export function buildLakesideWorld(): WorldRecipe {
   const bookCover = fabricMaterial('#6e5b44', 'lakeside-book', { weave: 260 });
   table.add(mesh(new THREE.BoxGeometry(.29, .033, .39), bookCover, [.26, .71, -.25], [0, -.12, 0]));
   table.add(mesh(new THREE.BoxGeometry(.267, .022, .36), new THREE.MeshStandardMaterial({ color: '#d1c3a3', roughness: .95 }), [.26, .714, -.25], [0, -.12, 0]));
+  mergeProps(table, [darkMetal, rimMat]);
   const lamp = lantern([1.16, .707, 1.49], .68); add(lamp.group);
 
   // Soft steam over the mug: thin ribbons with noisy, fading alpha.

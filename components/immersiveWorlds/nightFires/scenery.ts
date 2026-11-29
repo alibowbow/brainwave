@@ -5,6 +5,7 @@ import { fbm3, noise3 } from '../shared/render/noise';
 import { applyRockSurface, type RockSurfaceOptions } from '../shared/render/rockSurface';
 import { createEmbers, createFlame, fireFlicker, type FlameOccluder } from '../shared/render/fireFlame';
 import { boulderGeometry, GLSL_NIGHT_BUMP } from './landscape';
+import { mergeProps } from '../shared/render/mergeProps';
 
 /** Original deterministic geometry/material helpers. No external assets or source ports. */
 export function seeded(seed: number): () => number {
@@ -609,6 +610,8 @@ export function lantern(position: [number, number, number], scale = 1): {
   core.castShadow = false;
   group.add(core);
   group.add(mesh(new THREE.CylinderGeometry(0.048, 0.061, 0.025, 20), brass, [0, 0.16, 0]));
+  // One draw per material and shadow flag: the brass frame, its wires and the dark metal.
+  mergeProps(group, [brass, darkMetal]);
   const light = new THREE.PointLight('#ffc27a', 2.3, 7 * scale, 1.65);
   light.position.set(0, 0.27, 0);
   group.add(light);

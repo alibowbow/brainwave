@@ -96,7 +96,9 @@ void main() {
   // Pick the smoother neighbour on each axis so silhouettes do not smear normals.
   vec3 dx = abs(pr.z - p.z) < abs(p.z - pl.z) ? pr - p : p - pl;
   vec3 dy = abs(pu.z - p.z) < abs(p.z - pd.z) ? pu - p : p - pd;
-  vec3 n = normalize(cross(dx, dy));
+  vec3 nc = cross(dx, dy);
+  // Parallel neighbour differences (a sliver seen edge-on) have no normal: face the viewer.
+  vec3 n = dot(nc, nc) > 1e-30 ? normalize(nc) : vec3(0.0, 0.0, 1.0);
   float pixels = min(uRadius * uProjection[1][1] * 0.5 * uResolution.y / -p.z, 90.0);
   if (pixels < 1.0) { gl_FragColor = vec4(1.0); return; }
   // 4x4 ordered rotations: the 4x4 blur below sees each of the 16 exactly once,
@@ -117,6 +119,8 @@ void main() {
     sum += f * f * f * max((dot(v, n) + p.z * 0.002) / (vv + 0.01), 0.0);
   }
   float ao = max(0.0, 1.0 - sum * uIntensity * 5.0 / (float(SAMPLES) * r2 * r2 * r2));
+  // A non-finite sum would store as black occlusion on some GPUs; leave such a pixel unoccluded.
+  if (!(ao >= 0.0 && ao <= 1.0)) ao = 1.0;
   gl_FragColor = vec4(ao, ao, ao, 1.0);
 }
 `;
@@ -188,6 +192,8 @@ vec4 volumeTap(vec2 cell, vec2 f, vec2 o, float zc, inout float wsum) {
 }
 void main() {
   vec3 color = texture2D(tScene, vUv).rgb;
+  // NaN/Inf from any material (or half-float overflow) would spread through bloom as black blocks.
+  if (bwBad(color)) color = vec3(0.0);
   if (uUseAo > 0.5) {
     float ao = texture2D(tAo, vUv).r;
     // Keep direct highlights: occlusion belongs mostly to ambient light.
@@ -202,6 +208,7 @@ void main() {
     vec4 v = volumeTap(cell, f, vec2(0, 0), zc, wsum) + volumeTap(cell, f, vec2(1, 0), zc, wsum)
            + volumeTap(cell, f, vec2(0, 1), zc, wsum) + volumeTap(cell, f, vec2(1, 1), zc, wsum);
     v /= max(wsum, 1e-5);
+    if (bwBad(v.rgb) || bwBad(vec3(v.a))) v = vec4(0.0, 0.0, 0.0, 1.0);
     color = color * clamp(v.a, 0.0, 1.0) + v.rgb;
   }
   gl_FragColor = vec4(color, 1.0);
@@ -215,7 +222,11 @@ uniform vec2 uTexel;
 uniform float uFirst;
 uniform float uThreshold;
 varying vec2 vUv;
-vec3 tap(vec2 o) { return texture2D(tSource, vUv + o * uTexel).rgb; }
+vec3 tap(vec2 o) {
+  vec3 c = texture2D(tSource, vUv + o * uTexel).rgb;
+  // Only the first level reads the scene; one bad pixel must not darken a whole bloom tile.
+  return uFirst > 0.5 && bwBad(c) ? vec3(0.0) : c;
+}
 float karis(vec3 c) { return 1.0 / (1.0 + bwLuma(c)); }
 void main() {
   vec3 a = tap(vec2(-2, 2)), b = tap(vec2(0, 2)), c = tap(vec2(2, 2));
@@ -282,6 +293,9 @@ vec3 filmic(vec3 c) {
 void main() {
   vec3 hdr = texture2D(tLit, vUv).rgb;
   vec3 bloom = texture2D(tBloom, vUv).rgb / uBloomLevels;
+  // Last line of defence: a non-finite pixel takes its blurred surroundings instead of turning black.
+  if (bwBad(bloom)) bloom = vec3(0.0);
+  if (bwBad(hdr)) hdr = bloom;
   hdr = mix(hdr, bloom, uBloomStrength);
   vec3 c = filmic(hdr * uExposure / 0.6);
   vec3 s = bwLinearToSrgb(c);

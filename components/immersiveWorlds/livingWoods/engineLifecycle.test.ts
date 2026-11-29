@@ -6,7 +6,7 @@ vi.mock('three', async importOriginal => ({
   ...await importOriginal<typeof import('three')>(),
   WebGLRenderer: vi.fn(function () { return doubles.renderer; }),
 }));
-vi.mock('./scenes/morningPorch', () => ({ createMorningPorch: () => doubles.content }));
+vi.mock('./scenes/morningPorch', () => ({ morningPorchSteps: function* () { return doubles.content; } }));
 vi.mock('./scenes/rainyForest', () => ({ rainyForestSteps: function* () { return doubles.content; } }));
 vi.mock('./scenes/ancientForest', () => ({ ancientForestSteps: function* () { return doubles.content; } }));
 vi.mock('./scenes/bamboo', () => ({ bambooSteps: function* () { return doubles.content; } }));

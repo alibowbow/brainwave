@@ -8,11 +8,12 @@ import { applyRockSurface } from '../../shared/render/rockSurface';
 import { fbm3, seeded } from '../../shared/render/noise';
 import { fernFrondTexture } from '../../shared/render/foliageTextures';
 import {
-  applyDewGlints, applyForestFloor, bakeEnvironment, bladeGeometry as grassBlade, createSky, createSun, createWoodsVolume,
+  applyDewGlints, applyForestFloor, bladeGeometry as grassBlade, environmentSteps, createSky, createSun, createWoodsVolume,
   fernCrownGeometry, fernMaterial, grassMaterial, instanced, scatter, smoothShadows, terrainGeometry, type Placement, type SkyOptions,
 } from './woodsKit';
 import { leafSprayAtlas, tintGeometry } from './leafAtlas';
 import { createButterfly, createMotes, createSteam, createTea, porchCanopy } from './morningLife';
+import { runBuildNow, type BuildSteps } from '../../shared/render/stagedBuild';
 
 /** Fresh mid-morning sun over the left of the garden: leaves glow back-lit, clear shadows rake toward the porch and the right. */
 const TO_SUN = new THREE.Vector3(-0.72, 0.32, -0.6).normalize();
@@ -21,8 +22,16 @@ const SUN_COLOR = new THREE.Color('#fff2de');
 const SUN_INTENSITY = 6.8;
 const srgb = (h: number, s: number, l: number) => new THREE.Color().setHSL(h, s, l, THREE.SRGBColorSpace);
 
-/** Original geometry and procedural materials; no borrowed assets or audio. */
+/** Original geometry and procedural materials; no borrowed assets or audio. Built at once. */
 export function createMorningPorch(scene: THREE.Scene, camera: THREE.PerspectiveCamera): WorldContent {
+  return runBuildNow(morningPorchSteps(scene, camera));
+}
+
+/**
+ * The same world in stages (trees, shrubs, lawn, stone, porch, table maps, tea), so a loader can give
+ * the page a frame between them instead of holding it for the whole build (see shared stagedBuild).
+ */
+export function* morningPorchSteps(scene: THREE.Scene, camera: THREE.PerspectiveCamera): BuildSteps<WorldContent> {
   let seed = 94201;
   const random = () => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed / 4294967296; };
   const range = (a: number, b: number) => a + random() * (b - a);
@@ -169,7 +178,10 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   // Each tree carries its own leaf tint (and every card a little jitter), so crowns never match.
   const treeTints = [[1, 1, 0.94], [0.9, 1, 0.88], [0.8, 0.92, 0.86], [1.06, 1.02, 0.78], [0.74, 0.86, 0.84], [0.95, 0.98, 0.82], [0.82, 0.94, 0.9]];
   const tintRandom = seeded(6021);
-  const trees: TreeBuild[] = treeSpecs.map(([x, z, height, radius, detail], i) => {
+  yield 'textures';
+  const trees: TreeBuild[] = [];
+  for (let i = 0; i < treeSpecs.length; i++) {
+    const [x, z, height, radius, detail] = treeSpecs[i];
     const tree = buildTree({
       seed: 300 + i * 17, base: new THREE.Vector3(x, groundY(x, z) - 0.05, z), height, radius, form: 'broadleaf',
       lean: [(random() - 0.5) * 0.8, (random() - 0.5) * 0.6], gnarl: 0.5, flare: 0.6, buttresses: 4,
@@ -178,9 +190,10 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
       barkScale: 2.4, barkStretch: 3.2, flex: 0.8,
       leaves: { cardsPerTwig: detail === 2 ? 30 : 19, size: detail === 2 ? 0.95 : 1.2, reach: 0.8, atlasColumns: 4, crownNormals: detail === 2 ? 0.62 : 0.55, shade: detail === 2 ? [0.26, 1.08] : [0.18, 1.06], skyward: 0.3, fill: 0.45 },
     });
-    tintGeometry(tree.leaves, new THREE.Color(...treeTints[i]), 0.2, tintRandom);
-    return tree;
-  });
+    tintGeometry(tree.leaves, new THREE.Color(...treeTints[i] as [number, number, number]), 0.2, tintRandom);
+    trees.push(tree);
+    if (i % 2 === 1) yield 'trees';
+  }
   // Two staggered rows of field-edge trees on the far rise, varied in height, spread and colour.
   const farRandom = seeded(5511);
   for (let i = 0; i < 18; i++) {
@@ -193,6 +206,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     });
     tintGeometry(tree.leaves, new THREE.Color().setRGB(0.9 + farRandom() * 0.2, 0.95 + farRandom() * 0.1, 0.8 + farRandom() * 0.2), 0.15, tintRandom);
     trees.push(tree);
+    if (i % 6 === 5) yield 'far trees';
   }
   // A long leafy limb of the left tree reaches over the garden toward the porch and frames the top of
   // the view; its leaves are seen from below, glowing against the low sun.
@@ -211,6 +225,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     tintGeometry(limb.leaves, new THREE.Color(0.66, 0.74, 0.7), 0.25, tintRandom);
     trees.push(limb);
   }
+  yield 'limb';
   const leafAtlas = leafSprayAtlas({ seed: 77, palette: { base: '#557d2c', light: '#a6c457', dark: '#2c4a1b', stem: '#5a4a32' }, columns: 4, leaf: 0.17, aspect: 0.46, leaves: 11, twigs: 4, round: 0.4 });
   // A leafy shrub at the porch's front-left corner stands between the low sun and the table: its swaying
   // leaves throw the dapples that drift over the boards, the linen and the cup.
@@ -274,7 +289,9 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   for (let i = 0; i < 18; i++) shrubSpots.push([-34 + i * 4.1 + (farRandom() - 0.5) * 1.5, -24 - Math.sin(i * 0.9) * 2.2 - farRandom() * 1.5, 1.8 + farRandom() * 1.4, i % 3]);
   const shrubLeaves: THREE.BufferGeometry[][] = [[], [], []];
   const shrubRandom = seeded(7177);
-  shrubSpots.forEach(([x, z, h, kind], i) => {
+  yield 'atlases';
+  for (let i = 0; i < shrubSpots.length; i++) {
+    const [x, z, h, kind] = shrubSpots[i];
     const k = shrubKinds[kind];
     const far = i >= 11;
     const shrub = buildTree({
@@ -290,7 +307,8 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     tintGeometry(shrub.leaves, new THREE.Color(hue[0] * (0.9 + shrubRandom() * 0.2), hue[1] * (0.92 + shrubRandom() * 0.16), hue[2]), 0.22, shrubRandom);
     if (shrub.leaves) shrubLeaves[kind].push(shrub.leaves);
     trees.push({ ...shrub, leaves: null });
-  });
+    if (i % 8 === 7) yield 'shrubs';
+  }
   trees.push(porchShrub);
   const bark = new THREE.Mesh(concatGeometries(trees.map(t => t.bark)), barkMaterial);
   bark.castShadow = true; bark.receiveShadow = true; root.add(bark);
@@ -304,6 +322,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     parts.forEach(g => g.dispose());
   });
   trees.forEach(t => { t.bark.dispose(); t.leaves?.dispose(); });
+  yield 'merge';
 
   // ---- Lawn, beds and fields ---------------------------------------------------------------------
   const pathX = (z: number) => .15 + Math.sin(Math.max(0, Math.min(1, (-z - .8) / 10.5)) * 4) * 1.6;
@@ -331,6 +350,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   // Three-segment blades only where their curve is visible; two segments further out (triangle budget).
   root.add(instanced(grassBlade(3, 0.4), lawn, nearGrass.filter(p => p.z > -3.2), { cast: false, receive: true }));
   root.add(instanced(grassBlade(2, 0.4), lawn, nearGrass.filter(p => p.z <= -3.2), { cast: false, receive: true }));
+  yield 'lawn';
   const fieldGrass = scatter(6000, 812, r => {
     const z = -13.2 - r() * 30, x = (r() - 0.5) * (40 + -z * 0.8);
     const h = 0.4 + r() * 0.5;
@@ -371,6 +391,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   });
   root.add(butterfly.group);
 
+  yield 'flowers';
   // ---- Stone: stepping stones and a lichen-covered dry-stone wall --------------------------------
   const stoneMaterial = applyFoliageShading(applyRockSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.9 }), {
     key: 'morning-stone', scale: 2.2, bump: 1.1, stain: '#7a6a4a', stainAmount: 0.25, strata: 0.15, cavity: 0.6, drips: 0,
@@ -415,6 +436,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   box(1.95, .1, .08, gateWood, [6.36, .25, -12.05]);
   box(1.95, .1, .08, gateWood, [6.36, .8, -12.05]);
 
+  yield 'stone';
   // Far ridgelines: forested hills in a thin blue veil, each farther ridge paler. Woods, meadows and
   // darker gullies are broad vertex-colour patches (nothing fine enough to shimmer at that distance).
   const hillMaterial = new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 1 });
@@ -439,6 +461,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     hill.castShadow = false;
   }
 
+  yield 'hills';
   // ---- Porch: planks, posts, roof and plaster wall frame the seated view -------------------------
   box(11, .23, 7.5, darkWood, [0, -.07, 4.1]);
   for (let i = 0; i < 19; i++) {
@@ -473,6 +496,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     root.add(potFern);
   }
 
+  yield 'porch';
   // A tactile oiled table, linen and celadon tea set occupy the seated near field.
   const table = new THREE.Group(); root.add(table);
   table.position.set(.26, 0, 3.03);
@@ -503,6 +527,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   });
   // Red stores shallow pore height; green stores oil/latewood roughness.
   // Linear data maps keep those quantities independent of display color space.
+  yield 'table grain';
   const tableSurface = canvasTexture(512, (ctx, n) => {
     const pixels = ctx.createImageData(n, n);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -520,6 +545,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
     map: tableColor, color: '#e8dccb', roughness: .9, roughnessMap: tableSurface,
     bumpMap: tableSurface, bumpScale: .0022, clearcoat: .12, clearcoatRoughness: .6,
   }));
+  yield 'table pores';
   const ceramicSurface = canvasTexture(256, (ctx, n) => {
     const pixels = ctx.createImageData(n, n);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
@@ -610,6 +636,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   ]);
   const handle = mesh(new THREE.TubeGeometry(handleCurve, 28, .025, 8, false), glaze, [0, .001, 0], teaSet);
   handle.name = 'morning-tea-cup-handle';
+  yield 'tea set';
   // The tea: a real liquid surface (ripples, meniscus, sun glint, amber-green depth); taps send rings across it.
   const sunRadiance = SUN_COLOR.clone().multiplyScalar(SUN_INTENSITY);
   const teaSurface = createTea({ radius: .1835, time, canopy, toSun: TO_SUN, sun: sunRadiance });
@@ -670,8 +697,9 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
       exposure: 1.1, bloomStrength: 0.06, bloomThreshold: 0, aoStrength: 0.55, aoRadius: 0.35,
       saturation: 1.1, contrast: 1.04, shadowTint: [0.95, 0.99, 1.05], highlightTint: [1.03, 1.0, 0.97], vignette: 0.18, grain: 0,
     },
-    prepare(renderer) {
-      environment = bakeEnvironment(renderer, scene, sky, { intensity: 0.58 });
+    // The sky's radiance probe, captured as bake steps (its programs compiled first; see runBakeSteps).
+    *prepare(renderer) {
+      environment = yield* environmentSteps(renderer, scene, sky, { intensity: 0.58 });
       // The tea mirrors the probe at its own strength: under the porch roof it sees far less sky than the probe holds.
       teaSurface.material.envMap = environment.texture;
     },

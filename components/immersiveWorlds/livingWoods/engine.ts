@@ -14,7 +14,7 @@ type Builder = (scene: THREE.Scene, camera: THREE.PerspectiveCamera) => WorldCon
 const isBuildSteps = (value: WorldContent | BuildSteps<WorldContent>): value is BuildSteps<WorldContent> => typeof (value as BuildSteps<WorldContent>).next === 'function';
 // Each world loads only its own scene code.
 const builders: Record<LivingWorld, () => Promise<Builder>> = {
-  morning: () => import('./scenes/morningPorch').then(module => module.createMorningPorch),
+  morning: () => import('./scenes/morningPorch').then(module => module.morningPorchSteps),
   rainy: () => import('./scenes/rainyForest').then(module => module.rainyForestSteps),
   ancient: () => import('./scenes/ancientForest').then(module => module.ancientForestSteps),
   bamboo: () => import('./scenes/bamboo').then(module => module.bambooSteps),

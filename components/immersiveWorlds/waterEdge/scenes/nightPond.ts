@@ -13,6 +13,7 @@ import { radianceProbe, reflectiveSurface } from '../render/surfaces';
 import { chunkInstances, chunkMesh } from '../../shared/render/chunks';
 import { EyeCulling, MirrorCulling } from '../../shared/render/viewCulling';
 import { RollingMirror } from '../../shared/render/rollingMirror';
+import { showForShadows, splitBySeatFacing } from '../../shared/render/seatFacing';
 import { assertFramebufferComplete } from '../renderTargets';
 import { PondLife, RING_SLOTS, TAP_SLOTS, WATER_FRAGMENT, WATER_VERTEX, bakeGustTexture, bakePondMap, bakeRippleTexture, createDrift, trainField } from './nightPondWater';
 
@@ -608,10 +609,21 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
     crowns.push({ centre: new THREE.Vector3(x, groundHeight(x, z) + r * .5, z), radii: new THREE.Vector3(r * 1.3, r * .7, r), cards: 18, size: [.55, .9], tint: treeTint });
   }
   const bark = barkMaterial('#3c3a33', { key: 'night-pond-bark', lichen: '#59604f', moss: '#26361c', mossHeight: 1 });
-  const branches = new THREE.Mesh(mergeGeometries(limbs), bark);
+  // The eye never moves (resize() sets one of two heights) and the mirror's
+  // camera sits at its image under the water: limb triangles that face away
+  // from all of them are back faces in the view and the mirror alike. They
+  // render only into the moon's shadow map.
+  const eyes = [.97, 1.02].flatMap(y => [new THREE.Vector3(0, y, 4.8), new THREE.Vector3(0, -y, 4.8)]);
+  const [limbsSeen, limbsAway] = splitBySeatFacing(mergeGeometries(limbs), eyes, .05);
   limbs.forEach(g => g.dispose());
+  const branches = new THREE.Mesh(limbsSeen!, bark);
   branches.name = 'night-pond-tree-limbs'; branches.castShadow = true; branches.receiveShadow = true;
   scene.add(pieces(branches, 2));
+  if (limbsAway) {
+    const shade = new THREE.Mesh(limbsAway, bark);
+    shade.name = 'night-pond-tree-limbs-shadow-side'; shade.castShadow = true;
+    scene.add(shade); showForShadows(renderer, [shade]);
+  }
   const atlas = leafAtlas({ seed: 77, variants: 2, hsl: [.25, .38, .36], jitter: [.04, .12, .1], twigColor: '#3a3226' });
   const foliageMaterial = applyFoliage(new THREE.MeshStandardMaterial({ map: atlas, vertexColors: true, alphaTest: .45, alphaToCoverage: true, side: THREE.DoubleSide, roughness: .78 }), {
     key: 'night-pond-crowns', time, lightDirection: MOON, lightColor: MOON_LIGHT.clone().multiplyScalar(2.6), translucency: 1.2, wind: .05, crownNormals: true, specular: .12,

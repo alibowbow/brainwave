@@ -2,16 +2,16 @@ import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { WorldContent } from '../types';
 import { applyFoliageShading, beforeMain, layerCanopy, withNoise } from '../../shared/render/foliageShading';
-import { bambooSprayTexture, litterTexture, singleLeafTexture } from '../../shared/render/foliageTextures';
-import { boulderGeometry } from '../../shared/render/rockGeometry';
+import { bambooSprayTexture, litterTexture, singleLeafTexture, cachedBoulder } from '../../shared/render/cachedProcedural';
 import { applyRockSurface } from '../../shared/render/rockSurface';
 import { concatGeometries } from '../../shared/render/treeGeometry';
 import { seeded } from '../../shared/render/noise';
 import { GLSL_NOISE } from '../../shared/render/glsl';
 import {
-  applyForestFloor, bakeEnvironment, bladeGeometry, createSky, createSun, createWoodsVolume, grassMaterial,
+  applyForestFloor, environmentSteps, bladeGeometry, createSky, createSun, createWoodsVolume, grassMaterial,
   instanced, litterGeometry, scatter, terrainGeometry, type Placement, type SkyOptions,
 } from './woodsKit';
+import { runBuildNow, type BuildSteps } from '../../shared/render/stagedBuild';
 
 /** Sun high behind-left: light falls through the leaf sprays toward the viewer and glints on the stream. */
 const TO_SUN = new THREE.Vector3(-0.45, 0.78, -0.45).normalize();
@@ -126,7 +126,9 @@ function applyCulmSurface<T extends THREE.MeshStandardMaterial>(material: T): T 
   float w = max(fwidth(f) * 1.5, 0.006);
   float line = 1.0 - smoothstep(0.0, w * 1.5, min(f, 1.0 - f));
   float ridge = smoothstep(0.0, w, f) * (1.0 - smoothstep(0.03, 0.06, f));
-  float scar = exp(-pow((f - 0.045) / max(w * 0.8, 0.006), 2.0));
+  // Squared by multiplication: pow() of a negative base is NaN on many phone GPUs.
+  float scarOffset = (f - 0.045) / max(w * 0.8, 0.006);
+  float scar = exp(-scarOffset * scarOffset);
   vec3 q = vBwWorld;
   float fibre = bwNoise(vec3(q.x * 95.0, q.y * 1.4, q.z * 95.0));
   float streak = bwNoise(vec3(q.x * 31.0, q.y * 0.45, q.z * 31.0));
@@ -143,7 +145,8 @@ function applyCulmSurface<T extends THREE.MeshStandardMaterial>(material: T): T 
   c = mix(c, vec3(0.24, 0.24, 0.2), culmSpot * 0.55);
   c = mix(c, vec3(0.56, 0.58, 0.5) * (0.85 + 0.3 * fibre), lichen * 0.75);
   // Dead culms: weathered grey with long splits.
-  float split = exp(-pow(bwNoise(vec3(q.x * 22.0, q.y * 0.22, q.z * 22.0)), 2.0) * 260.0) * dead;
+  float splitNoise = bwNoise(vec3(q.x * 22.0, q.y * 0.22, q.z * 22.0));
+  float split = exp(-splitNoise * splitNoise * 260.0) * dead;
   c = mix(c, vec3(0.34, 0.32, 0.26) * (0.8 + 0.3 * streak), dead * 0.85);
   c *= 1.0 - split * 0.75;
   c *= 1.0 - line * 0.65;
@@ -236,7 +239,13 @@ function fallenLeafGeometry(seed: number) {
   return g;
 }
 
+/** Builds the bamboo grove at once. */
 export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera): WorldContent {
+  return runBuildNow(bambooSteps(scene, camera));
+}
+
+/** Builds the bamboo grove in stages (see stagedBuild). */
+export function* bambooSteps(scene: THREE.Scene, camera: THREE.PerspectiveCamera): BuildSteps<WorldContent> {
   const rng = seeded(241016), range = (a: number, b: number) => a + rng() * (b - a);
   const root = new THREE.Group(); root.name = 'Bamboo grove beside a clear stream'; scene.add(root);
   const time = { value: 0 };
@@ -266,6 +275,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   });
   const wind = { time, mode: 'attribute' as const, sway: 0.32, flutter: 0.03, direction: [1, 0.25] as [number, number], speed: 0.8 };
 
+  yield 'ground';
   // ---- Ground, stream bed, banks and water -------------------------------------------------------
   const floorMaterial = applyFoliageShading(applyForestFloor(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.9 }), {
     key: 'bamboo-floor', soil: '#2e2418', litter: '#9a8050', litterDark: '#43351f', moss: '#4a6026', mossAmount: 0.3, bump: 0.6, carpet: { cells: 7, aspect: 7, cover: 0.95 },
@@ -325,6 +335,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   waterMaterial.transparent = true; waterMaterial.depthWrite = false;
   water.renderOrder = 2; root.add(water);
 
+  yield 'pebbles';
   // Pebbles under the water and mossy rocks gathered along both banks.
   const pebbleRecords: Placement[] = [];
   for (let i = 0; i < 520; i++) {
@@ -341,7 +352,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   pebblesFar.layers.set(1); root.add(pebblesFar);
   const bankRandom = seeded(90419), bankRange = (a: number, b: number) => a + bankRandom() * (b - a);
   const rockParts: THREE.BufferGeometry[] = [];
-  const rockVariants = [0, 1, 2, 3].map(i => boulderGeometry(71 + i, 2));
+  const rockVariants = [0, 1, 2, 3].map(i => cachedBoulder(71 + i, 2));
   for (let i = 0; i < 200; i++) {
     const z = range(-48, 8), side = rng() > 0.5 ? 1 : -1;
     const x = streamCenter(z) + side * (streamWidth(z) + range(-0.07, 0.63));
@@ -365,6 +376,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   rocks.castShadow = true; rocks.receiveShadow = true; root.add(rocks);
   rockParts.forEach(g => g.dispose()); rockVariants.forEach(g => g.dispose());
 
+  yield 'culms';
   // ---- Culms, branches and leaf sprays ------------------------------------------------------------
   const culmWriter = new Writer(), branchWriter = new Writer(), leafWriter = new Writer(), sheathWriter = new Writer();
   const culmWriterFar = new Writer(), leafWriterFar = new Writer();
@@ -385,7 +397,8 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   }
   const up = new THREE.Vector3(0, 1, 0);
   const tmp = new THREE.Vector3(), tmp2 = new THREE.Vector3(), n = new THREE.Vector3();
-  culms.forEach((culm, ci) => {
+  for (let ci = 0; ci < culms.length; ci++) {
+    const culm = culms[ci];
     // Culms near the water are mirrored by the stream; the rest skip the reflection pass (layer 1).
     const cw = culm.reflect ? culmWriter : culmWriterFar, lw = culm.reflect ? leafWriter : leafWriterFar;
     const lean: [number, number] = [range(-0.7, 0.7), range(-0.6, 0.6)];
@@ -516,7 +529,9 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
       }
       y0 = y1;
     }
-  });
+    // A few dozen culms per stage keep each step of the build short.
+    if (ci % 48 === 47) yield 'culms';
+  }
   const culmMaterial = applyFoliageShading(applyCulmSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.34, metalness: 0 })), { key: 'bamboo-culms', canopy, wind });
   const culmMesh = new THREE.Mesh(culmWriter.geometry(true), culmMaterial);
   culmMesh.castShadow = true; culmMesh.receiveShadow = true; root.add(culmMesh);
@@ -543,6 +558,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   const leafMeshFar = new THREE.Mesh(leafWriterFar.geometry(false), leafMaterial);
   leafMeshFar.castShadow = true; leafMeshFar.receiveShadow = true; leafMeshFar.layers.set(1); root.add(leafMeshFar);
 
+  yield 'sedges';
   // ---- Streamside sedges and fallen bamboo leaves ---------------------------------------------------
   const sedgeWind = { time, mode: 'height' as const, height: 1, sway: 0.07, flutter: 0.015, direction: [1, 0.25] as [number, number], speed: 1 };
   const sedges = grassMaterial({ key: 'bamboo-sedge', canopy, wind: sedgeWind, roughness: 0.5, translucency: 0.6 });
@@ -608,6 +624,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
   const husks = instanced(sheathGeometry(77), sheathMaterialStatic, huskRecords, { cast: true, receive: true });
   husks.layers.set(1); root.add(husks);
 
+  yield 'reach';
   // ---- The reachable culm: a young culm leaning in from the right bank, its leaf sprays within reach ----
   // The group pivots at the culm's foot; `lean` cancels the update's base roll so the spring sways it from the ground.
   const touchBranch = new THREE.Group(); touchBranch.name = 'Leaning bamboo culm — gentle spring touch';
@@ -724,7 +741,7 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
       exposure: 1.2, bloomStrength: 0.08, bloomThreshold: 0, aoStrength: 0.9, aoRadius: 0.6,
       saturation: 1.06, contrast: 1.1, shadowTint: [0.88, 1.0, 1.02], highlightTint: [1.05, 1.03, 0.92], vignette: 0.38, grain: 0.022,
     },
-    prepare(renderer) { environment = bakeEnvironment(renderer, scene, sky, { intensity: 0.8, canopy: { color: new THREE.Color(0.07, 0.11, 0.05), cover: 0.7 } }); },
+    *prepare(renderer) { environment = yield* environmentSteps(renderer, scene, sky, { intensity: 0.8, canopy: { color: new THREE.Color(0.07, 0.11, 0.05), cover: 0.7 } }); },
     createVolume: () => createWoodsVolume({
       canopy, toSun: TO_SUN, sun: new THREE.Color(1, 0.94, 0.78).multiplyScalar(2.4), ambient: new THREE.Color(0.1, 0.14, 0.1).multiplyScalar(0.6),
       haze: [0.0042, 0.025, -0.2, 75], mist: [0.02, 0.5, 0.12, 0.06], anisotropy: 0.68, steps: 30,

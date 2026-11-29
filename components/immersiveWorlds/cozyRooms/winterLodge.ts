@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
 import { createFireDetail } from './fireDetail';
 import { batchStatic, clothSheet, cushion, stoneBlock, withLocalFrame } from './geometry';
-import { captureRoomProbe, createRoomVolume } from './lighting';
+import { roomProbeSteps, createRoomVolume } from './lighting';
 import { GRANITE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
 import { createRockMaterial } from '../shared/render/rockSurface';
 import { createWoodMaterial } from '../shared/render/woodSurface';
@@ -16,6 +16,7 @@ import { FROST_FRAGMENT, SPRUCE_FRAGMENT, SPRUCE_VERTEX, spruceGeometry } from '
 import { fbm3, noise3, seeded } from '../shared/render/noise';
 import { chunkInstances, chunkMesh } from '../shared/render/chunks';
 import { PortalCulling } from '../shared/render/viewCulling';
+import { runBuildNow, type BuildSteps } from '../shared/render/stagedBuild';
 
 /*
  * 겨울 산장: seated in a log cabin at blue hour, facing a wide window onto a
@@ -141,8 +142,15 @@ void main() {
 `;
 
 
+/** Builds the winter lodge at once. */
 export function createWinterLodgeWorld(): WorldBuild {
+  return runBuildNow(winterLodgeWorldSteps());
+}
+
+/** Builds the winter lodge in stages (see stagedBuild); `track` receives the scene as soon as it exists. */
+export function* winterLodgeWorldSteps(track?: (root: THREE.Object3D) => void): BuildSteps<WorldBuild> {
   const scene = new THREE.Scene();
+  track?.(scene);
   scene.background = new THREE.Color(0.02, 0.03, 0.06);
   const camera = new THREE.PerspectiveCamera(51, 1, 0.06, 260);
   const random = seeded(30410);
@@ -237,6 +245,7 @@ export function createWinterLodgeWorld(): WorldBuild {
     }
     return g;
   };
+  yield 'logs';
   // Each log its own tone (some silvered, some honey), dark where logs meet the chinking,
   // and a few strips of bark the drawknife missed.
   const toneLog = (g: THREE.BufferGeometry, k: number) => {
@@ -331,6 +340,7 @@ export function createWinterLodgeWorld(): WorldBuild {
   }));
   sky.renderOrder = -10; sky.frustumCulled = false; scene.add(sky);
   const snowMaterial = exterior(SNOW_FRAGMENT, { uSpill: { value: new THREE.Vector4(WINDOW.cx, -6.2, 3.6, 1.6) } });
+  yield 'shoulder';
   // The lodge sits on a shoulder: a short snowfield, then the ground falls into a
   // forested valley so the ranges beyond stay in view over the trees.
   const terrainY = (x: number, z: number) => {
@@ -367,6 +377,7 @@ export function createWinterLodgeWorld(): WorldBuild {
     g.computeVertexNormals();
     const range = new THREE.Mesh(g, mountainMaterial); scene.add(range); outside.push(range);
   });
+  yield 'spruces';
   // Snow-laden spruces in three depth layers: a few big trees on the shoulder, a dense
   // forest down the valley and far silhouettes on the opposite slopes, each fading into the air.
   const spruceMaterial = new THREE.ShaderMaterial({ vertexShader: SPRUCE_VERTEX, fragmentShader: SPRUCE_FRAGMENT, side: THREE.DoubleSide, uniforms: { ...exteriorUniforms, uGlow: { value: new THREE.Vector3(0.9, 0.45, 0.4) } } });
@@ -427,6 +438,7 @@ export function createWinterLodgeWorld(): WorldBuild {
     openingHalfWidth: y => (y < FP.y1 + 0.26 ? FP.rx + 0.18 : 0), inOpening: (x, y) => y < FP.y1 + 0.26 && Math.abs(x) < FP.rx + 0.18, revealTop: FP.y1 + 0.26,
     palette: GRANITE_PALETTE, soot: fpSoot, maxWidth: 0.5, maxHeight: 0.34,
   });
+  yield 'hearth';
   // Jambs and a long lintel stone frame the opening.
   for (const side of [-1, 1]) {
     for (let k = 0; k < 4; k++) {
@@ -495,6 +507,7 @@ export function createWinterLodgeWorld(): WorldBuild {
   lanternFlame.scale.set(0.008, 0.02, 0.008); lanternFlame.position.y = 0.1; lanternFlame.castShadow = false; lantern.add(lanternFlame);
   const lanternLight = new THREE.PointLight('#ffb064', 0.18, 2.5, 2); lanternLight.position.y = 0.12; lantern.add(lanternLight);
 
+  yield 'woodpile';
   // Split wood in an iron cradle beside the hearth.
   const woodBin = new THREE.Group(); woodBin.position.set(2.15, 0, -0.75); woodBin.rotation.y = -0.22; scene.add(woodBin);
   const billetMaterial = createWoodMaterial('#9a7a55', { key: 'lodge-billet', axis: 'z', localFrame: true, pith: [0, 0], bark: '#3b2d22', rings: 70, figure: 0.8, pores: 0.3, wear: 0, roughness: 0.9, bump: 1.4 });
@@ -586,6 +599,7 @@ export function createWinterLodgeWorld(): WorldBuild {
     const roll = new THREE.Mesh(cushion(0.36, 0.16, 2.14, 0.45, 40, side * 9), tweed); roll.position.set(side * 0.02, 0.22, 0); roll.castShadow = roll.receiveShadow = true;
     arm.add(body, roll); arm.position.set(side * 1.38, 0.66, 2.4); arm.rotation.x = -0.045; scene.add(arm); chairArms.push(arm);
   }
+  yield 'lap';
   // Soft loft plus a few long folds pulled diagonally across the lap and slack creases between them.
   const blanketY = (x: number, d: number) => 0.97 + 0.045 * Math.exp(-Math.pow(x - 0.15 - 0.22 * d, 2) / 0.012) - 0.018 * Math.pow(Math.abs(Math.sin(x * 2.6 - d * 1.4 + 0.5)), 7) + 0.03 * Math.exp(-Math.pow(x + 0.75 - 0.12 * d, 2) / 0.02) * THREE.MathUtils.smoothstep(d, 0.6, 2.0) + 0.035 * Math.sin(x * 5.7 + d * 0.9) + 0.016 * Math.sin(x * 13.8 - d * 2.4) + 0.06 * Math.exp(-Math.pow(x - 0.38, 2) * 3) + 0.05 * Math.exp(-Math.pow(x + 0.45, 2) * 3) * THREE.MathUtils.smoothstep(d, 0.5, 2.4) + noise3(x * 1.6, d * 1.6, 2) * 0.015 + noise3(x * 7, d * 3, 5) * 0.005;
   const blanket = clothSheet(90, 110, (u, v, target) => {
@@ -619,6 +633,7 @@ export function createWinterLodgeWorld(): WorldBuild {
   fringe.forEach(g => g.dispose());
 
   // --- Light -------------------------------------------------------------------
+  yield 'lights';
   // Cold blue-hour sky light enters only through the glazing: a broad, very soft spot
   // from outside the glass, shadowed by the frame and mullions.
   const windowLight = new THREE.SpotLight(new THREE.Color(0.62, 0.72, 0.95), 60, 0, 0.95, 1, 2);
@@ -680,8 +695,8 @@ export function createWinterLodgeWorld(): WorldBuild {
         ambient: new THREE.Color(0.003, 0.004, 0.006),
       });
     },
-    prepare(renderer) {
-      probe = captureRoomProbe(renderer, scene, new THREE.Vector3(0, 1.6, 0.5), 1.25, { hide: [flakes, frost, pane] });
+    *prepare(renderer) {
+      probe = yield* roomProbeSteps(renderer, scene, new THREE.Vector3(0, 1.6, 0.5), 1.25, { hide: [flakes, frost, pane] });
     },
     update(time: number, dt: number) {
       timeNow = time; timeUniform.value = time; snowfall.update(time);

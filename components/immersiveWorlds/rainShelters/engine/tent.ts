@@ -7,13 +7,13 @@ import { fbm3, noise3 } from '../../shared/render/noise';
 import { createRockMaterial } from '../../shared/render/rockSurface';
 import { applyWetSurface } from '../../shared/render/wetSurface';
 import { createRainLayer, createRainSplashes } from '../../shared/render/rainStreaks';
-import { assignProbe, captureProbe, captureSkyProbe, createMist, createSky } from './atmosphere';
+import { assignProbe, createMist, createSky, probeSteps, skyProbeSteps } from './atmosphere';
 import { applyBark, applyFoliage, applyGround, patch } from './surfaces';
 import { boulderGeometry, limbGeometry, trunkGeometry } from './geometry';
 import { createLantern, createMug } from './props';
-import { buildTree, concatGeometries } from '../../shared/render/treeGeometry';
+import { concatGeometries, type TreeBuild } from '../../shared/render/treeGeometry';
 import { type FoliageWind } from '../../shared/render/foliageShading';
-import { broadleafClusterTexture, fernFrondTexture } from '../../shared/render/foliageTextures';
+import { broadleafClusterTexture, fernFrondTexture, cachedTree } from '../../shared/render/cachedProcedural';
 import { fernClumpGeometry, shrubGeometry, sprayGeometry, wetLeafMaterial, type SprayCard } from './wetFoliage';
 import { mapleSprayTexture } from './leafAtlas';
 import { createRainVeils } from './rainVeils';
@@ -311,7 +311,7 @@ roughnessFactor *= 0.9 + 0.2 * rip + 0.1 * down;`);
   return material;
 }
 
-export const buildTent: WorldBuilder = ({ scene, camera }) => {
+export const buildTent: WorldBuilder = function* ({ scene, camera }) {
   const random = rng(190719);
   const time = { value: 0 };
   scene.background = new THREE.Color('#7f8f8c');
@@ -348,6 +348,7 @@ export const buildTent: WorldBuilder = ({ scene, camera }) => {
   const fallbackFill = new THREE.HemisphereLight('#b7d3d3', '#343b2b', 0.9);
   fallbackFill.visible = false; scene.add(fallbackFill);
 
+  yield 'canvas';
   // ---- Canvas -------------------------------------------------------------------
   const outsideSky = new THREE.Color(2.15, 2.4, 2.5), outsideGround = new THREE.Color(0.1, 0.105, 0.095);
   // The lantern (position, intensity) for the warm sparks it lights in the beads.
@@ -437,6 +438,7 @@ export const buildTent: WorldBuilder = ({ scene, camera }) => {
   for (const x of [-1.84, 1.84]) mesh(limbGeometry([new THREE.Vector3(x, 0.07, -1.68), new THREE.Vector3(x, 0.07, 1.2), new THREE.Vector3(x, 0.075, 4.3)], 0.012, 0.012, 6, 20), webbing);
   interior.push(canopy, back, floor);
 
+  yield 'door';
   // ---- Door panels (interaction) ------------------------------------------------
   const entrance = new THREE.Group(); scene.add(entrance);
   const flaps: THREE.Mesh[] = [];
@@ -521,6 +523,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   mug.rotation.y = 2.4;
   scene.add(mug); interior.push(mug);
 
+  yield 'wood';
   // ---- The wood beyond the door --------------------------------------------------
   const outside = new THREE.Group(); scene.add(outside);
   const terrainHeight = (x: number, z: number) => {
@@ -568,6 +571,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   }), { key: 'tent-bark', time, wetness: 0.9, darkening: 0.48, wetRoughness: 0.22, streaks: 0.7 });
   const woody: THREE.BufferGeometry[] = [];
   const dummy = new THREE.Object3D();
+  yield 'cedars';
   // Cedar foliage hangs in flat feathery sprays: cut-out cards along each living branch.
   const sprays: SprayCard[] = [];
   const forestWind: FoliageWind = { time, mode: 'attribute', sway: 0.12, flutter: 0.012, direction: [0.7, 0.3], speed: 0.5 };
@@ -612,6 +616,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   trees.name = 'tent-cedar-trunks'; trees.castShadow = true; trees.receiveShadow = true;
   woody.forEach(g => g.dispose());
 
+  yield 'ferns';
   // Sword ferns: arching frond cards in clumps either side of the muddy door, thinning into the wood.
   const fernAtlas = fernFrondTexture({ seed: 29, palette: { base: '#29481f', light: '#3f6a2c', dark: '#132813', stem: '#2b2a18' } });
   disposables.push(fernAtlas);
@@ -635,6 +640,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   const sprayMaterial = wetLeafMaterial({ key: 'tent-cedar-spray', map: sprayAtlas, wind: forestWind, roughness: 0.5, film: 0.35, translucency: { tint: '#b4d08a', back: 0.2, forward: 0.3 } });
   const canopyLeaves = mesh(sprayGeometry(sprays), sprayMaterial, outside);
   canopyLeaves.castShadow = true; canopyLeaves.receiveShadow = true; canopyLeaves.name = 'tent-cedar-sprays';
+  yield 'understory';
   // Understory: vine maples and dogwood saplings reaching for the light, and low salal mounds.
   // Vine maple: broad palmate leaves in rounded sprays.
   const understoryAtlas = mapleSprayTexture({ seed: 61, palette: { base: '#3c6a2a', light: '#5f923c', dark: '#1f3c16', stem: '#4a3324' } });
@@ -643,12 +649,18 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   const understoryMaterial = wetLeafMaterial({ key: 'tent-understory', map: understoryAtlas, wind: forestWind, roughness: 0.55, film: 0.14, translucency: { tint: '#cfe89a', back: 0.3, forward: 0.22 } });
   const salalMaterial = wetLeafMaterial({ key: 'tent-salal', map: salalAtlas, wind: forestWind, roughness: 0.38, film: 0.5 });
   const saplingSpots: [number, number, number][] = [[-2.4, -4.6, 3.2], [2.1, -5.4, 3.8], [-1.2, -8.5, 4.4], [3.4, -9.6, 4.0], [-3.9, -11.5, 5.0], [1.7, -12.8, 4.6], [-5.6, -7.2, 3.6], [5.4, -6.4, 3.4], [-0.9, -16.5, 5.2], [2.6, -18.5, 5.5]];
-  const saplings = saplingSpots.map(([x, z, h], i) => buildTree({
-    seed: 400 + i * 11, base: new THREE.Vector3(x, terrainHeight(x, z) - 0.05, z), height: h, radius: 0.045 + h * 0.008, form: 'broadleaf',
-    lean: [(random() - 0.5) * 0.8, (random() - 0.5) * 0.6], gnarl: 0.6, flare: 0.2, crownStart: 0.25, limbs: 5, levels: 1, children: 3,
-    spread: 0.5, curl: 0.05, radial: 6, ringsPerMetre: 1, displace: 0, barkScale: 4, barkStretch: 3, flex: 0.8,
-    leaves: { cardsPerTwig: 7, size: 0.75, reach: 0.75, crownNormals: 0.6, shade: [0.35, 1], fill: 0.25, skyward: 0.6 },
-  }));
+  // A few trees a stage, so growing them never holds the page.
+  const saplings: TreeBuild[] = [];
+  for (let i = 0; i < saplingSpots.length; i++) {
+    const [x, z, h] = saplingSpots[i];
+    saplings.push(cachedTree({
+      seed: 400 + i * 11, base: new THREE.Vector3(x, terrainHeight(x, z) - 0.05, z), height: h, radius: 0.045 + h * 0.008, form: 'broadleaf',
+      lean: [(random() - 0.5) * 0.8, (random() - 0.5) * 0.6], gnarl: 0.6, flare: 0.2, crownStart: 0.25, limbs: 5, levels: 1, children: 3,
+      spread: 0.5, curl: 0.05, radial: 6, ringsPerMetre: 1, displace: 0, barkScale: 4, barkStretch: 3, flex: 0.8,
+      leaves: { cardsPerTwig: 7, size: 0.75, reach: 0.75, crownNormals: 0.6, shade: [0.35, 1], fill: 0.25, skyward: 0.6 },
+    }));
+    if (i % 4 === 3) yield 'saplings';
+  }
   const saplingBark = mesh(concatGeometries(saplings.map(t => t.bark)), barkMaterial, outside);
   saplingBark.castShadow = true; saplingBark.receiveShadow = true;
   const understory = mesh(concatGeometries(saplings.map(t => t.leaves).filter((g): g is THREE.BufferGeometry => !!g)), understoryMaterial, outside);
@@ -689,6 +701,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   }
   tufts.receiveShadow = true; outside.add(tufts);
 
+  yield 'stones';
   // Stones: faceted, wet and mossy; one merged draw.
   const stoneMaterial = createRockMaterial('#6b6c62', { key: 'tent-stone', scale: 2.2, bump: 1.1, wetness: 0.75, drips: 0.15, dryRoughness: 0.7, wetRoughness: 0.18, moss: { color: '#4a6a2a', amount: 0.85 }, cavity: 0.6, strata: 0.15, stainAmount: 0.2 });
   const stones: THREE.BufferGeometry[] = [];
@@ -715,6 +728,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   }
   scene.add(beads);
 
+  yield 'rain';
   // ---- Rain ----------------------------------------------------------------------
   const rainSky = new THREE.Color(1.15, 1.25, 1.3);
   const rainLayers = [
@@ -762,15 +776,15 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
       shelter: { normal: new THREE.Vector3(0, 0, -1), offset: 2.0, softness: 1.6 },
       maxDistance: 80, curtains: 0.7, curtainScale: 8, wind: new THREE.Vector2(0.25, 0.05),
     }),
-    prepare(renderer, hdr) {
+    *prepare(renderer, hdr) {
       if (!hdr) return;
-      const skyProbe = captureSkyProbe(renderer, sky.material);
+      const skyProbe = yield* skyProbeSteps(renderer, sky.material);
       probes.push(skyProbe);
       scene.environment = skyProbe.texture;
       scene.environmentIntensity = 1;
       const hide = [...rainLayers.map(l => l.mesh), drips.mesh, splashes.mesh, veils.group];
       // Wet ground and leaves reflect the wood itself, not just open sky.
-      const wood = captureProbe(renderer, scene, new THREE.Vector3(0.3, 1.1, -6.5), hide, 128);
+      const wood = yield* probeSteps(renderer, scene, new THREE.Vector3(0.3, 1.1, -6.5), hide, 128);
       probes.push(wood);
       scene.environment = wood.texture;
       // The teal sleeping bag fills the lower half of the probe and stained the canvas
@@ -778,8 +792,9 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
       const bag = quilt.material as THREE.MeshStandardMaterial;
       const bagColor = bag.color.clone();
       bag.color.set('#6a5a48');
-      const inside = captureProbe(renderer, scene, EYE, hide, 128);
-      bag.color.copy(bagColor);
+      let inside: THREE.WebGLRenderTarget;
+      try { inside = yield* probeSteps(renderer, scene, EYE, hide, 128); }
+      finally { bag.color.copy(bagColor); }
       probes.push(inside);
       // The canvas already carries its own glow; little extra fill keeps its gradient.
       for (const fabric of [vault, flapFabric, visorFabric, backFabric]) { fabric.envMap = inside.texture; fabric.envMapIntensity = 0.18; }

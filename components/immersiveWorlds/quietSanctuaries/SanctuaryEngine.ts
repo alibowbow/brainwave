@@ -3,6 +3,7 @@ import type { LiveSceneEngine, LiveSceneHolder } from '../../liveScene/liveScene
 import { LiveSceneHost } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { prepareWorld, scenePasses } from '../shared/render/prepare';
 import type { SanctuaryBuilder, SanctuaryKind, SanctuaryWorld } from './worldTypes';
 
 // The isolated QA harness can request the previous direct path for comparisons.
@@ -59,6 +60,12 @@ export class SanctuaryEngine implements LiveSceneEngine {
       this.canvas.dataset.post = this.post ? JSON.stringify(this.post.report) : 'direct';
     }
     this.resizeCamera();
+  }
+  /** Compile and upload before the first visible frame, without blocking the page. */
+  async prepare() {
+    const world = this.world;
+    if (!world || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(world.scene, world.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed });
   }
   setSize(width: number, height: number, dpr: number) {
     this.width = Math.max(1, width);

@@ -3,6 +3,8 @@ import type { LiveSceneEngine } from '../../../liveScene/liveSceneHost';
 import type { ShelterInteraction, WorldBuilder, WorldKind, WorldRecipe } from './types';
 import { prepareRainShadowTargets } from './renderTargets';
 import { HdrPipeline, supportsHdrTargets } from '../../shared/render/hdrPipeline';
+import { prepareWorld, runBakeNow, runBakeSteps, scenePasses } from '../../shared/render/prepare';
+import { nextFrame, releaseObject, runBuildNow, runBuildSteps, stageEvidence } from '../../shared/render/stagedBuild';
 
 // Owned QA can request the previous direct render path for comparisons.
 let preferDirect = false;
@@ -54,14 +56,31 @@ export class ShelterEngine implements LiveSceneEngine {
   }
 
   async init() {
-    const recipe = this.builder({ scene: this.scene, camera: this.camera, renderer: this.renderer });
+    // A few stages a frame apart, so building never holds the page; a build
+    // stopped part-way releases what it had added to the scene.
+    const steps = this.builder({ scene: this.scene, camera: this.camera, renderer: this.renderer });
+    const timings: Record<string, number> = {};
+    const recipe = typeof requestAnimationFrame === 'function'
+      ? await runBuildSteps(steps, nextFrame, () => this.disposed, { release: () => releaseObject(this.scene), timings })
+      : runBuildNow(steps);
+    this.canvas.dataset.buildStages = stageEvidence(timings);
+    if (!recipe) return;
+    if (this.disposed) { recipe.dispose?.(); return; }
     this.recipe = recipe;
     prepareRainShadowTargets(this.renderer, this.scene);
     this.applyComposition();
     // Probes and the HDR image pipeline need renderable float targets; without
     // them (or when QA asks) the world keeps the previous direct render path.
     const hdr = supportsHdrTargets(this.renderer);
-    recipe.prepare?.(this.renderer, hdr);
+    // Each probe capture is its own task, its programs compiled beforehand, so
+    // the bake never freezes the page. Without animation frames (tests, other
+    // hosts) it runs at once, as it always did.
+    const bake = recipe.prepare?.(this.renderer, hdr);
+    if (bake) {
+      if (typeof requestAnimationFrame === 'function') await runBakeSteps(this.renderer, this.camera, bake, () => this.disposed);
+      else runBakeNow(bake);
+      if (this.disposed) return;
+    }
     if (hdr && !preferDirect) {
       this.post = HdrPipeline.create(this.renderer, { settings: recipe.post, volume: recipe.createVolume ? () => recipe.createVolume!() : null });
       this.post?.setSize(this.width, this.height, this.renderer.getPixelRatio());
@@ -69,6 +88,13 @@ export class ShelterEngine implements LiveSceneEngine {
     recipe.setPostActive?.(!!this.post);
     this.canvas.dataset.post = this.post ? JSON.stringify(this.post.report) : 'direct';
     this.applyComposition();
+  }
+
+  /** Compile and upload before the first visible frame, without blocking the page.
+   * The garden window also draws the room into its refraction target. */
+  async prepare() {
+    if (!this.recipe || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: scenePasses(this.scene, this.camera, !!this.post, this.kind === 'window'), pipeline: this.post, cancelled: () => this.disposed });
   }
 
   setSize(width: number, height: number, dpr: number) {

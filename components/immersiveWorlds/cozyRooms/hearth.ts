@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
 import { createFireDetail } from './fireDetail';
 import { batchStatic, clothSheet, cushion, stoneBlock, withLocalFrame } from './geometry';
-import { captureRoomProbe, createRoomVolume } from './lighting';
+import { roomProbeSteps, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
 import { createRockMaterial } from '../shared/render/rockSurface';
 import { createWoodMaterial } from '../shared/render/woodSurface';
@@ -13,6 +13,7 @@ import { CORNICE_SMALL, DADO_RAIL, PANEL_MOULD, PICTURE_FRAME, SKIRTING, frameMo
 import { armThrow, createBookMaterial, createDialMaterial, createLeatherMaterial, fillShelves, logBasket, mantelClock, wingbackChair } from './readingRoom';
 import { createLeafMaterial, trailingPlant } from './houseplant';
 import { noise3, seeded } from '../shared/render/noise';
+import { runBuildNow, type BuildSteps } from '../shared/render/stagedBuild';
 
 /*
  * 불멍 힐링: seated in a velvet armchair before a stone fireplace at night.
@@ -43,8 +44,15 @@ function archHalfWidth(y: number) {
   return ey >= 1 ? 0 : (OPENING.rx + OPENING.ring) * Math.sqrt(1 - ey * ey);
 }
 
+/** Builds the stone hearth at once. */
 export function createHearthWorld(): WorldBuild {
+  return runBuildNow(hearthWorldSteps());
+}
+
+/** Builds the stone hearth in stages (see stagedBuild); `track` receives the scene as soon as it exists. */
+export function* hearthWorldSteps(track?: (root: THREE.Object3D) => void): BuildSteps<WorldBuild> {
   const scene = new THREE.Scene();
+  track?.(scene);
   scene.background = new THREE.Color('#030303');
   const camera = new THREE.PerspectiveCamera(48, 1, 0.06, 35);
   const random = seeded(0x5825);
@@ -185,12 +193,14 @@ vec3 rugPalette(float i) {
     return Math.min(0.92, face + reveal + Math.max(0, noise3(x * 3, y * 3, z * 3)) * 0.08);
   };
   const stoneTint = () => stonePalette(random, LIMESTONE_PALETTE);
+  yield 'rubble';
   // Random rubble around the opening; reveal stones run deep beside it.
   stones.push(...rubbleFace({
     x0: BREAST.x0, x1: BREAST.x1, y0: 0, y1: BREAST.top, front: BREAST.front, depth: 0.2, revealDepth: BREAST.front - BREAST.back,
     random, openingHalfWidth: y => archHalfWidth(Math.max(y, OPENING.spring - 0.001)), inOpening: inArchZone, revealTop: OPENING.spring,
     palette: LIMESTONE_PALETTE, soot: sootAt,
   }));
+  yield 'arch';
   // Voussoirs: chiselled blocks bent onto the elliptical arch, keystone proud.
   const voussoirs = 13;
   for (let i = 0; i < voussoirs; i++) {
@@ -229,6 +239,7 @@ vec3 rugPalette(float i) {
   // Returns of the breast to the wall.
   for (const side of [-1, 1]) add(place(new THREE.PlaneGeometry(BREAST.front - BREAST.back, BREAST.top), side * (BREAST.x1 + 0.0), BREAST.top / 2, (BREAST.front + BREAST.back) / 2, 0, side * Math.PI / 2), mortar, false);
 
+  yield 'firebox';
   // Firebox: splayed firebrick cheeks, back and a soot-black throat.
   const fireboxBack = -3.96, inner = 0.98;
   add(place(new THREE.PlaneGeometry(inner * 2, 2.3), 0, 1.15, fireboxBack), firebrick, false);
@@ -322,6 +333,7 @@ vec3 rugPalette(float i) {
     f.position.set(x, 2.945 + height + 0.045, -3.14); f.userData.dynamic = true; f.renderOrder = 4;
     scene.add(f); candleFlames.push(f);
   }
+  yield 'books';
   // A small stack of books lying on the mantel.
   const bookGeometries: THREE.BufferGeometry[] = [];
   const pageGeometries: THREE.BufferGeometry[] = [];
@@ -422,6 +434,7 @@ vec3 rugPalette(float i) {
   add(basket.basket.translate(-2.02, 0.12, -2.72), basketWeave);
   add(basket.logs.translate(-2.02, 0.12, -2.72), createWoodMaterial('#9a7a55', { key: 'hearth-splitwood', axis: 'z', localFrame: true, pith: [0, 0], bark: '#3b2d22', rings: 70, figure: 0.8, pores: 0.3, wear: 0, roughness: 0.9, bump: 1.4 }));
 
+  yield 'painting';
   // An oil landscape in a gilt frame over the wingback, lit from below by the sconce.
   const gilt = patchSurface(new THREE.MeshStandardMaterial({ color: '#b08a4a', metalness: 1, roughness: 0.38 }), {
     key: 'hearth-gilt', color: 'float gtN = bwFbm3(vSurfaceWorld * 22.0); diffuseColor.rgb *= 0.7 + 0.35 * gtN; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.12, 0.08, 0.04), smoothstep(0.35, 0.6, gtN) * 0.35);',
@@ -547,6 +560,7 @@ diffuseColor.rgb = c;`,
   const tablePages = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.033, 0.385), paper); tablePages.position.set(0.184, 0.676, 0.163); tablePages.rotation.y = 0.25; table.add(tablePages);
 
   // --- Lights ----------------------------------------------------------------------
+  yield 'lights';
   // The fire light lives in the fire group. Warm floor bounce off hearth and rug;
   // a faint cool ambient so the deepest shadows keep their form.
   const floorBounce = new THREE.PointLight('#ff9550', 1.2, 0, 2); floorBounce.position.set(0.0, 0.3, -1.6); scene.add(floorBounce);
@@ -587,9 +601,9 @@ diffuseColor.rgb = c;`,
       volumeUniforms = effect.uniforms;
       return effect;
     },
-    prepare(renderer) {
+    *prepare(renderer) {
       // The room lights itself: capture its radiance once for reflections and bounce.
-      probe = captureRoomProbe(renderer, scene, new THREE.Vector3(0.2, 1.4, 0.2), 0.9, { hide: [...candleFlames] });
+      probe = yield* roomProbeSteps(renderer, scene, new THREE.Vector3(0.2, 1.4, 0.2), 0.9, { hide: [...candleFlames] });
     },
     resize(aspect) {
       camera.aspect = aspect;

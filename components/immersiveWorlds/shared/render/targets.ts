@@ -30,6 +30,13 @@ export class FullscreenPass {
     renderer.render(this.mesh, this.camera);
   }
 
+  /** Compile `material` exactly as render() would draw it into the target bound
+   * now (null: the canvas), without drawing. Resolves when it is ready to use. */
+  compileAsync(renderer: THREE.WebGLRenderer, material: THREE.Material): Promise<unknown> {
+    this.mesh.material = material;
+    return renderer.compileAsync(this.mesh, this.camera);
+  }
+
   dispose() { this.mesh.geometry.dispose(); }
 }
 

@@ -1,5 +1,6 @@
 import type * as THREE from 'three';
 import type { PostSettings, VolumeEffect } from '../shared/render/hdrPipeline';
+import type { BakeSteps } from '../shared/render/prepare';
 
 export type LivingWorld = 'morning' | 'rainy' | 'ancient' | 'bamboo';
 export interface WorldContent {
@@ -8,8 +9,9 @@ export interface WorldContent {
   interactionTargets: THREE.Object3D[];
   interact?(hit: THREE.Intersection, time: number): void;
   dispose?(): void;
-  /** GPU-dependent setup (radiance probe) that needs the live renderer. */
-  prepare?(renderer: THREE.WebGLRenderer): void;
+  /** GPU-dependent setup (radiance probe) that needs the live renderer, as bake
+   * steps: each yields the scene its next capture draws (see runBakeSteps). */
+  prepare?(renderer: THREE.WebGLRenderer): BakeSteps | void;
   /** Image settings for the shared HDR pipeline. */
   post?: Partial<PostSettings>;
   /** Participating medium (god rays, mist); owned by the pipeline once created. */

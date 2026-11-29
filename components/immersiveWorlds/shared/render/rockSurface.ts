@@ -80,7 +80,8 @@ ${GLSL_NOISE}
 ${options.caustics ? 'uniform float uRockTime; uniform vec3 uCausticCentre; uniform vec3 uCausticColor;' : ''}
 float rockCrackAt(vec3 p) {
   // Sparse fractures: a low-frequency mask keeps them from tiling into a net.
-  return pow(1.0 - abs(bwNoise(p * 1.15 + 3.1)), 22.0) * smoothstep(0.05, 0.45, bwNoise(p * 0.31 + 8.3));
+  // bwNoise can exceed 1 in magnitude; pow() of the negative base would be NaN on many GPUs.
+  return pow(max(1.0 - abs(bwNoise(p * 1.15 + 3.1)), 0.0), 22.0) * smoothstep(0.05, 0.45, bwNoise(p * 0.31 + 8.3));
 }
 float rockHeight(vec3 p) {
   float crack = rockCrackAt(p);
@@ -131,7 +132,7 @@ roughnessFactor = clamp(mix(roughnessFactor + rockCrack * 0.15, 0.92, rockMoss),
   vec3 cp = vRockWorld * 1.45;
   float c1 = 1.0 - abs(bwNoise(cp + vec3(0.0, uRockTime * 0.22, uRockTime * 0.16)));
   float c2 = 1.0 - abs(bwNoise(cp * 1.7 + vec3(uRockTime * 0.19, 0.0, -uRockTime * 0.14) + 5.0));
-  float pattern = pow(c1, 9.0) + 0.7 * pow(c2, 9.0);
+  float pattern = pow(max(c1, 0.0), 9.0) + 0.7 * pow(max(c2, 0.0), 9.0);
   vec3 toPool = uCausticCentre - vRockWorld;
   float reach = exp(-dot(toPool, toPool) / ${f((options.caustics?.radius ?? 1) ** 2)});
   vec3 worldNormal = normalize((vec4(normal, 0.0) * viewMatrix).xyz);

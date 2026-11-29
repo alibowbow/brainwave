@@ -1,0 +1,32 @@
+/* The world's poster covers the live scene until its warmed frames are on
+   screen, then dissolves. The slot owns the reveal, so a world canvas under
+   the poster appears at once instead of running a fade of its own. */
+.iw-stage { position: absolute; inset: 0; isolation: isolate; overflow: hidden; }
+.iw-live { position: absolute; inset: 0; }
+.iw-live canvas { transition: none !important; }
+.iw-poster {
+  position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: radial-gradient(120% 90% at 50% 38%, #1c2230 0%, #0d1119 62%, #07090e 100%);
+  transition: opacity 700ms cubic-bezier(.4, 0, .2, 1);
+}
+.iw-poster[data-reveal='fading'] { opacity: 0; }
+.iw-poster img {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+  opacity: 0; transition: opacity 240ms ease-out;
+}
+.iw-poster[data-poster='shown'] img { opacity: 1; }
+/* Only a slow load shows this: it fades in after 1.6 s, never on a quick one. */
+.iw-hint {
+  position: absolute; left: 50%; bottom: max(28px, 6%); width: 44px; height: 2px; margin-left: -22px;
+  border-radius: 1px; background: #f4ede0; opacity: 0;
+  animation: iw-hint 2.4s ease-in-out 1.6s infinite;
+}
+.iw-poster[data-reveal='fading'] .iw-hint { animation: none; }
+@keyframes iw-hint { 0%, 100% { opacity: .12; transform: scaleX(.55); } 50% { opacity: .42; transform: scaleX(1); } }
+@media (prefers-reduced-motion: reduce) {
+  .iw-poster { transition-duration: 200ms; }
+  .iw-hint { animation: iw-hint-still .2s linear 1.6s forwards; }
+}
+.reduce-motion .iw-poster { transition-duration: 200ms; }
+.reduce-motion .iw-hint { animation: iw-hint-still .2s linear 1.6s forwards; }
+@keyframes iw-hint-still { to { opacity: .3; } }

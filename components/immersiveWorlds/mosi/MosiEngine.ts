@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
+import { prepareWorld } from '../shared/render/prepare';
 import { fittedFov, frames, selectFrame } from './framing';
 const ROOT = '/immersive-worlds/mosi/';
 // The QA harness can start the scene clock later to compare moments on slow rasterisers.
@@ -180,6 +181,11 @@ export class MosiEngine implements LiveSceneEngine {
     if (this.disposed) return;
     if (results.some(result => result.status === 'rejected') || !this.mesh) throw new Error('Mosi assets unavailable');
     this.configure();
+  }
+  /** Compile the projection shader and upload the current colour plate ahead of the first frame. */
+  async prepare() {
+    if (!this.mesh || this.disposed) return;
+    await prepareWorld(this.renderer, { passes: [{ scene: this.scene, camera: this.camera, output: 'screen' }], cancelled: () => this.disposed });
   }
   setSize(width: number, height: number, dpr: number) {
     this.aspect = Math.max(1, width) / Math.max(1, height);

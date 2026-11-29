@@ -50,7 +50,9 @@ varying vec2 vBarkFacing;`).replace('#include <begin_vertex>', `#include <begin_
     barkM = barkM * instanceMatrix;
   #endif
   vBarkWorld = (barkM * vec4(transformed, 1.0)).xyz;
-  vec3 barkN = normalize(mat3(barkM) * objectNormal);
+  vec3 barkN = mat3(barkM) * objectNormal;
+  // A collapsed branch tip can carry a zero normal; normalising it would be NaN.
+  barkN = dot(barkN, barkN) > 1e-20 ? normalize(barkN) : vec3(0.0, 1.0, 0.0);
   vBarkFacing = vec2(barkN.y, dot(barkN, vec3(${f(side.x)}, ${f(side.y)}, ${f(side.z)})));
 }`);
     const S = f(o.scale), ST = f(o.stretch);
@@ -68,7 +70,9 @@ vec3 barkBump(vec3 surfPos, vec3 surfNorm, float h, float faceDir) {
   float det = dot(sx, r1) * faceDir;
   vec2 dh = vec2(dFdx(h), dFdy(h));
   vec3 grad = sign(det) * (dh.x * r1 + dh.y * r2);
-  return normalize(abs(det) * surfNorm - grad);
+  vec3 bumped = abs(det) * surfNorm - grad;
+  // Degenerate screen derivatives (far twigs, slivers seen edge-on) keep the normal instead of NaN.
+  return dot(bumped, bumped) > 1e-30 ? normalize(bumped) : surfNorm;
 }`).replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec3 q = vBark;

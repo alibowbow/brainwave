@@ -3,6 +3,7 @@ import { LiveSceneHost, type LiveSceneHolder, type LiveSceneEngine } from '../..
 import type { WaterEdgeInteraction, WaterEdgeKind, WorldFactory, WorldScene } from './contracts';
 import { GpuSubmission } from './gpuSubmission';
 import { HdrPipeline, supportsHdrTargets } from '../shared/render/hdrPipeline';
+import { gpuSettled, prepareWorld, scenePasses } from '../shared/render/prepare';
 import { halfFloatColorAllowed } from './renderTargets';
 
 let qaDirect = false;
@@ -93,10 +94,20 @@ export class WaterEdgeEngine implements LiveSceneEngine {
     this.world.update(this.time, 0);
     this.renderer.shadowMap.needsUpdate = true;
     this.frameDirty = true;
+    // Compile every program first without blocking the page (the factory's
+    // GPU work completes meanwhile); nothing else can submit while loading.
+    const world = this.world;
+    await prepareWorld(this.renderer, { passes: scenePasses(world.scene, world.camera, !!this.post), pipeline: this.post, cancelled: () => this.disposed || !!this.gpuFault });
+    if (this.disposed || this.gpuFault || this.world !== world) return;
     // Factory cube/PMREM work and the first real view are one synchronous batch.
     // Fence it together before any later host/RAF/static request can submit.
     this.initializing = true;
     try { this.renderFrame(0); } finally { this.initializing = false; }
+  }
+  /** init() compiled before its first view; let that frame finish on the GPU before the reveal. */
+  async prepare() {
+    if (this.disposed || this.gpuFault) return;
+    await gpuSettled(this.renderer, () => this.disposed || !!this.gpuFault);
   }
   /** Created with the world, never in the constructor: mocked renderers stay on the direct path. */
   private createPost(world: WorldScene) {

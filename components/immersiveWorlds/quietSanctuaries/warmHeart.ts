@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { SanctuaryBuilder } from './worldTypes';
 import { applyTranslucency } from '../shared/render/translucentSurface';
-import { applyFabricSurface } from '../shared/render/fabricSurface';
 import { createNoiseVolume } from '../shared/render/fireFlame';
 import { fbm3, noise3, seeded } from '../shared/render/noise';
 import { createSnowfall } from '../shared/render/snowFall';
@@ -11,12 +10,12 @@ import { createVesselAtlas } from './warmVessels';
 
 /*
  * 포근한 심장 — an original, code-only shelter of living, translucent tissue. No external assets.
- * A soft tunnel of folded membrane narrows toward a glowing heart. Five iris folds arch
- * over it, one behind another: bands of tissue with ruffled, scalloped rims and radial
- * vessels. Light from beyond the walls and from the heart crosses them layer after layer
- * (Beer-Lambert: thin rims pass warm gold, roots, vessels and stacked layers deepen to rose
- * and crimson), drifts slowly through the tissue in soft patches and pours through their
- * openings as cones of light in the haze. Plump velvet pillows make a nest for the viewer.
+ * A soft tunnel of folded membrane narrows toward a glowing heart. Four iris folds arch over
+ * it, one behind another: rings of thin, glowing membrane petals with soft rolled rims, lit
+ * from behind like the walls of a lantern. Light crosses them (thin sheets pass gold and
+ * peach, roots and stacked layers deepen to crimson and wine), and each sheet lets the ones
+ * behind show through as soft silhouettes. A moist floor of soft folds leads the eye to the
+ * heart: a twisting seed in a bud of petals, glowing gold, with a slow, calm heartbeat.
  * The space breathes: light swells and ebbs over seconds, membranes lift a centimetre or
  * two, never in step. A touch sends a slow ring of light and a soft ripple from the fingertip.
  */
@@ -54,38 +53,19 @@ function surface(nu: number, nv: number, at: (u: number, v: number) => THREE.Vec
   g.setAttribute('thin', new THREE.Float32BufferAttribute(thins, 1));
   g.computeVertexNormals();
   g.setAttribute('lift', g.getAttribute('normal').clone());
+  g.userData.columns = nu + 1;
   return g;
 }
-
-/** Two continuous faces and a closed, thin rounded edge: no alpha cut-outs or floating rims. */
-function membrane(nu: number, nv: number, at: (u: number, v: number) => THREE.Vector3, thickness: Field = (u, v) => .012 + .014 * Math.sin(u * Math.PI) ** 2 + .004 * Math.sin(v * 11 + u * 5) ** 2, thin: Field = () => 1, uvOf?: (u: number, v: number) => [number, number]) {
-  const base = surface(nu, nv, at, thin);
-  const p = base.getAttribute('position'), n = base.getAttribute('normal'), uv = base.getAttribute('uv'), th = base.getAttribute('thin');
-  const positions: number[] = [], uvs: number[] = [], lift: number[] = [], thins: number[] = [], indices: number[] = [];
-  for (let face = 0; face < 2; face++) for (let i = 0; i < p.count; i++) {
-    const u = uv.getX(i), v = uv.getY(i);
-    const t = thickness(u, v) * (face === 0 ? 1 : -1);
-    const mapped = uvOf ? uvOf(u, v) : [u, v];
-    positions.push(p.getX(i) + n.getX(i) * t, p.getY(i) + n.getY(i) * t, p.getZ(i) + n.getZ(i) * t);
-    uvs.push(mapped[0], mapped[1]); lift.push(n.getX(i), n.getY(i), n.getZ(i)); thins.push(th.getX(i));
-  }
-  const src = base.getIndex()!;
-  for (let i = 0; i < src.count; i++) indices.push(src.getX(i));
-  const faceCount = indices.length;
-  for (let i = 0; i < src.count; i += 3) indices.push(src.getX(i) + p.count, src.getX(i + 2) + p.count, src.getX(i + 1) + p.count);
-  const edgeStart = indices.length;
-  const edge = (a: number, b: number) => { indices.push(a, a + p.count, b, b, a + p.count, b + p.count); };
-  for (let i = 0; i < nu; i++) { edge(i + 1, i); edge(nv * (nu + 1) + i, nv * (nu + 1) + i + 1); }
-  for (let j = 0; j < nv; j++) { edge(j * (nu + 1), (j + 1) * (nu + 1)); edge((j + 1) * (nu + 1) + nu, j * (nu + 1) + nu); }
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geometry.setAttribute('lift', new THREE.Float32BufferAttribute(lift, 3));
-  geometry.setAttribute('thin', new THREE.Float32BufferAttribute(thins, 1));
-  geometry.setIndex(indices);
-  // Front face, reverse face and the rounded edge take materials 0, 1 and 2.
-  geometry.addGroup(0, faceCount, 0); geometry.addGroup(faceCount, faceCount, 1); geometry.addGroup(edgeStart, indices.length - edgeStart, 2);
-  geometry.computeVertexNormals(); base.dispose();
+/**
+ * Per-vertex `shape` for see-through sheets: x is the sheet's tone (0..1, one value per sheet), y is
+ * 1 across the middle of the sheet and falls to 0 at its two side edges, where it fades out.
+ */
+function veilShape(geometry: THREE.BufferGeometry, tone: number) {
+  const count = geometry.getAttribute('position').count, columns = geometry.userData.columns as number;
+  const data = new Float32Array(count * 2);
+  // The grid's own u (uv may be remapped for the vessel atlas), from the vertex index.
+  for (let i = 0; i < count; i++) { data[i * 2] = tone; data[i * 2 + 1] = Math.sin(Math.PI * (i % columns) / (columns - 1)); }
+  geometry.setAttribute('shape', new THREE.Float32BufferAttribute(data, 2));
   return geometry;
 }
 
@@ -94,6 +74,21 @@ const glsl = (c: THREE.ColorRepresentation) => {
   return `vec3(${color.r.toFixed(4)}, ${color.g.toFixed(4)}, ${color.b.toFixed(4)})`;
 };
 const f = (n: number) => n.toFixed(4);
+
+/*
+ * The colour of light after it has crossed `d` of tissue (an art-directed Beer-Lambert ramp):
+ * warm gold through the thinnest film, peach and coral through a thin sheet, crimson through
+ * thick tissue and deep wine through roots, folds and stacked layers.
+ */
+const TISSUE_TINT = /* glsl */ `
+vec3 tissueTint(float d) {
+  vec3 c = mix(vec3(1.0, .76, .42), vec3(1.0, .56, .38), smoothstep(.12, .55, d));
+  c = mix(c, vec3(.96, .37, .29), smoothstep(.5, .95, d));
+  c = mix(c, vec3(.62, .09, .14), smoothstep(.9, 1.45, d));
+  c = mix(c, vec3(.3, .04, .12), smoothstep(1.4, 2.2, d));
+  return c * exp(-.35 * d);
+}
+`;
 
 export const buildWarmHeart: SanctuaryBuilder = () => {
   const scene = new THREE.Scene();
@@ -111,7 +106,8 @@ export const buildWarmHeart: SanctuaryBuilder = () => {
     uTouchPos: { value: point(0, -50, 0) },
     uTouchAge: { value: -1 },
   };
-  const core = point(-.05, 1.6, -11.6);
+  // The heart sits in an alcove at the end of the chamber, close enough to hold the eye.
+  const core = point(-.05, 1.72, -9.4);
 
   /*
    * Living membrane: smooth tissue with subtle mottling, and sparse branching vessels beneath
@@ -119,20 +115,18 @@ export const buildWarmHeart: SanctuaryBuilder = () => {
    * root and forking toward the rim on the folds and petals, a meandering network in the walls
    * and floor. Vessels barely touch the reflected colour; they thicken the tissue the light
    * crosses, so they show as soft, slightly darker red lines only where light passes through
-   * thin tissue, and blur away where it is thick. A satin sheen, never a wet film. Broad
-   * structure comes from the shared noise volume, so the shader needs no per-pixel ALU noise.
-   * A touch spreads a ring of light.
+   * thin tissue, and blur away where it is thick. Broad structure comes from the shared noise
+   * volume, so the shader needs no per-pixel ALU noise. Far surfaces lose their fine detail,
+   * as if slightly out of focus in the warm air. A touch spreads a ring of light.
    */
   interface TissueOptions {
     key: string; color: string; vein: string; thin: number; roughness: number; lift: number;
-    scale?: number; sheen?: number; sheenRoughness?: number; bump?: number; outside?: number; satin?: number; specular?: number; coreGlow?: number; env?: number;
+    scale?: number; sheen?: number; sheenColor?: string; sheenRoughness?: number; bump?: number; outside?: number; satin?: number; coatRoughness?: number; specular?: number; coreGlow?: number; env?: number;
     /** Vessels from the atlas: 'tree' (rooted at uv.y = 0) or 'net'; uv scale; strength; how much of the surface has none (0..1). */
     vessels: { channel: 'tree' | 'net'; scale: [number, number]; strength: number; sparse?: number };
     /** Amplitude (m) of a slow travelling wave that deforms the sheet (more toward uv.y = 1) and moves its highlights. */
     wave?: number;
-    /** Up to four resting objects (x, z, radius x, radius z) that shade the surface beneath them. */
-    contact?: Array<[number, number, number, number]>;
-    /** Optical depth of tissue the light crosses: thin sheets glow gold, thick or stacked layers deep rose and red. */
+    /** Optical depth of tissue the light crosses: thin sheets glow gold, thick or stacked layers crimson and wine. */
     depth?: number;
     /** Extra optical depth on the vessels, which read as darker rose lines against the light. */
     veinDepth?: number;
@@ -140,54 +134,82 @@ export const buildWarmHeart: SanctuaryBuilder = () => {
     outsideRise?: number;
     /** Back light gathering where a thin sheet turns edge-on to the eye: the glowing rims of back-lit petals. */
     edgeGlow?: number;
+    /** The heart's light through the tissue falls off as 1 / (k d^2 + c): [k, c]. */
+    coreFalloff?: [number, number];
+    /** Tissue far from the heart deepens toward crimson and wine, near it toward gold (0 = off). */
+    coreTint?: number;
+    /** Soft light bounced around the chamber (linear radiance): a cooler rose-mauve that only shows in shade. */
+    ambientGlow?: [number, number, number];
+    /** Tissue down by the floor lies in shade: this much less light at floor level (0..1). */
+    floorShade?: number;
+    /** Strength of the forward-scattering lobe for light from behind the sheet (default 1.3). */
+    forward?: number;
+    /** How much of the transmitted light keeps its own colour instead of the albedo's (0..1). */
+    transmitWhite?: number;
+    /**
+     * A thin, see-through sheet: coverage follows the optical path through it (1 - e^(-density * thickness / cos)),
+     * so thin margins are clear, roots and edge-on folds dense, and the sheets behind show through.
+     * Needs the per-vertex `shape` from `veilShape`.
+     */
+    veil?: { density: number; base: number };
   }
   function tissue(o: TissueOptions) {
     const material = new THREE.MeshPhysicalMaterial({
       color: o.color, roughness: o.roughness, metalness: 0, clearcoat: o.satin ?? 0,
-      sheen: o.sheen ?? .4, sheenColor: new THREE.Color('#ffd8c8'), sheenRoughness: o.sheenRoughness ?? .75, specularIntensity: o.specular ?? .5,
-      clearcoatRoughness: .3, envMapIntensity: o.env ?? 1.4,
+      sheen: o.sheen ?? .4, sheenColor: new THREE.Color(o.sheenColor ?? '#ffb8a0'), sheenRoughness: o.sheenRoughness ?? .75, specularIntensity: o.specular ?? .5,
+      clearcoatRoughness: o.coatRoughness ?? .3, envMapIntensity: o.env ?? 1.4,
       side: THREE.DoubleSide,
     });
+    if (o.veil) {
+      // Premultiplied "over": the sheet adds its own glow and lets (1 - coverage) of what lies behind through.
+      material.transparent = true;
+      material.depthWrite = true;
+      material.forceSinglePass = true;
+      material.blending = THREE.CustomBlending;
+      material.blendSrc = THREE.OneFactor;
+      material.blendDst = THREE.OneMinusSrcAlphaFactor;
+    }
     const v = o.vessels;
     const [sharp, soft] = v.channel === 'tree' ? ['r', 'g'] : ['b', 'a'];
     applyTranslucency(material, {
-      key: `warm-tissue-${o.key}`, color: new THREE.Color(1.0, .76, .5), forward: 1.3, diffuse: 1.0, distortion: .22, power: 3,
+      key: `warm-tissue-${o.key}`, color: new THREE.Color(1.0, .76, .5), forward: o.forward ?? 1.3, diffuse: 1.0, distortion: .22, power: 3,
       wrap: .6, wrapTint: new THREE.Color(.9, .22, .2),
-      uniforms: { ...life, uTissueNoise: { value: noise }, uVessels: { value: vessels }, uCorePos: { value: core }, uContact: { value: Array.from({ length: 4 }, (_, i) => new THREE.Vector4(...(o.contact?.[i] ?? [0, 1e3, 1, 1]))) } },
-      declarations: 'precision highp sampler3D; uniform sampler3D uTissueNoise; uniform sampler2D uVessels; uniform vec3 uCorePos; uniform float uLifeTime; uniform float uBreath; uniform vec3 uTouchPos; uniform float uTouchAge; uniform vec4 uContact[4]; varying float vTissueThin; varying vec2 vTissueUv;'
+      uniforms: { ...life, uTissueNoise: { value: noise }, uVessels: { value: vessels }, uCorePos: { value: core } },
+      declarations: 'precision highp sampler3D; uniform sampler3D uTissueNoise; uniform sampler2D uVessels; uniform vec3 uCorePos; uniform float uLifeTime; uniform float uBreath; uniform vec3 uTouchPos; uniform float uTouchAge; varying float vTissueThin; varying vec2 vTissueUv;'
+        + (o.veil ? ' varying vec2 vTissueShape;' : '')
+        + TISSUE_TINT
         // The travelling wave that deforms the folds (vertex) and tilts their shading normal (fragment) alike.
         + `float tissueWave(vec3 p, float rim) { return ${f(o.wave ?? 0)} * (.35 + .65 * rim) * (sin(dot(p, vec3(.8, .55, .35)) * 1.7 - uLifeTime * .55) * .7 + sin(dot(p, vec3(-.4, .9, .2)) * 2.9 + uLifeTime * .37) * .3); }`,
       thickness: `
 vec3 tp = vTranslucentWorld * ${f(o.scale ?? 1)};
 vec4 tn = texture(uTissueNoise, tp * .085);
+// Far surfaces soften, as if slightly out of focus in the warm air.
+float tFar = smoothstep(7.0, 16.0, length(vViewPosition));
 // Subtle mottling: broad and a little finer, never a pattern.
-float tMottle = (tn.r - .5) * 1.0 + (tn.g - .5) * .5 + (texture(uTissueNoise, tp * .31 + .17).b - .5) * .35;
+float tMottle = ((tn.r - .5) * 1.0 + (tn.g - .5) * .5 + (texture(uTissueNoise, tp * .31 + .17).b - .5) * .35) * (1.0 - .55 * tFar);
 float tThinNow = clamp(vTissueThin, 0.0, 1.0);
 vec4 tAtlas = texture(uVessels, vTissueUv * vec2(${f(v.scale[0])}, ${f(v.scale[1])}));
 // Through thick tissue only a vessel's blurred shadow shows; through a thin sheet, its sharper line.
-float tVein = mix(tAtlas.${soft} * .42, max(tAtlas.${sharp} * .85, tAtlas.${soft} * .45), tThinNow * tThinNow) * ${f(v.strength)};
+float tVein = mix(tAtlas.${soft} * .42, max(tAtlas.${sharp} * .85, tAtlas.${soft} * .45), tThinNow * tThinNow) * ${f(v.strength)} * (1.0 - .5 * tFar);
 ${v.sparse ? `tVein *= smoothstep(${f(v.sparse - .12)}, ${f(v.sparse + .12)}, texture(uTissueNoise, tp * .028 + .61).a);` : ''}
 diffuseColor.rgb *= .92 + .16 * tMottle;
+${o.floorShade ? `float tLow = mix(${f(1 - o.floorShade)}, 1.0, smoothstep(-.2, 1.8, vTranslucentWorld.y));
+diffuseColor.rgb *= tLow;` : 'float tLow = 1.0;'}
 diffuseColor.rgb = mix(diffuseColor.rgb, ${glsl(o.vein)}, tVein * .05);
-// Resting cushions shade the tissue beneath and around them.
-float tContact = 1.0;
-for (int i = 0; i < 4; i++) {
-  vec2 cd = (tp.xz / ${f(o.scale ?? 1)} - uContact[i].xy) / uContact[i].zw;
-  tContact *= 1.0 - .72 * exp(-max(dot(cd, cd) - .55, 0.0) * 2.2);
-}
-diffuseColor.rgb *= tContact;
-translucentThin = ${f(o.thin)} * vTissueThin * (1.0 - .3 * tVein) * (.92 + .16 * tMottle) * tContact;
-// Beer-Lambert through the tissue: red survives longest, so stacked or thick layers deepen to rose
-// and crimson while thin margins pass warm gold; vessels darken the light that crosses them.
+translucentThin = ${f(o.thin)} * vTissueThin * (1.0 - .3 * tVein) * (.92 + .16 * tMottle);
+// Light crossing the tissue takes the colour of the depth it crossed (see tissueTint); vessels deepen it.
 float tDepth = ${f(o.depth ?? 1)} * (1.9 - vTissueThin * 1.55) * (1.0 - .28 * tMottle) + tVein * ${f(o.veinDepth ?? 1)};
-vec3 tThrough = exp(-vec3(.42, 1.3, 2.4) * max(tDepth, 0.0));
+${o.veil ? 'tDepth *= mix(.78, 1.28, vTissueShape.x);' : ''}
+${o.coreTint ? `tDepth *= mix(${f(1 - .3 * o.coreTint)}, ${f(1 + .35 * o.coreTint)}, smoothstep(2.5, 11.0, distance(vTranslucentWorld, uCorePos)));` : ''}
+vec3 tThrough = tissueTint(max(tDepth, 0.0));
+${o.veil ? '// Some sheets lean rose rather than amber.\ntThrough *= mix(vec3(.95, .86, 1.22), vec3(1.0), smoothstep(.1, .45, vTissueShape.x));' : ''}
 `,
     });
     const previous = material.onBeforeCompile;
     material.onBeforeCompile = (shader, renderer) => {
       previous.call(material, shader, renderer);
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute vec3 lift;\nattribute float thin;\nvarying float vTissueThin;\nvarying vec2 vTissueUv;\nuniform float uLifeTime; uniform float uBreath; uniform vec3 uTouchPos; uniform float uTouchAge;')
+        .replace('#include <common>', `#include <common>\nattribute vec3 lift;\nattribute float thin;\nvarying float vTissueThin;\nvarying vec2 vTissueUv;\nuniform float uLifeTime; uniform float uBreath; uniform vec3 uTouchPos; uniform float uTouchAge;${o.veil ? '\nattribute vec2 shape;\nvarying vec2 vTissueShape;' : ''}`)
         .replace('#include <begin_vertex>', `#include <begin_vertex>
 {
   // Breathing lift along the mid-surface normal, phased across the chamber; a touch ripple.
@@ -201,16 +223,16 @@ vec3 tThrough = exp(-vec3(.42, 1.3, 2.4) * max(tDepth, 0.0));
   }
   transformed += lift * (breathe + touch + tissueWave(position, uv.y));
   vTissueThin = thin;
-  vTissueUv = uv;
+  vTissueUv = uv;${o.veil ? '\n  vTissueShape = shape;' : ''}
 }`).replace('void main() {', `float tissueWave(vec3 p, float rim) { return ${f(o.wave ?? 0)} * (.35 + .65 * rim) * (sin(dot(p, vec3(.8, .55, .35)) * 1.7 - uLifeTime * .55) * .7 + sin(dot(p, vec3(-.4, .9, .2)) * 2.9 + uLifeTime * .37) * .3); }\nvoid main() {`);
       shader.fragmentShader = shader.fragmentShader
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-roughnessFactor = clamp(roughnessFactor * (.94 + .1 * tMottle), .2, 1.0);
+roughnessFactor = clamp(roughnessFactor * (.94 + .1 * tMottle), .12, 1.0);
 // Transmitted light takes the colour of the tissue it crossed (see tDepth).
-translucentTransmit = tThrough * clamp(translucentThin, 0.0, 1.0) * mix(diffuseColor.rgb, vec3(1.0), .45);
+translucentTransmit = tThrough * clamp(translucentThin, 0.0, 1.0) * mix(diffuseColor.rgb, vec3(1.0), ${f(o.transmitWhite ?? .45)});
 `)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-normal = bwSurfaceBump(-vViewPosition, normal, tVein * .0005 + tMottle * .0035, ${f(o.bump ?? .5)});
+normal = bwSurfaceBump(-vViewPosition, normal, tVein * .0005 + tMottle * .0035, ${f(o.bump ?? .5)} * (1.0 - .7 * tFar));
 ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTranslucentWorld, vTissueUv.y), 1.0);` : ''}
 `)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
@@ -218,21 +240,22 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
   // Honey light filtering in from beyond the cocoon: brighter overhead and toward the core,
   // in soft patches where the membrane thins.
   vec3 wp = vTranslucentWorld;
-  float field = (.5 + .5 * smoothstep(-.2, 4.2, wp.y)) * (.6 + .6 * smoothstep(1.0, 10.0, -wp.z));
+  float field = (.5 + .5 * smoothstep(-.2, 4.2, wp.y)) * (.6 + .6 * smoothstep(1.0, 9.0, -wp.z));
   float drift = texture(uTissueNoise, wp * .05 + vec3(uLifeTime * .006, .3, uLifeTime * .004)).r * .65
     + texture(uTissueNoise, wp * .11 + vec3(-uLifeTime * .004, uLifeTime * .005, .37)).g * .35;
   field *= .42 + .95 * smoothstep(.32, .68, drift);
   float outside = ${f(o.outside ?? 0)} + ${f(o.outsideRise ?? 0)} * smoothstep(.05, .75, wp.y);
-  totalEmissiveRadiance += vec3(1.6, 1.15, .8) * outside * field * translucentTransmit * (.82 + .25 * uBreath);
+  totalEmissiveRadiance += vec3(1.6, 1.15, .8) * outside * field * translucentTransmit * (.82 + .25 * uBreath) * tLow;
+  ${o.ambientGlow ? `totalEmissiveRadiance += vec3(${o.ambientGlow.map(f).join(', ')}) * tLow * (.9 + .2 * tMottle);` : ''}
   ${o.edgeGlow ? `{
     // Where the sheet turns edge-on, the eye looks along it toward the light behind: a back-lit
     // rim glow that outlines each lobe against the one beyond it.
     float edgeOn = 1.0 - abs(dot(normal, normalize(vViewPosition)));
     totalEmissiveRadiance += vec3(1.5, .95, .5) * ${f(o.edgeGlow)} * edgeOn * edgeOn * edgeOn * field * translucentTransmit * (.85 + .2 * uBreath);
   }` : ''}
-  // The core's light passing through the membranes closest to it: the glow of a sun in a bud.
+  // The heart's light passing through the tissue closest to it: gold near the heart, fading outward.
   vec3 toCore = uCorePos - wp;
-  totalEmissiveRadiance += vec3(2.4, 1.25, .5) * ${f(o.coreGlow ?? .25)} * translucentTransmit * (.82 + .3 * uBreath) / (dot(toCore, toCore) * .9 + .35);
+  totalEmissiveRadiance += vec3(2.4, 1.25, .5) * ${f(o.coreGlow ?? .25)} * translucentTransmit * (.82 + .3 * uBreath) / (dot(toCore, toCore) * ${f(o.coreFalloff?.[0] ?? .9)} + ${f(o.coreFalloff?.[1] ?? .35)});
   if (uTouchAge >= 0.0 && uTouchAge < 14.0) {
     float d = distance(vTranslucentWorld, uTouchPos);
     float r = uTouchAge * .5;
@@ -242,36 +265,42 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
   }
 }
 `);
+      if (o.veil) {
+        shader.fragmentShader = shader.fragmentShader.replace('#include <opaque_fragment>', `{
+  // Coverage of a thin sheet: the optical path through it grows as it turns edge-on.
+  float veilCos = abs(dot(normalize(vNormal), normalize(vViewPosition)));
+  float veilAlpha = 1.0 - exp(-${f(o.veil.density)} * (${f(o.veil.base)} + (1.0 - tThinNow) + tVein * .5) / max(veilCos, .2));
+  // The sheet's side edges, where it meets its neighbours and the wall, dissolve softly.
+  float veilSide = smoothstep(0.0, .45, vTissueShape.y);
+  veilAlpha *= veilSide;
+  // Nothing there: write no depth, so nothing behind is cut away by an invisible edge.
+  if (veilAlpha < .015) discard;
+  outgoingLight *= veilSide;
+  // Only the covered fraction scatters diffusely; reflections and the transmitted glow stay whole.
+  outgoingLight -= totalDiffuse * (1.0 - veilAlpha);
+  gl_FragColor = vec4(max(outgoingLight, 0.0), veilAlpha);
+}`);
+      }
     };
     const base = material.customProgramCacheKey.bind(material);
-    material.customProgramCacheKey = () => `${base()}|warm-tissue-life-v6|${o.key}`;
+    material.customProgramCacheKey = () => `${base()}|warm-tissue-life-v7|${o.key}`;
     return material;
   }
 
-  // Walls and floor are thick and stacked: maroon and crimson in shade, rose where lit, gold only where thin.
-  const wallTissue = tissue({ key: 'wall', color: '#8e3c42', vein: '#5a1420', thin: .5, roughness: .62, specular: .4, satin: .25, sheen: .25, bump: .3, outside: 1.1, coreGlow: 3, lift: .018, wave: .012, scale: .9, depth: 1.85, veinDepth: 1.1,
+  // Walls are thick and stacked: wine and crimson in the folds, coral where lit, gold only where thin,
+  // and a cooler rose-mauve where only the ambient light reaches.
+  const wallTissue = tissue({ key: 'wall', color: '#7e3e58', vein: '#3e0c18', thin: .5, roughness: .55, specular: .45, satin: .3, sheen: .25, sheenColor: '#d8a0c0', bump: .3, outside: .8, coreGlow: 3, floorShade: .8, ambientGlow: [.05, .022, .06], lift: .018, wave: .012, scale: .9, depth: 1.85, veinDepth: 1.1,
     vessels: { channel: 'net', scale: [9, 6], strength: .6, sparse: .58 } });
-  // The floor is padded and soft, never polished: low specular, a dim reflection and a broad velvet sheen.
-  const floorTissue = tissue({ key: 'floor', color: '#a24e4e', vein: '#5a1622', thin: .45, roughness: .88, specular: .12, satin: 0, sheen: .5, sheenRoughness: .62, env: .4, bump: .3, outside: 1.0, outsideRise: .6, coreGlow: 3.0, lift: .008, scale: 1.2, depth: 1.7, veinDepth: 1.0,
-    contact: [[-1.45, 1.35, 1.05, .78], [1.5, 1.05, 1.0, .72], [.05, 2.55, 1.75, .45], [-1.7, .55, .55, .45]],
+  // The floor is moist: a thin clear film over soft tissue catches the heart's glow in broken glints.
+  const floorTissue = tissue({ key: 'floor', color: '#6e2230', vein: '#4a0f1c', thin: .6, roughness: .55, specular: .3, satin: .3, coatRoughness: .42, sheen: 0, env: .9, bump: .3, outside: 1.8, outsideRise: .4, coreGlow: 3.0, forward: .3, ambientGlow: [.026, .008, .03], lift: .008, scale: 1.2, depth: 1.7, veinDepth: 1.0,
     vessels: { channel: 'net', scale: [3.2, 5.5], strength: .7, sparse: .55 } });
-  // Iris folds: overlapping lobes of tissue, thick at the root, thin and translucent toward a rolled lip.
-  const veilHoney = tissue({ key: 'veil-honey', color: '#98444c', vein: '#5a1424', thin: 1, roughness: .32, specular: .72, satin: .65, sheen: .35, bump: .5, outside: 2.6, edgeGlow: 1.6, coreGlow: 1.3, lift: .025, wave: .035, depth: 1.2, veinDepth: 1.3,
-    vessels: { channel: 'tree', scale: [1, 1], strength: .85 } });
-  const veilRose = tissue({ key: 'veil-rose', color: '#8c3c46', vein: '#521220', thin: .95, roughness: .34, specular: .72, satin: .65, sheen: .35, bump: .5, outside: 2.5, edgeGlow: 1.6, coreGlow: 1.3, lift: .025, wave: .035, depth: 1.35, veinDepth: 1.4,
-    vessels: { channel: 'tree', scale: [1, 1], strength: .85 } });
-  const budPetal = tissue({ key: 'bud', color: '#c46a58', vein: '#7a2430', thin: .8, roughness: .5, specular: .3, satin: .2, sheen: .35, bump: .3, outside: .12, coreGlow: .16, lift: .012, wave: .008, depth: 1.0, veinDepth: 1.2,
-    vessels: { channel: 'tree', scale: [1, 1], strength: .4 } });
-  // The innermost petals wrap the seed closely and are lit through from within by it.
-  const budInner = tissue({ key: 'bud-inner', color: '#cc6a4c', vein: '#8a2a2a', thin: 1, roughness: .45, specular: .3, satin: .2, sheen: .35, bump: .25, outside: 0, coreGlow: .7, lift: .006, depth: .85, veinDepth: 1.0,
-    vessels: { channel: 'tree', scale: [1, 1], strength: .3 } });
-  // Plump velvet pillows to rest on: deep rose pile with a soft sheen at their rims.
-  const pillowVelvet = applyFabricSurface(new THREE.MeshPhysicalMaterial({
-    color: '#a8424a', roughness: .7, sheen: 1, sheenColor: new THREE.Color('#ffbca8'), sheenRoughness: .32, envMapIntensity: 1,
-  }), { key: 'warm-pillow', weave: 'velvet', threads: [60, 60], heather: .45, fuzz: .5, depth: .0004 });
-  const pillowVelvetLight = applyFabricSurface(new THREE.MeshPhysicalMaterial({
-    color: '#c06656', roughness: .68, sheen: 1, sheenColor: new THREE.Color('#ffccb4'), sheenRoughness: .3, envMapIntensity: 1,
-  }), { key: 'warm-pillow-light', weave: 'velvet', threads: [60, 60], heather: .5, fuzz: .5, depth: .0004 });
+  // Iris folds: thin, see-through membrane petals, thick at the root, thin toward a rolled lip.
+  // Little diffuse body and a faint moist sheen: what the eye reads is the light coming through.
+  const veil = tissue({ key: 'veil', color: '#5e1c2c', vein: '#4a0e1e', thin: 1, roughness: .4, specular: .45, satin: .22, coatRoughness: .25, sheen: .12, env: .6, bump: .45, outside: .5, edgeGlow: 1.5, coreGlow: 2.0, coreFalloff: [.12, .6], coreTint: 1, ambientGlow: [.014, .005, .016], lift: .025, wave: .035, depth: 1.0, veinDepth: 1.3, transmitWhite: .6,
+    veil: { density: 1.0, base: .15 }, vessels: { channel: 'tree', scale: [1, 1], strength: .85 } });
+  // The bud's petals are lanterns around the seed: lit through from within, the seed glowing through them.
+  const budPetal = tissue({ key: 'bud', color: '#6a2030', vein: '#5a1424', thin: .95, roughness: .45, specular: .35, satin: .15, sheen: .1, env: .5, bump: .3, outside: .15, edgeGlow: 2.0, coreGlow: 1.0, lift: .01, wave: .008, depth: .95, veinDepth: 1.2, transmitWhite: .6,
+    veil: { density: 1.2, base: .2 }, vessels: { channel: 'tree', scale: [1, 1], strength: .45 } });
 
   const habitat = new THREE.Group(); scene.add(habitat);
   const targets: THREE.Object3D[] = [];
@@ -281,12 +310,12 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
   }
 
   // The cocoon: one continuous lofted wall with soft noise folds, narrowing to a throat
-  // before the core's alcove and closing behind it. More rings near the viewer.
+  // before the heart's alcove and closing behind it. More rings near the viewer.
   const centreY = 1.35;
   const profile = (z: number) => {
-    let p = THREE.MathUtils.lerp(1, .58, smooth(-z, 3.2, 9.4));
-    p = THREE.MathUtils.lerp(p, .8, smooth(-z, 10.2, 12.4));
-    return p * Math.sqrt(THREE.MathUtils.clamp((z + 16.6) / 3.6, 0, 1));
+    let p = THREE.MathUtils.lerp(1, .6, smooth(-z, 3.0, 8.2));
+    p = THREE.MathUtils.lerp(p, .7, smooth(-z, 7.5, 11));
+    return p * Math.sqrt(THREE.MathUtils.clamp((z + 14.6) / 3.4, 0, 1));
   };
   const wallAt = (theta: number, z: number) => {
     const s = Math.sin(theta), c = Math.cos(theta);
@@ -297,36 +326,34 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
     // Folds recess outward freely but barely bulge inward, so they never pierce the iris folds.
     const r = 1 + (folds > 0 ? folds : folds * .18) * floorCalm * .4;
     const cx = .22 * Math.sin(z * .21), cy = centreY + .18 * Math.sin(z * .17 + 1) + (1 - prof) * .35;
-    // Below the sides the wall sinks well under the padded floor, so the two never cross in terraces.
+    // Below the sides the wall sinks well under the floor, so the two never cross in terraces.
     const sink = .8 * smooth(-s, .25, .85);
     return point(cx + c * 4.35 * prof * r, cy + s * ry * prof * r - sink, z + fbm3(c * 2, s * 2, z * .4, 2) * .3 * floorCalm);
   };
-  add(surface(180, 150, (u, v) => wallAt(-Math.PI / 2 + u * TAU, 6.4 - 23.2 * Math.pow(v, 1.18))), wallTissue);
+  add(surface(180, 150, (u, v) => wallAt(-Math.PI / 2 + u * TAU, 6.4 - 21.4 * Math.pow(v, 1.18))), wallTissue);
 
-  // A broad floor of padded membrane: rounded cushions creased softly where they meet, in gentle
-  // swells, curving up into the walls. The cushions are thinner on top (they glow a little where
-  // the light comes through) and thick in the creases.
-  const hash2 = (x: number, z: number) => { const h = Math.sin(x * 127.1 + z * 311.7) * 43758.5453; return h - Math.floor(h); };
-  /** 1 inside a cushion, 0 along the soft crease where two cushions meet. */
-  const cushion = (x: number, z: number) => {
-    // Warped, so the cushions never line up in rows.
-    x += fbm3(x * .35, z * .35, 6.1, 2) * .55; z += fbm3(x * .35 + 3, z * .35, 2.7, 2) * .7;
-    const cw = 1.05, cd = 1.3;
-    const gx = Math.floor(x / cw), gz = Math.floor(z / cd);
-    let f1 = 9, f2 = 9;
-    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) {
-      const ix = gx + dx, iz = gz + dz;
-      const px = (ix + .15 + .7 * hash2(ix, iz)) * cw, pz = (iz + .15 + .7 * hash2(iz + 31.7, ix - 7.3)) * cd;
-      const d = Math.hypot(x - px, (z - pz) * .85);
-      if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d;
-    }
-    const c = smooth(f2 - f1, 0, .7);
-    return (1 - (1 - c) * (1 - c)) * (.7 + .3 * noise3(x * .6, z * .6, 4.4));
+  // A moist floor of soft folds running along the chamber and converging on the heart: a shallow
+  // path down the middle, rounded rolls either side that swell beside the viewer like a nest, all
+  // curving up into the walls. The crests are thinner (they glow a little where light comes
+  // through) and the valleys thick.
+  /** 0 in a valley, 1 on a crest. */
+  const foldCrest = (x: number, z: number) => {
+    const prof = Math.max(profile(z), .45);
+    const s = x / prof + fbm3(x * .28, z * .22, 8.1, 2) * .7;
+    return .5 - .5 * Math.cos(s * 3.1);
   };
-  const floorHeight = (x: number, z: number) => -.16 + .05 * Math.sin(z * .53 + x * .39) + .04 * Math.cos(x * 1.1)
-    + fbm3(x * .5, z * .5, 3.3, 3) * .1 + Math.pow(Math.abs(x) / 4.4, 3) * .9 + smooth(-z, 4, 10) * .55 + .06 * cushion(x, z) * (1 - .6 * smooth(-z, 1, 8));
-  const floorX = (u: number) => (u - .5) * 9.6, floorZ = (v: number) => 6.4 - 18.9 * Math.pow(v, 1.12);
-  add(surface(170, 190, (u, v) => point(floorX(u), floorHeight(floorX(u), floorZ(v)), floorZ(v)), (u, v) => .45 + .55 * cushion(floorX(u), floorZ(v))), floorTissue);
+  const floorHeight = (x: number, z: number) => {
+    const near = smooth(z, -3.5, 1.5);
+    // Two rolls either side of the path; farther out the floor lies smooth and curves up into the walls.
+    const lateral = 1 - smooth(Math.abs(x) / Math.max(profile(z), .45), 1.7, 2.9);
+    const folds = Math.pow(foldCrest(x, z), 1.5) * (.16 + .22 * near) * (.7 + .3 * noise3(x * .5, z * .3, 1.7)) * (1 - .6 * smooth(-z, 7.5, 10.5)) * lateral;
+    // It curves up into the walls as the chamber narrows, and beyond the heart rises into the closing
+    // wall, so it never ends in an edge.
+    return -.16 + .035 * Math.sin(z * .5 + x * .35) + fbm3(x * .45, z * .45, 3.3, 3) * .07
+      + Math.pow(Math.abs(x) / (4.4 * Math.max(profile(z), .5)), 3) * .9 + smooth(-z, 4, 11) * .42 + smooth(-z, 11, 14.5) * .5 + folds;
+  };
+  const floorX = (u: number) => (u - .5) * 9.6, floorZ = (v: number) => 6.4 - 21.6 * Math.pow(v, 1.12);
+  add(surface(200, 220, (u, v) => point(floorX(u), floorHeight(floorX(u), floorZ(v)), floorZ(v)), (u, v) => .25 + .75 * Math.pow(foldCrest(floorX(u), floorZ(v)), 1.5)), floorTissue);
 
   const wallBase = (theta: number, z: number) => {
     const s = Math.sin(theta), c = Math.cos(theta);
@@ -335,80 +362,79 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
     const cx = .22 * Math.sin(z * .21), cy = centreY + .18 * Math.sin(z * .17 + 1) + (1 - prof) * .35;
     return { centre: new THREE.Vector2(cx, cy), offset: new THREE.Vector2(c * 4.35 * prof, s * ry * prof) };
   };
-  // Iris folds: bands of tissue arching over the tunnel from the wall to a soft, ruffled rim,
-  // each funnelled toward the heart and gathered in broad pleats. Seen through one another they
-  // are the layers the light crosses; the haze shows the cones of light their openings let through.
+  // Iris folds: rings of membrane petals arching over the tunnel from the wall, each funnelled
+  // toward the heart. Seen through one another they are the layers the light crosses; the haze
+  // shows the cones of light their openings let through.
   const ringSpecs = [
-    { z: 1.5, inner: .52, lobes: 5, seed: 3 },
-    { z: -1.3, inner: .5, lobes: 6, seed: 7 },
-    { z: -4.1, inner: .52, lobes: 5, seed: 11 },
-    { z: -6.8, inner: .5, lobes: 7, seed: 17 },
-    { z: -9.1, inner: .42, lobes: 6, seed: 23 },
+    { z: 1.5, inner: .5, lobes: 5, seed: 3, petals: 6 },
+    { z: -1.4, inner: .5, lobes: 6, seed: 7, petals: 7 },
+    { z: -4.2, inner: .53, lobes: 5, seed: 11, petals: 8 },
+    { z: -6.6, inner: .57, lobes: 7, seed: 17, petals: 7 },
   ];
-  const rimOf = (spec: typeof ringSpecs[number], theta: number) => spec.inner + .06 * Math.sin(theta * spec.lobes + spec.seed) + .03 * Math.sin(theta * (spec.lobes * 2 + 1) + spec.seed * 1.7)
-    + .06 * fbm3(theta * 2.2 + spec.seed, spec.seed * .7, .5, 3);
-  const archStart = -.38, archEnd = Math.PI + .38;
-  // Lobes are merged per material: two draws for all the folds.
-  const lobeParts = new Map<THREE.Material, THREE.BufferGeometry[]>([[veilHoney, []], [veilRose, []]]);
+  const rimOf = (spec: typeof ringSpecs[number], theta: number) => spec.inner + .05 * Math.sin(theta * spec.lobes + spec.seed) + .05 * fbm3(theta * 1.6 + spec.seed, spec.seed * .7, .5, 2);
+  const archStart = .1, archEnd = Math.PI - .1;
   ringSpecs.forEach((spec, index) => {
     const random = seeded(3300 + spec.seed * 13);
-    // Each fold is a ring of overlapping lobes, alternately in front and behind, so their rims
-    // overlap like gathered tissue. Every lobe has its own shape: fullest off-centre, a notch or
-    // two cut into its margin, a ruffled edge that rolls back, away from the viewer, into a
-    // thickened, rounded lip (a doubled layer that reads deeper rose against the light).
-    const lobes = 9;
-    const span = (archEnd - archStart) / lobes * 1.6;
-    for (let j = 0; j < lobes; j++) {
-      const centre = archStart + (archEnd - archStart) * (j + .5) / lobes + (random() - .5) * .1;
-      const behind = j % 2 ? .15 + random() * .07 : random() * .05;
+    // Each fold is a ring of overlapping petals, alternately in front and behind. Every petal is
+    // a single thin sheet with its own shape: a broad rounded crown, fullest a little off-centre,
+    // a gentle wave along the margin, which rolls softly back, away from the viewer, into a lip.
+    const behindParts: THREE.BufferGeometry[] = [], frontParts: THREE.BufferGeometry[] = [];
+    // Rings differ in petal count and phase, so petals never line up from one fold to the next.
+    const count = spec.petals, stagger = index % 2 ? .18 : -.18;
+    const baseSpan = (archEnd - archStart) / count * 1.55;
+    for (let j = 0; j < count; j++) {
+      const centre = archStart + (archEnd - archStart) * THREE.MathUtils.clamp((j + .5 + stagger) / count, .03, .97) + (random() - .5) * .08;
+      const isBehind = j % 2 === 1;
+      const behind = isBehind ? .16 + random() * .06 : random() * .04;
       const pleats = 2 + Math.floor(random() * 2), phase = random() * TAU, wrinkle = random() * 40;
-      const reach = .85 + random() * .3;
-      const peak = .32 + random() * .36;
-      const frills = 4 + Math.floor(random() * 5), frillPhase = random() * TAU, frillAmp = .02 + random() * .025;
-      const notches = Array.from({ length: 1 + Math.floor(random() * 2.2) }, () => [.15 + random() * .7, .018 + random() * .02, .012 + random() * .018] as const);
-      const roll = .6 + random() * .5, bead = .004 + random() * .004, beadSeed = random() * 20;
-      const offset = random();
-      const material = (index + j) % 2 ? veilRose : veilHoney;
-      lobeParts.get(material)!.push(membrane(46, 28, (u, v) => {
-        const theta = centre + (u - .5) * span * (1 - .18 * v * v);
-        const ends = smooth(theta, archStart - .05, archStart + .5) * (1 - smooth(theta, archEnd - .5, archEnd + .05));
-        // A rounded lobe, fullest off-centre: its rim reaches furthest in there and recedes at the sides.
+      const peak = .38 + random() * .24;
+      // No two petals the same size.
+      const span = baseSpan * (.86 + random() * .28), reachJitter = (random() - .5) * .12;
+      const waves = 1.4 + random() * 1.2, wavePhase = random() * TAU, waveAmp = .018 + random() * .014;
+      const roll = .045 + random() * .03;
+      const offset = random(), tone = random();
+      // Petals near the arch's ends are shorter, and stay symmetric, so they tuck into the wall
+      // instead of curling into hooks.
+      const endC = smooth(centre, archStart + .1, archStart + .7) * (1 - smooth(centre, archEnd - .7, archEnd - .1));
+      const tipFrac = THREE.MathUtils.lerp(1, rimOf(spec, centre) + reachJitter, .38 + .62 * endC);
+      const funnelDepth = .55 * (.5 + .5 * endC);
+      // Rows gather toward the rim, where the sheet rolls.
+      const rimV = (v: number) => 1 - Math.pow(1 - v, 1.35);
+      const sheet = surface(52, 34, (u, vRaw) => {
+        const v = rimV(vRaw);
+        const theta = centre + (u - .5) * span * (.45 + .55 * endC) * (1 - .14 * v * v);
         const warped = u < peak ? .5 * u / peak : .5 + .5 * (u - peak) / (1 - peak);
-        const across = Math.sin(Math.PI * warped);
-        let notch = 0;
-        for (const [at, width, depth] of notches) notch += depth * Math.exp(-(((u - at) / width) ** 2));
-        const rim = THREE.MathUtils.lerp(1, rimOf(spec, theta) + (1 - across) * .18 + (1 - reach) * .2, ends);
-        // The margin rolls back, away from the viewer, into a lip; notches cut back into it.
-        const margin = smooth(v, .72, 1);
-        const lip = smooth(v, .9, 1) ** 2 * roll;
-        const frac = THREE.MathUtils.lerp(1.3, rim, Math.pow(v, .85)) + (.022 * lip + notch * across * margin) * ends;
-        const funnel = .55 * Math.pow(v, 1.2) * ends;
+        // A broad, rounded crown (a superellipse across the petal) that sweeps steeply back to the wall at the sides.
+        const across = Math.pow(1 - Math.pow(Math.abs(2 * warped - 1), 2.1), 1 / 2.1);
+        const rimHere = THREE.MathUtils.lerp(1, tipFrac, across);
+        const curl = smooth(v, .84, 1);
+        const frac = THREE.MathUtils.lerp(1.3, rimHere, Math.pow(v, .85)) + .025 * curl * curl;
+        const funnel = funnelDepth * Math.pow(v, 1.2);
         const { centre: c, offset: o } = wallBase(theta, spec.z - funnel - behind);
-        // Gathers in the sheet; a ruffled margin; the sides cup forward over the lobe behind.
-        const gather = Math.sin(u * Math.PI * pleats + phase + v * 1.2) * .07 * Math.pow(v, .8);
-        const wrinkles = fbm3(u * 3 + spec.seed + j, v * 3, 2.2, 3) * .045 * v;
-        // Fine gathers running from root to rim, like silk drawn together: they catch the light in narrow creases.
-        const pleats2 = fbm3(u * 15 + spec.seed * 2 + j, v * 2.2, 7.7, 2) * .014 * Math.sqrt(v);
-        const frill = Math.sin(u * Math.PI * frills + frillPhase + noise3(u * 4 + wrinkle, v, 1.3) * 1.4) * frillAmp * smooth(v, .5, 1) * Math.sqrt(across);
+        // Broad gathers in the sheet; a gentle wave along the margin; the sides cup forward over the petal behind.
+        const gather = Math.sin(u * Math.PI * pleats + phase + v * 1.2) * .06 * Math.pow(v, .8);
+        const wrinkles = fbm3(u * 2.5 + spec.seed + j, v * 2.5, 2.2 + wrinkle, 3) * .035 * v;
+        const wave = Math.sin(u * Math.PI * waves + wavePhase) * waveAmp * smooth(v, .45, 1) * across;
         const cup = (1 - across) * .14 * Math.pow(v, 1.3);
-        const z = spec.z - funnel - behind + (gather + wrinkles + pleats2 + cup + frill - .05 * lip) * ends;
+        // The margin rolls back, away from the viewer, in a soft round lip.
+        const z = spec.z - funnel - behind + gather + wrinkles + wave + cup - roll * curl * curl;
         return point(c.x + o.x * frac, c.y + o.y * frac, z);
       },
-      // Thick at the root, a thin translucent sheet, then a thickened rolled lip at the margin.
-      (u, v) => .004 + .05 * Math.pow(1 - v, 2) * Math.sin(Math.PI * u) + bead * smooth(v, .9, 1) * (.65 + .35 * noise3(u * 9 + beadSeed, 1.7, 0)),
-      (u, v) => (.22 + .78 * Math.pow(v, 1.8)) * (1 - .32 * smooth(v, .93, 1)),
-      // Each lobe reads its own window of the vessel trees: trunks at the root, twigs toward the rim.
-      (u, v) => [offset + u * .34, v]));
+      // Thick at the root, a thin glowing sheet, then a doubled, denser rolled lip.
+      (u, vRaw) => { const v = rimV(vRaw); return (.15 + .85 * Math.pow(v, 1.4)) * (1 - .4 * smooth(v, .9, 1)) * (.8 + .2 * Math.sin(Math.PI * u)); },
+      // Each petal reads its own window of the vessel trees: trunks at the root, twigs toward the rim.
+      (u, vRaw) => [offset + u * .34, rimV(vRaw)]);
+      (isBehind ? behindParts : frontParts).push(veilShape(sheet, tone));
     }
-  });
-  for (const [material, parts] of lobeParts) {
+    // Sheets blend in draw order: farther folds first, and in each fold the petals behind first.
+    const parts = [...behindParts, ...frontParts];
     const merged = mergeGeometries(parts, false)!;
     parts.forEach((g) => g.dispose());
-    add(merged, material);
-  }
+    add(merged, veil).renderOrder = -10 - index;
+  });
   // Warm daylight beyond the cocoon: broad sources well outside the wall, so their light
   // reaches the folds softly through wall and fold alike, never as a hot spot.
-  const outsideLights = ([[Math.PI - .7, -2.6, 1.9], [.62, -4.2, 1.8], [Math.PI / 2 + .1, -7.5, 1.7]] as const).map(([theta, z, out]) => {
+  const outsideLights = ([[Math.PI - .7, -2.6, 1.9], [.62, -4.2, 1.8], [Math.PI / 2 + .1, -6.6, 1.7]] as const).map(([theta, z, out]) => {
     const { centre, offset } = wallBase(theta, z);
     return point(centre.x + offset.x * out, centre.y + offset.y * out, z);
   });
@@ -416,14 +442,18 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
   // The bud around the heart: three whorls of smooth, spoon-shaped petals, each cupped across
   // and rolling back a little at its tip. The outer whorl opens wide, the middle one half-open,
   // and the inner one wraps closely around the glowing seed and is lit through from within.
-  // Its axis tips up and a little aside, so the seated viewer sees into a rounded bloom.
-  const budAxis = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.42, .22, 0));
+  // Its mouth turns toward the viewer, a little upward and aside.
+  const budAxis = new THREE.Quaternion().setFromEuler(new THREE.Euler(-.24, .16, 0));
+  const budScale = 1.5;
   const budLocal = new THREE.Vector3();
   const whorls = [
-    { count: 7, base: .3, reach: .8, open: 1.25, len: 2.05, width: .6, cup: .07, start: -.8, phase: .2, material: budPetal, seed: 4400 },
-    { count: 5, base: .24, reach: .5, open: 1.15, len: 1.5, width: .72, cup: .06, start: -.72, phase: .2 + Math.PI / 7, material: budPetal, seed: 4500 },
-    { count: 4, base: .25, reach: .36, open: 1.0, len: 1.1, width: .9, cup: .05, start: -.64, phase: .95, material: budInner, seed: 4600 },
+    { count: 7, base: .3, reach: .8, open: 1.25, len: 2.05, width: .6, cup: .07, start: -.8, phase: .2, tone: [.45, 1], seed: 4400 },
+    { count: 5, base: .24, reach: .5, open: 1.15, len: 1.5, width: .72, cup: .06, start: -.72, phase: .2 + Math.PI / 7, tone: [.25, .7], seed: 4500 },
+    // The innermost petals wrap the seed closely; thinner, they glow gold with its light.
+    { count: 4, base: .25, reach: .36, open: 1.0, len: 1.1, width: .9, cup: .05, start: -.64, phase: .95, tone: [0, .3], seed: 4600 },
   ];
+  const budParts: Array<{ geometry: THREE.BufferGeometry; distance: number }> = [];
+  const budEye = point(.1, 1.24, 4.55);
   whorls.forEach((whorl) => {
     for (let k = 0; k < whorl.count; k++) {
       const random = seeded(whorl.seed + k * 17);
@@ -432,48 +462,26 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
       const offset = random();
       // One smooth sheet per petal (double-sided): two faces a few millimetres apart fought in the
       // depth buffer at this distance and striped the petals as if crumpled.
-      add(surface(30, 40, (u, v) => {
+      const tone = THREE.MathUtils.lerp(whorl.tone[0], whorl.tone[1], random());
+      const geometry = veilShape(surface(30, 40, (u, v) => {
         // A spoon: a narrow claw, a broad rounded blade and a soft tip that rolls back a little.
         const width = whorl.width * Math.pow(Math.sin(Math.PI * (.07 + .8 * v)), .55);
         const a = phi + (u - .5) * 2 * width;
         const across = (u - .5) * 2;
         const tip = smooth(v, .76, 1);
         const r = whorl.base + reach * Math.pow(v, whorl.open) + whorl.cup * (1 - across * across) * Math.sin(Math.PI * Math.min(v * 1.1, 1)) + .05 * tip * tip;
-        budLocal.set(Math.cos(a) * r, Math.sin(a) * r * 1.05, whorl.start + len * v - .06 * tip * tip).applyQuaternion(budAxis);
+        budLocal.set(Math.cos(a) * r, Math.sin(a) * r * 1.05, whorl.start + len * v - .06 * tip * tip).multiplyScalar(budScale).applyQuaternion(budAxis);
         return budLocal.clone().add(core);
-      }, (u, v) => .55 + .45 * v, (u, v) => [offset + u * .3, v]), whorl.material);
+      }, (u, v) => .35 + .65 * v, (u, v) => [offset + u * .3, v]), tone);
+      geometry.computeBoundingSphere();
+      budParts.push({ geometry, distance: geometry.boundingSphere!.center.distanceTo(budEye) });
     }
   });
-
-  // The nest: plump velvet pillows resting on the floor, dented where one would lie.
-  const pillow = (cx: number, cz: number, sx: number, sy: number, sz: number, yaw: number, seed: number, dent: [number, number]) => {
-    const geometry = new THREE.SphereGeometry(1, 72, 44);
-    const position = geometry.getAttribute('position');
-    const q = new THREE.Vector3();
-    for (let i = 0; i < position.count; i++) {
-      q.fromBufferAttribute(position, i);
-      // A rounded box of filling: square-ish in plan, softly domed, thinning toward its sewn edge.
-      const px = Math.sign(q.x) * Math.pow(Math.abs(q.x), .42), pz = Math.sign(q.z) * Math.pow(Math.abs(q.z), .42);
-      const edge = Math.max(Math.abs(px), Math.abs(pz));
-      let py = Math.sign(q.y) * Math.pow(Math.abs(q.y), .75) * (1 - .62 * Math.pow(edge, 3.2));
-      // It rests: the underside flattens on the floor, the top sinks where a head would lie.
-      if (py < 0) py *= .4;
-      else {
-        py -= .32 * Math.exp(-((px - dent[0]) ** 2 + (pz - dent[1]) ** 2) / .22) * py;
-        py += fbm3(px * 2.5 + seed, pz * 2.5, seed, 3) * .07 * py + Math.sin(px * 9 + seed) * Math.sin(pz * 7) * .015 * edge;
-      }
-      position.setXYZ(i, px * sx, py * sy, pz * sz);
-    }
-    geometry.rotateY(yaw);
-    geometry.translate(cx, floorHeight(cx, cz) + sy * .4 - .03, cz);
-    geometry.computeVertexNormals();
-    return geometry;
-  };
-  add(pillow(-1.45, 1.35, 1.0, .36, .72, -.38, 3, [.15, -.1]), pillowVelvet);
-  add(pillow(1.5, 1.05, .95, .34, .66, .42, 7, [-.1, .05]), pillowVelvetLight);
-  add(pillow(-1.7, .55, .5, .22, .4, .25, 11, [0, 0]), pillowVelvetLight);
-  // A long bolster at the viewer's knees, along the front edge of the nest.
-  add(pillow(.05, 2.55, 1.7, .3, .42, .04, 13, [.3, 0]), pillowVelvet);
+  // The camera barely moves, so the petals are merged once in back-to-front order: on the cup's far
+  // side the outer petals lie behind the inner ones, on its near side in front of them.
+  budParts.sort((a, b) => b.distance - a.distance);
+  add(mergeGeometries(budParts.map((p) => p.geometry), false)!, budPetal).renderOrder = -22;
+  budParts.forEach((p) => p.geometry.dispose());
 
   // The heart: a soft seed nested in the bud, its lobes twisting like a closed bud, lit from inside. Its
   // light is deepest gold where the eye looks through most of it and deep rose at its limb and
@@ -490,10 +498,10 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
       q.fromBufferAttribute(position, i);
       const { x, y, z } = q;
       const angle = Math.atan2(y, x);
-      const lobe = .08 * Math.cos(5 * angle + 2.6 * z + .4) * (1 - z * z);
+      const lobe = .055 * Math.cos(5 * angle + 1.8 * z + .4) * (1 - z * z);
       const tip = 1 - .08 * z * z;
       const scale = 1 + lobe + noise3(x * 1.7, y * 1.7, z * 1.7) * .025;
-      position.setXYZ(i, x * scale * .47, y * scale * .47, z * scale * tip * .5);
+      position.setXYZ(i, x * scale * .78, y * scale * .78, z * scale * tip * .83);
     }
     seedGeometry.computeVertexNormals();
   }
@@ -502,7 +510,7 @@ ${o.wave ? `normal = bwSurfaceBump(-vViewPosition, normal, tissueWave(vTransluce
     vertexShader: /* glsl */ `
 varying vec3 vNormalV; varying vec3 vViewV; varying vec3 vLocal;
 void main() {
-  vLocal = position;
+  vLocal = position / .8;
   vec4 view = modelViewMatrix * vec4(position, 1.0);
   vViewV = -view.xyz; vNormalV = normalMatrix * normal;
   gl_Position = projectionMatrix * view;
@@ -514,14 +522,17 @@ varying vec3 vNormalV; varying vec3 vViewV; varying vec3 vLocal;
 void main() {
   float facing = clamp(dot(normalize(vNormalV), normalize(vViewV)), 0.0, 1.0);
   // 1 on a lobe, 0 down in the crease between two lobes.
-  float lobe = pow(.5 + .5 * cos(5.0 * atan(vLocal.y, vLocal.x) + 5.2 * vLocal.z + .4), .7);
+  float lobe = pow(.5 + .5 * cos(5.0 * atan(vLocal.y, vLocal.x) + 2.2 * vLocal.z + .4), .7);
   // Light moving slowly inside, seen through the skin.
   float inner = dot(texture(uNoise, vLocal * 1.3 + vec3(0.0, uLifeTime * .012, uLifeTime * .007)), vec4(.5, .3, .2, 0.0));
   float through = pow(facing, 1.3);
+  // Slow filaments of brighter light drifting inside, seen through the skin.
+  float strands = smoothstep(.45, .8, texture(uNoise, vLocal * vec3(.9, .9, 2.2) + vec3(uLifeTime * .01, 0.0, -uLifeTime * .008)).g);
   vec3 limb = vec3(.7, .07, .03), body = vec3(2.3, .48, .1), heart = vec3(3.5, 1.15, .2);
   vec3 c = mix(limb, body, smoothstep(.0, .55, through));
   c = mix(c, heart, smoothstep(.4, 1.0, through) * (.5 + .5 * lobe) * (.7 + .6 * inner));
-  c *= mix(.66, 1.0, lobe);
+  c *= .82 + .36 * strands * smoothstep(.2, .8, through);
+  c *= mix(.8, 1.0, lobe);
   c *= .84 + .26 * uPulse;
   gl_FragColor = vec4(c, 1.0);
   #include <tonemapping_fragment>
@@ -529,21 +540,26 @@ void main() {
 }`,
   }));
   coreMesh.position.copy(core);
-  coreMesh.quaternion.copy(budAxis);
+  // Tipped toward the viewer, so its lobes are seen twisting up its side to a soft crown.
+  coreMesh.quaternion.setFromEuler(new THREE.Euler(-.72, .2, .15));
   scene.add(coreMesh);
 
-  // One strong, motivated key (the core); fake bounce from the lit petals and walls; a dim ambient.
-  const coreLight = new THREE.PointLight('#ffb98a', 18, 0, 2); coreLight.position.copy(core).add(point(0, .5, 3.4)); scene.add(coreLight);
+  // One strong, motivated key (the heart, just in front of the seed, so it lights the bud from
+  // within and the nearest folds from behind); light from beyond the walls; a dim ambient.
+  const coreLight = new THREE.PointLight('#ffb070', 16, 0, 2); coreLight.position.copy(core).add(point(0, .1, 1.4)); scene.add(coreLight);
   const foldLights = outsideLights.map((position, i) => {
     const light = new THREE.PointLight(['#ffc490', '#ffb884', '#ffc08c'][i], [9, 8, 10][i], 0, 2);
     light.position.copy(position); scene.add(light); return light;
   });
   // A softer source behind the bud warms the alcove and shines through the bud's petals.
-  const alcoveLight = new THREE.PointLight('#ffb884', 6, 0, 2); alcoveLight.position.copy(core).add(point(0, .15, -1.7)); scene.add(alcoveLight);
-  // Warm light from the heart grazing the nest, so the pillows' pile and rims catch it.
-  const nearBounce = new THREE.PointLight('#ffa888', 4.5, 0, 2); nearBounce.position.set(.1, 2.1, 2.0); scene.add(nearBounce);
-  // Shade is maroon and deep crimson, never grey.
-  scene.add(new THREE.HemisphereLight('#ffc4ac', '#2a060c', .1));
+  const alcoveLight = new THREE.PointLight('#ffb884', 6, 0, 2); alcoveLight.position.copy(core).add(point(0, .15, -1.9)); scene.add(alcoveLight);
+  // The heart's glow reaching the near floor, so the moist folds beside the viewer catch it.
+  const nearBounce = new THREE.PointLight('#ff9c80', 2.4, 0, 2); nearBounce.position.set(-1.6, 2.4, -1.2); scene.add(nearBounce);
+  // The glowing folds overhead and to one side light the floor softly, so its moist folds model.
+  const ceilingGlow = new THREE.DirectionalLight('#ff9f86', .8); ceilingGlow.position.set(-3.5, 6, -2); ceilingGlow.target.position.set(0, 0, 0);
+  scene.add(ceilingGlow, ceilingGlow.target);
+  // Ambient shade is a cooler rose-mauve over deep wine, never grey.
+  scene.add(new THREE.HemisphereLight('#b99ac8', '#2c0712', .45));
 
   // Drifting motes, lit by the core when near it.
   const motes = createSnowfall({
@@ -555,7 +571,7 @@ void main() {
     additive: true,
     lights: [{ position: core.clone(), color: new THREE.Color(20, 13, 6) }],
     layers: [
-      { count: 380, min: point(-3.4, -.1, -12), max: point(3.4, 4.2, 3.6), size: [.012, .03], speed: [-.035, .03], sway: .35, softness: .5, opacity: .8, brightness: 1.6, focus: 1.6 },
+      { count: 380, min: point(-3.4, -.1, -10), max: point(3.4, 4.2, 3.6), size: [.012, .03], speed: [-.035, .03], sway: .35, softness: .5, opacity: .8, brightness: 1.6, focus: 1.6 },
       { count: 70, min: point(-1.6, .4, .6), max: point(1.8, 2.6, 3.4), size: [.012, .026], speed: [-.025, .02], sway: .25, softness: .9, opacity: .4, brightness: 1.4, focus: 2.2 },
     ],
   });
@@ -567,21 +583,21 @@ void main() {
   let now = 0, touchAt = -100;
   function resize(aspect: number) {
     camera.aspect = aspect;
-    if (aspect < .85) { camera.fov = 60; camera.position.set(.1, 1.2, 4.6); camera.lookAt(-.08, 1.6, -5.2); }
-    else { camera.fov = aspect > 1.9 ? 46 : 50; camera.position.set(.1, 1.24, 4.55); camera.lookAt(-.12, 1.62, -4.9); }
+    if (aspect < .85) { camera.fov = 60; camera.position.set(.1, 1.2, 4.6); camera.lookAt(-.06, 1.62, -5.2); }
+    else { camera.fov = aspect > 1.9 ? 46 : 50; camera.position.set(.1, 1.24, 4.55); camera.lookAt(-.08, 1.66, -5); }
     camera.updateProjectionMatrix();
   }
   resize(1);
   return {
     scene, camera, resize,
     post: {
-      // Screen-space AO separates the folds where they overlap, where they meet the floor and
-      // under the pillows; the folds face the viewer, so it has no grazing-angle stripes.
-      exposure: .96, bloomStrength: .14, bloomThreshold: 0, aoStrength: 1.0, aoRadius: .45,
-      saturation: 1.04, contrast: 1.12, shadowTint: [1.08, .78, .86], highlightTint: [1.04, .98, .88], vignette: .5, grain: .02,
+      // Screen-space AO only hints where the folds overlap and meet the floor: the membranes are
+      // see-through, so a dark contact line under every edge would read as stacked card.
+      exposure: .92, bloomStrength: .16, bloomThreshold: 0, aoStrength: .6, aoRadius: .4,
+      saturation: 1.05, contrast: 1.22, shadowTint: [.93, .8, 1.08], highlightTint: [1.05, .97, .86], vignette: .5, grain: .02,
     },
     prepare(renderer) {
-      // A warm radiance probe: the chamber's glow for wet reflections, never a flat fill.
+      // A warm radiance probe: the chamber's glow for moist reflections, never a flat fill.
       const probe = new THREE.Scene();
       const dome = new THREE.Mesh(new THREE.SphereGeometry(20, 48, 24), new THREE.ShaderMaterial({
         side: THREE.BackSide, uniforms: { uCore: { value: core.clone().sub(point(0, 1.2, 4.5)).normalize() } },
@@ -589,9 +605,14 @@ void main() {
         fragmentShader: `uniform vec3 uCore; varying vec3 vDir;
 void main(){
   vec3 d = normalize(vDir);
-  vec3 c = mix(vec3(.09, .05, .035), vec3(.3, .2, .12), smoothstep(-.6, .5, d.y));
+  // The chamber as a moist surface sees it: deep wine below, crimson walls banded by the glowing
+  // folds, rose overhead, and the heart's gold ahead.
+  vec3 c = mix(vec3(.05, .01, .016), vec3(.22, .05, .06), smoothstep(-.5, .05, d.y));
+  c = mix(c, vec3(.3, .09, .09), smoothstep(.1, .8, d.y));
+  float bands = .5 + .5 * sin(atan(d.x, -d.z) * 9.0 + d.y * 4.0);
+  c += vec3(.22, .08, .05) * bands * smoothstep(-.1, .3, d.y) * (1.0 - smoothstep(.6, .95, d.y));
   float toward = max(dot(d, uCore), 0.0);
-  c += vec3(2.4, 1.7, .95) * pow(toward, 24.0) + vec3(.35, .24, .12) * pow(toward, 4.0);
+  c += vec3(2.4, 1.5, .7) * pow(toward, 24.0) + vec3(.45, .2, .1) * pow(toward, 4.0);
   gl_FragColor = vec4(c, 1.0);
 }`,
       }));
@@ -606,8 +627,8 @@ void main(){
     createVolume() {
       haze = createWarmHaze({
         // Denser air: farther folds sink into warm haze, so the layers separate in depth.
-        noise, core: core.clone(), coreColor: new THREE.Color(1.0, .45, .2).multiplyScalar(2.1), coreGlow: .016,
-        ambient: new THREE.Color(.05, .018, .016), density: .045, floorDensity: .6, gain: 1, maxDistance: 24,
+        noise, core: core.clone(), coreColor: new THREE.Color(1.0, .4, .19).multiplyScalar(2.0), coreGlow: .08,
+        ambient: new THREE.Color(.04, .02, .05), density: .032, floorDensity: .9, gain: 1, maxDistance: 24,
         // Soft shafts escape between the bud's petals and fan out through the haze.
         rings: ringSpecs.map((spec) => {
           const { centre, offset } = wallBase(0, spec.z - .3);
@@ -626,22 +647,23 @@ void main(){
     update(elapsed) {
       now = elapsed;
       const breath = warmBreath(elapsed);
+      // The heart swells with the breath and carries a faint, slow heartbeat.
+      const beat = heartBeat(elapsed);
       life.uLifeTime.value = elapsed;
       life.uBreath.value = breath;
       life.uTouchAge.value = touchAt < 0 ? -1 : elapsed - touchAt;
-      coreLight.intensity = 18 * (.86 + .22 * breath);
+      coreLight.intensity = 16 * (.86 + .22 * breath) * (1 + .05 * beat);
       alcoveLight.intensity = 6 * (.86 + .22 * breath);
       // The fold lights drift on their own slow phases, never in step with the core.
       foldLights[0].intensity = 9 * (.85 + .18 * warmBreath(elapsed * .83 + 2.1));
       foldLights[1].intensity = 8 * (.85 + .18 * warmBreath(elapsed * .71 + 4.4));
       foldLights[2].intensity = 10 * (.85 + .18 * warmBreath(elapsed * .77 + 3.3));
-      // The heart swells with the breath and carries a faint, slow heartbeat.
-      const beat = heartBeat(elapsed);
       seedUniforms.uPulse.value = .72 * breath + .28 * beat;
-      coreMesh.scale.setScalar(1 + .03 * (breath - .5) + .008 * beat);
+      coreMesh.scale.setScalar(1 + .03 * (breath - .5) + .012 * beat);
       motes.update(elapsed);
       if (haze) {
         haze.uniforms.uBreath.value = breath;
+        haze.uniforms.uPulse.value = beat;
         haze.uniforms.uTouchAge.value = life.uTouchAge.value;
         haze.uniforms.uTouchPos.value.copy(life.uTouchPos.value);
       }

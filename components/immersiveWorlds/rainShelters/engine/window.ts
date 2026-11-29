@@ -9,7 +9,7 @@ import { fbm3 } from '../../shared/render/noise';
 import { createRockMaterial } from '../../shared/render/rockSurface';
 import { applyWetSurface } from '../../shared/render/wetSurface';
 import { createRainLayer, createRainSplashes } from '../../shared/render/rainStreaks';
-import { assignProbe, captureProbe, captureSkyProbe, createSky } from './atmosphere';
+import { assignProbe, createSky, probeSteps, skyProbeSteps } from './atmosphere';
 import { applyFoliage, applyGround, patch, TimberSet } from './surfaces';
 import { createWoodMaterial } from '../../shared/render/woodSurface';
 import { createGlazeMaterial, createPlasterMaterial } from '../../shared/render/interiorSurface';
@@ -258,7 +258,7 @@ gl_FragColor.a = clamp(length(vViewPosition) / ${DEPTH_RANGE.toFixed(1)}, 0.0, 1
   standard.customProgramCacheKey = () => `${base()}|depth-alpha`;
 }
 
-export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
+export const buildWindow: WorldBuilder = function* ({ scene, camera, renderer }) {
   const rnd = random(83059);
   const time = { value: 0 };
   scene.background = new THREE.Color(0.7, 0.8, 0.78);
@@ -302,6 +302,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   const fallbackFill = new THREE.HemisphereLight('#d8edf0', '#748052', 1.3);
   fallbackFill.visible = false; scene.add(fallbackFill);
 
+  yield 'materials';
   // ---- Materials ----------------------------------------------------------------------
   // Oiled timber with a satin coat: real grain, worn patches, a second sharp reflection.
   const frameY = createWoodMaterial('#6b4a30', { key: 'window-frame-y', axis: 'y', rings: 22, figure: 0.55, pores: 0.35, wear: 0.2, varnish: 0.35, roughness: 0.52 }, { clearcoatRoughness: 0.24 });
@@ -357,6 +358,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
     key, translucency: new THREE.Color(0.5, 0.75, 0.3), strength: 0.7,
   }), { key, time, wetness: 0.6, darkening: 0.85, wetRoughness: 0.22 });
 
+  yield 'window';
   // ---- The window: sash, sill, wall --------------------------------------------------------
   const frame = new TimberSet(7), rails = new TimberSet(8), sill = new TimberSet(13);
   sill.box(6.9, 0.18, 0.66, { x: 0, y: 0.57, z: 0.12 }, undefined, { radius: 0.02 });
@@ -430,6 +432,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
     p.position.set(0.31 + rnd() * 0.13, 0.822, 0.38 + rnd() * 0.13); scene.add(p);
   }
 
+  yield 'garden';
   // ---- Garden ----------------------------------------------------------------------------
   const groundY = (x: number, z: number) => -0.1 + Math.sin(x * 1.2) * Math.cos(z * 0.55) * 0.1 + Math.sin(x * 2.8 + z) * 0.025 + 0.04 * fbm3(x * 0.4, 1, z * 0.4, 3);
   const groundGeometry = new THREE.PlaneGeometry(25, 26, 120, 120); groundGeometry.rotateX(-Math.PI / 2);
@@ -524,6 +527,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
     mesh.castShadow = mesh.receiveShadow = true; group.add(mesh);
   }
   garden.add(leaves, petals);
+  yield 'wall';
   // The far boundary: a dry-stone garden wall with a tiled coping, and irregular bamboo.
   const wallParts: THREE.BufferGeometry[] = [];
   for (let i = 0; i < 84; i++) {
@@ -559,6 +563,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   const bambooLeafMesh = new THREE.InstancedMesh(leafG, foliage('window-bamboo-leaf', '#4f7355'), bambooLeaves.length);
   bambooLeaves.forEach((m, i) => bambooLeafMesh.setMatrixAt(i, m)); garden.add(bambooLeafMesh);
 
+  yield 'trees';
   // Broad-leaf trees overlap behind the wall; branch-led clumps avoid a repeated sphere hedge.
   const canopyMatrices: THREE.Matrix4[] = [], canopyColors: THREE.Color[] = [];
   const massMatrices: THREE.Matrix4[] = [], massColors: THREE.Color[] = [];
@@ -613,6 +618,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   massMatrices.forEach((m, i) => { crownMass.setMatrixAt(i, m); crownMass.setColorAt(i, massColors[i]); });
   crownMass.receiveShadow = true; garden.add(crownMass);
 
+  yield 'plants';
   // Small ground plants establish scale between path and flower beds.
   const fernMatrices: THREE.Matrix4[] = [];
   for (let clump = 0; clump < 26; clump++) {
@@ -658,6 +664,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   });
   disposables.push(...rainLayers, splashes);
 
+  yield 'glass';
   // ---- Glass: refraction comes from this same 3D scene and camera, not a backdrop image.
   const refraction = createRainRefractionTarget(renderer);
   const glassUniforms = {
@@ -701,18 +708,18 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
       exposure: 1.05, bloomStrength: 0.06, bloomThreshold: 0, aoStrength: 0.8, aoRadius: 0.3,
       saturation: 1.06, contrast: 1.1, shadowTint: [0.97, 1.0, 1.02], highlightTint: [1.0, 1.0, 0.99], vignette: 0.45, grain: 0.028,
     },
-    prepare(live, hdr) {
+    *prepare(live, hdr) {
       if (!hdr) return;
-      const skyProbe = captureSkyProbe(live, sky.material);
+      const skyProbe = yield* skyProbeSteps(live, sky.material);
       probes.push(skyProbe);
       scene.environment = skyProbe.texture;
       const glassVisible = glass.visible;
       glass.visible = false;
       try {
-        const gardenProbe = captureProbe(live, scene, new THREE.Vector3(0, 1.3, -4), rainObjects(), 128, 120);
+        const gardenProbe = yield* probeSteps(live, scene, new THREE.Vector3(0, 1.3, -4), rainObjects(), 128, 120);
         probes.push(gardenProbe);
         scene.environment = gardenProbe.texture;
-        const roomProbe = captureProbe(live, scene, new THREE.Vector3(0.1, 1.4, 2.2), rainObjects(), 128, 120);
+        const roomProbe = yield* probeSteps(live, scene, new THREE.Vector3(0.1, 1.4, 2.2), rainObjects(), 128, 120);
         probes.push(roomProbe);
         for (const part of [sashMesh, railMesh, apronMesh, sillMesh, bowl, bowlWater, sillBeads, room, ...glassOccluders]) assignProbe(part, roomProbe.texture, 1);
       } finally { glass.visible = glassVisible; }

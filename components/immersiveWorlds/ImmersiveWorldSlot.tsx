@@ -1,6 +1,8 @@
 import React, { Component, Suspense, useCallback, useRef, type ReactNode } from 'react';
 import type { ImmersiveWorldProps, WorldInteractionHandler } from './contract';
 import { immersiveWorldRegistry } from './registry';
+import { WorldPoster } from './WorldPoster';
+import './worldPreview.css';
 
 class WorldBoundary extends Component<{ fallback: ReactNode; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -15,8 +17,8 @@ interface Props extends ImmersiveWorldProps {
 }
 
 /** Both the session player and the nature studio enter through this slot.
- * No loader, unavailable chunk, or render error keeps the existing experience.
- * The keyed boundary prevents a failed world poisoning the next selection. */
+ * Never mount illustrated scenes or video while waiting for a lazy import.
+ * Keep the functional legacy controls available on genuine import failure. */
 export function ImmersiveWorldSlot({ worldId, fallback, onWorldInteraction, ...props }: Props) {
   const root = useRef<HTMLDivElement>(null);
   const callbacks = useRef({ id: worldId, count: 0 });
@@ -29,9 +31,10 @@ export function ImmersiveWorldSlot({ worldId, fallback, onWorldInteraction, ...p
   }, [onWorldInteraction, worldId]);
   const World = immersiveWorldRegistry.get(worldId);
   if (!World) return <>{fallback}</>;
-  return <div ref={root} data-immersive-world-id={worldId} data-world-callbacks={callbacks.current.count} className="absolute inset-0">
-    <WorldBoundary key={worldId} fallback={fallback}>
-      <Suspense fallback={fallback}><World {...props} onInteraction={onInteraction} /></Suspense>
+  return <div key={worldId} ref={root} data-immersive-world-id={worldId} data-world-callbacks={callbacks.current.count} className="world-stage absolute inset-0">
+    <WorldBoundary fallback={fallback}>
+      <Suspense fallback={null}><World {...props} onInteraction={onInteraction} /></Suspense>
+      <WorldPoster id={worldId} className="world-preview" />
     </WorldBoundary>
   </div>;
 }

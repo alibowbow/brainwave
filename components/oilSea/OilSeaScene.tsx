@@ -44,7 +44,7 @@ export default function OilSeaScene({ active, waveEnergy }: Props) {
 
   return (
     <div ref={rootRef} className="oil-sea" data-state={status} data-motion={motion ? 'running' : 'paused'}>
-      {status === 'failed' ? <OilSeaPoster /> : null}
+      <OilSeaPoster />
       <div ref={mountRef} className="oil-sea-mount" />
       {status === 'loading' ? <span className="sr-only" role="status">바다 그림을 준비하고 있어요</span> : null}
     </div>

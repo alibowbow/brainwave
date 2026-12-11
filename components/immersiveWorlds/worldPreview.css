@@ -1,0 +1,28 @@
+/* The still bridges both lazy import and the engine's first draw. No timer,
+   extra animation loop or legacy landscape is needed to prepare a session. */
+.world-stage {
+  isolation: isolate;
+  overflow: hidden;
+  background: #0b151c;
+}
+.world-preview {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 1;
+  pointer-events: none;
+  background: #0b151c;
+}
+.world-stage > :is([data-state="ready"], [data-status="ready"]) ~ .world-preview {
+  opacity: 0;
+  visibility: hidden;
+  transition: opacity .32s ease-out, visibility 0s .32s;
+}
+/* Only the overlaid frame dissolves. Avoid a simultaneous fade from black. */
+.world-stage [data-motion] canvas { transition: none; }
+.reduce-motion .world-preview { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .world-preview { transition: none !important; }
+}

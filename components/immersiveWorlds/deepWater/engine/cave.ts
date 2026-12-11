@@ -1,3 +1,4 @@
+import { lights } from '../../shared/render/lanterns';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { createPool } from './environment';
@@ -492,9 +493,15 @@ export function createCave(renderer: THREE.WebGLRenderer): WorldContent {
   const solidOccluders = scene.children.filter(object => object instanceof THREE.Mesh && object !== pool.mesh && !(object.material instanceof THREE.ShaderMaterial) && !(Array.isArray(object.material) ? object.material.some(m => m.transparent) : object.material.transparent));
   let lastDropCycle = -1;
   let environment: THREE.WebGLRenderTarget | null = null;
+  const detailTime = { value: 0 };
+  lights(scene, detailTime, 442,
+    { center: [0, .39, -1], spread: [8, .34, 9], count: 133, radius: .16, color: '#50e8e4', power: .67, drift: .16 },
+    { center: [1.35, 3.8, -3], spread: [2.72, 3.4, 5.2], count: 84, radius: .055, color: '#fff2a5', power: .92, drift: .42 });
+
   return {
     scene, camera, target,
     post: {
+      air: ['#28576b', 5, 16, .33],
       exposure: 1.25, bloomStrength: .1, bloomThreshold: 0, aoStrength: 1, aoRadius: .9,
       saturation: 1.06, contrast: 1.14, shadowTint: [.86, .98, 1.12], highlightTint: [1.1, 1.0, .84], vignette: .55, grain: .03,
     },
@@ -528,6 +535,7 @@ export function createCave(renderer: THREE.WebGLRenderer): WorldContent {
     },
     setPostActive(active) { beam.visible = !active; },
     update(time, dt) {
+      detailTime.value = time;
       timeUniform.value = time; pool.update(time);
       drops.forEach((drop, i) => { const phase = ((time * .095 + i * .237) % 1); drop.visible = phase > .87; drop.position.y = 7.5 - (Math.max(0, phase - .87) / .13) ** 2 * 7.45; });
       const cycle = Math.floor(time * .095);

@@ -313,7 +313,7 @@ vec2 flowAt(vec2 uv) {
 vec3 painterColour(vec3 col) {
   float l = dot(col, vec3(0.299, 0.587, 0.114));
   float chroma = max(col.r, max(col.g, col.b)) - min(col.r, min(col.g, col.b));
-  col = mix(vec3(l), col, 1.0 + 0.55 * (1.0 - smoothstep(0.05, 0.7, chroma)));
+  col = mix(vec3(l), col, 1.0 + 0.38 * (1.0 - smoothstep(0.05, 0.7, chroma)));
   float shade = 1.0 - smoothstep(0.06, 0.5, l);
   float light = smoothstep(0.42, 0.9, l);
   col += shade * vec3(0.012, 0.004, 0.06) + light * vec3(0.04, 0.032, -0.016);
@@ -366,7 +366,10 @@ void main() {
   col = painterColour(col);
   float cloth = weave(gl_FragCoord.xy);
   col *= 0.985 + 0.025 * cloth;
-  col *= vec3(1.015, 1.0, 0.97);
+  // Lavender shadows, warm linen highlights and receding cool distance.
+  float lightness = dot(col, vec3(.2126,.7152,.0722));
+  col *= mix(vec3(.94, .98, 1.07), vec3(1.055, 1.01, .93), smoothstep(.16,.85,lightness));
+  col = mix(col, vec3(.69,.83,.93), .085 * smoothstep(.68,.99,fineness));
   // The vignette frames the view.
   vec2 v = (vUv - 0.5) * vec2(1.0 / uView, 1.0);
   float r = length((vUv - uSun) * vec2(uResolution.x / uResolution.y, 1.0));

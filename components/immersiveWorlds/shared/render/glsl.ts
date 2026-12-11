@@ -5,19 +5,7 @@
  * Every function is deterministic in world space so surfaces never swim.
  */
 
-/** Hashing and gradient noise. Requires WebGL2 (GLSL ES 3.00 unsigned ints). */
-export const GLSL_NOISE = /* glsl */ `
-uvec3 bwPcg3(uvec3 v) {
-  v = v * 1664525u + 1013904223u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  v ^= v >> 16u;
-  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
-  return v;
-}
-vec3 bwHash3(vec3 cell) { return vec3(bwPcg3(uvec3(ivec3(cell) + 4096))) * (1.0 / 4294967295.0); }
-float bwHash1(vec3 cell) { return bwHash3(cell).x; }
-vec3 bwGrad(vec3 cell) { return bwHash3(cell) * 2.0 - 1.0; }
-/** Gradient noise in roughly [-1, 1]. */
+export const GLSL_GRADIENT_NOISE = /* glsl */ `
 float bwNoise(vec3 p) {
   vec3 i = floor(p), f = fract(p);
   vec3 u = f * f * f * (f * (f * 6.0 - 15.0) + 10.0);
@@ -31,6 +19,22 @@ float bwNoise(vec3 p) {
   float k = dot(bwGrad(i + vec3(1, 1, 1)), f - vec3(1, 1, 1));
   return mix(mix(mix(a, b, u.x), mix(c, d, u.x), u.y), mix(mix(e, g, u.x), mix(h, k, u.x), u.y), u.z) * 1.6;
 }
+`;
+
+/** Hashing and gradient noise. Requires WebGL2 (GLSL ES 3.00 unsigned ints). */
+export const GLSL_NOISE = /* glsl */ `
+uvec3 bwPcg3(uvec3 v) {
+  v = v * 1664525u + 1013904223u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  v ^= v >> 16u;
+  v.x += v.y * v.z; v.y += v.z * v.x; v.z += v.x * v.y;
+  return v;
+}
+vec3 bwHash3(vec3 cell) { return vec3(bwPcg3(uvec3(ivec3(cell) + 4096))) * (1.0 / 4294967295.0); }
+float bwHash1(vec3 cell) { return bwHash3(cell).x; }
+vec3 bwGrad(vec3 cell) { return bwHash3(cell) * 2.0 - 1.0; }
+/** Gradient noise in roughly [-1, 1]. */
+${GLSL_GRADIENT_NOISE}
 /** Value noise in [0, 1]; cheaper, used for masks. */
 float bwValue(vec3 p) {
   vec3 i = floor(p), f = fract(p);

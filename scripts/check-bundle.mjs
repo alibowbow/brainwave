@@ -45,6 +45,9 @@ const visit = (key) => {
 };
 for (const [key, entry] of Object.entries(manifest)) if (entry.isEntry) visit(key);
 const serviceWorker = await readFile('dist/sw.js', 'utf8');
+if (/immersive-worlds\/previews\/v\d+\/|images\/(?:nature|presets)\//.test(serviceWorker)) {
+  throw new Error('Scene artwork must be cached on demand, not on PWA install.');
+}
 for (const entry of Object.values(manifest)) {
   if (optionalScene.test(`/${entry.file}`) && serviceWorker.includes(entry.file)) {
     throw new Error(`Optional scene is in initial service-worker precache: ${entry.file}`);

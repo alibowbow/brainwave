@@ -14,11 +14,15 @@ import { noise3 } from './noise';
  * Radiance is HDR: the core is far above 1 so bloom and the tone curve shape it.
  */
 
-/** Tileable gradient noise volume; RGBA hold 4/8/16-cell octaves and an offset 4-cell layer. */
-export function createNoiseVolume(size = 48, seed = 1): THREE.Data3DTexture {
+/** RGBA holds 4/8/16-cell octaves and an offset 4-cell layer. Surfaces
+ * that only need one octave can generate and upload it directly in R8. */
+export function createNoiseVolume(size = 48, seed = 1, octave?: 0 | 1 | 2 | 3): THREE.Data3DTexture {
   const periods = [4, 8, 16, 4];
-  const data = new Uint8Array(size * size * size * 4);
+  const channels = octave === undefined ? 4 : 1;
+  const data = new Uint8Array(size * size * size * channels);
   periods.forEach((period, channel) => {
+    if (octave !== undefined && channel !== octave) return;
+    const offset = octave === undefined ? channel : 0;
     // Gradients on a periodic lattice make the volume wrap seamlessly.
     const grads = new Float32Array(period * period * period * 3);
     const random = mulberry(seed * 7919 + channel * 104729 + 17);
@@ -46,11 +50,11 @@ export function createNoiseVolume(size = 48, seed = 1): THREE.Data3DTexture {
       const x1 = a + (b - a) * u, x2 = c + (d - c) * u, x3 = e + (f - e) * u, x4 = g + (h - g) * u;
       const y1 = x1 + (x2 - x1) * v, y2 = x3 + (x4 - x3) * v;
       const n = (y1 + (y2 - y1) * w) * 1.25;
-      data[((z * size + y) * size + x) * 4 + channel] = Math.max(0, Math.min(255, Math.round(127.5 + n * 127.5)));
+      data[((z * size + y) * size + x) * channels + offset] = Math.max(0, Math.min(255, Math.round(127.5 + n * 127.5)));
     }
   });
   const texture = new THREE.Data3DTexture(data, size, size, size);
-  texture.format = THREE.RGBAFormat;
+  texture.format = channels === 1 ? THREE.RedFormat : THREE.RGBAFormat;
   texture.type = THREE.UnsignedByteType;
   texture.wrapS = texture.wrapT = texture.wrapR = THREE.RepeatWrapping;
   texture.magFilter = texture.minFilter = THREE.LinearFilter;

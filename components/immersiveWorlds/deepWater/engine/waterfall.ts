@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { createPool } from './environment';
 import type { WorldContent } from './types';
@@ -187,7 +189,7 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
   scene.add(bounce);
 
   // The gorge is one continuous weathered face, not a row of detached boulders.
-  const wallMaterial = createRockMaterial('#858a80', { key: 'waterfall-cliff', moss: { color: '#55702a', amount: .85 }, scale: .8, bump: 1.3, stain: '#6b5a3c', stainAmount: .4, cavity: .6, strata: .8, waterY: .025, wetBand: 1.6, drips: .45, dryRoughness: .84, wetRoughness: .2, algae: '#3a4a28', algaeAmount: .5 });
+  const wallMaterial = createRockMaterial('#646c69', { key: 'waterfall-cliff', moss: { color: '#376638', amount: .98 }, scale: .8, bump: 1.3, stain: '#6b5a3c', stainAmount: .4, cavity: .6, strata: .8, waterY: .025, wetBand: 1.6, drips: .45, dryRoughness: .84, wetRoughness: .2, algae: '#3a4a28', algaeAmount: .5 });
   wallMaterial.vertexColors = true;
   wallMaterial.side = THREE.DoubleSide;
   wallMaterial.shadowSide = THREE.FrontSide;
@@ -476,9 +478,20 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
   }
 
   let lastTap = -100;
+  // Overhanging flowering trees and close spray frame the plunge pool.
+  plant(scene, timeUniform, 411, garden => {
+    garden.branch([-8.4, 7.8, .24], [-1.15, 6.9, .47], .64, 1.24, 43, ['#292a1a', '#427336', '#fff7c9'], .17);
+    garden.branch([6.7, 5.49, 2.56], [2.57, 4.94, 2.95], .18, .88, 26, ['#293218', '#719432', '#f5dda3'], .16);
+    for (const side of [-1, 1]) {
+      garden.meadow([side * 3.93, -.16, 3.6], [1.5, 1.04], 1.07, 124, ['#194124','#73a731',side === 1 ? '#fb7748' : '#fff3bb'], .09);
+    }
+  });
+  lights(scene, timeUniform, 414, { center: [0, 1.26, -11], spread: [4.3, 1.18, 8], count: 136, radius: .091, color: '#cafff6', power: 1.37, drift: .62 });
+
   return {
     scene, camera, target,
-    post: { exposure: .95, bloomStrength: .08, aoStrength: 1, aoRadius: .8, saturation: 1.1, contrast: 1.16, shadowTint: [.9, 1.0, 1.04], highlightTint: [1.06, 1.02, .92], vignette: .4, grain: .025 },
+    post: {
+      air: ['#76c8c4', 6, 15, .32], exposure: .95, bloomStrength: .08, aoStrength: 1, aoRadius: .8, saturation: 1.1, contrast: 1.16, shadowTint: [.9, 1.0, 1.04], highlightTint: [1.06, 1.02, .92], vignette: .4, grain: .025 },
     createVolume(): VolumeEffect {
       return { material: new THREE.ShaderMaterial({
         vertexShader: FULLSCREEN_VERTEX, fragmentShader: VOLUME_FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false,

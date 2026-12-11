@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import type { SceneContent } from '../types';
 import { bakeStatic, KP_NOISE } from './kit';
@@ -465,9 +467,18 @@ ${o.fragment ?? ''}`)
     flyMat.uniforms.uScale.value = height / (2 * Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2));
   };
   resize(1);
+  // Mugwort, evening primroses and little golden lights above the rice.
+  plant(scene, time, 721, g => {
+    g.meadow([-2.4, 0, 6.65], [1.3, .5], .83, 95, ['#0c231f', '#395443', '#ffe6a1'], .065);
+    g.meadow([2.95, 0, 6.4], [.94, .46], .75, 58, ['#0d191e', '#245048', '#c8cdff'], .058);
+  });
+  lights(scene, time, 722,
+    { center: [0, 1.12, .3], spread: [7.4, .6, 7.6], count: 123, radius: .104, color: '#e2ff68', power: 2.4, drift: .41 });
+
   return {
     scene, camera, resize,
-    post: { exposure: 1.18, bloomStrength: .15, bloomThreshold: 0, aoStrength: .55, aoRadius: .5, saturation: 1.12, contrast: 1.05, shadowTint: [.92, .97, 1.08], highlightTint: [1.06, 1.02, .94], vignette: .35, grain: .012 },
+    post: {
+      air: ['#405b97', 9, 20, .25], exposure: 1.18, bloomStrength: .15, bloomThreshold: 0, aoStrength: .55, aoRadius: .5, saturation: 1.12, contrast: 1.05, shadowTint: [.92, .97, 1.08], highlightTint: [1.06, 1.02, .94], vignette: .35, grain: .012 },
     update(t, dt) { time.value = t; clouds.position.x = Math.sin(t * .018) * .55; touchEnergy *= Math.exp(-dt * 2.5); touch.value.z = touchEnergy; },
     interact(ndc) {
       raycaster.setFromCamera(ndc, camera);

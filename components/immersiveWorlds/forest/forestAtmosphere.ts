@@ -92,6 +92,7 @@ export function disposeProbeScene(scene: THREE.Scene) {
 }
 
 export const FOREST_POST: Partial<PostSettings> = {
+  air: ['#cfddae', 7, 22, .22],
   exposure: 1.04,
   bloomStrength: 0.06,
   bloomThreshold: 0.9,

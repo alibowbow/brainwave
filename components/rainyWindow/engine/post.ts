@@ -150,7 +150,9 @@ void main() {
     vec4 dof = texture2D(tDof, vUv);
     color = mix(color, dof.rgb, smoothstep(1.2, 2.6, dof.a));
   }
-  color += texture2D(tBloom, vUv).rgb * uBloom;
+  // A warm halo close to the desk light and cool diffuse light outdoors.
+  vec3 spill = texture2D(tBloom, vUv).rgb;
+  color += spill * uBloom * mix(vec3(.85,1.04,1.08), vec3(1.08,.98,.87), smoothstep(-.02,.13,spill.r-spill.b));
   color *= uExposure;
   float vignette = pow(clamp(1.0 - r2 * 0.62, 0.0, 1.0), 2.2);
   color *= mix(1.0, vignette, uVignette);
@@ -158,11 +160,11 @@ void main() {
   color = acesFitted(color);
   float l = luma(color);
   // Cool the shadows toward the rainy blue night, keep warm highlights warm.
-  vec3 shadows = vec3(0.76, 0.91, 1.28);
-  vec3 highlights = vec3(1.06, 1.0, 0.9);
+  vec3 shadows = vec3(0.69, 0.99, 1.22);
+  vec3 highlights = vec3(1.08, 0.99, 0.85);
   color *= mix(shadows, highlights, smoothstep(0.06, 0.62, l));
   color = mix(vec3(l), color, 1.1);
-  color = linearToSrgb(color * uFade);
+  color = linearToSrgb(color * uFade + vec3(.0015, .0023, .004));
 
   vec2 pixel = gl_FragCoord.xy;
   float seed = fract(uTime * 7.31) * 173.0;
@@ -187,13 +189,13 @@ export interface PostSettings {
 
 export const DEFAULT_POST: PostSettings = {
   focus: 1.08,
-  dofStrength: 8.5,
+  dofStrength: 7.4,
   exposure: 1.2,
   bloom: 1.15,
   bloomThreshold: 0.45,
-  vignette: 0.55,
-  grain: 0.022,
-  aberration: 0.0025,
+  vignette: 0.42,
+  grain: 0.009,
+  aberration: 0.00078,
 };
 
 export class PostProcessor {

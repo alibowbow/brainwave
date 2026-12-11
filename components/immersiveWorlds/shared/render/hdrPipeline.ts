@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { FrameBudget, renderPlan } from './frameBudget';
 import { GLSL_COLOR, GLSL_DEPTH } from './glsl';
 import { bloomChain, createTarget, disposeTarget, FullscreenPass, msaaSamples, passMaterial, renderScale } from './targets';
 
@@ -30,6 +31,9 @@ export interface PostSettings {
   highlightTint: [number, number, number];
   vignette: number;
   grain: number;
+  /** Colour of the air, first visible distance, half-distance and opacity.
+   * This is the broad outdoor/room bounce, separate from local light shafts. */
+  air?: [string, number, number, number];
 }
 
 export const DEFAULT_POST: PostSettings = {
@@ -176,6 +180,8 @@ uniform sampler2D tAo;
 uniform sampler2D tVolume;
 uniform vec2 uVolumeSize;
 uniform float uAoStrength;
+uniform vec3 uAir;
+uniform vec3 uFalloff;
 uniform float uUseAo;
 uniform float uUseVolume;
 varying vec2 vUv;
@@ -194,8 +200,14 @@ void main() {
     float mask = 1.0 - smoothstep(1.2, 6.0, bwLuma(color));
     color *= mix(1.0, ao, uAoStrength * mask);
   }
+  float zc = bwViewPosition(vUv).z;
+  // Camera-space distance softens remote surfaces and the horizon.
+  // Roll off around bright emissive sources to preserve their colour.
+  float path = max(0.0, -zc - uFalloff.x);
+  float air = (1.0 - exp2(-path * uFalloff.y)) * uFalloff.z;
+  air *= 1.0 - smoothstep(0.35, 1.7, bwLuma(color));
+  color = mix(color, uAir, air);
   if (uUseVolume > 0.5) {
-    float zc = bwViewPosition(vUv).z;
     vec2 coord = vUv * uVolumeSize - 0.5;
     vec2 cell = floor(coord), f = coord - cell;
     float wsum = 0.0;
@@ -218,24 +230,26 @@ varying vec2 vUv;
 vec3 tap(vec2 o) { return texture2D(tSource, vUv + o * uTexel).rgb; }
 float karis(vec3 c) { return 1.0 / (1.0 + bwLuma(c)); }
 void main() {
+  // After the Karis prefilter, four bilinear taps already integrate 16
+  // source pixels. Avoid the 13-tap kernel for each smaller level.
+  if (uFirst < 0.5) {
+    vec3 sum = tap(vec2(-.8,-.8)) + tap(vec2(.8,-.8)) + tap(vec2(-.8,.8)) + tap(vec2(.8,.8));
+    gl_FragColor = vec4(sum * .25, 1.0);
+    return;
+  }
   vec3 a = tap(vec2(-2, 2)), b = tap(vec2(0, 2)), c = tap(vec2(2, 2));
   vec3 d = tap(vec2(-2, 0)), e = tap(vec2(0, 0)), f = tap(vec2(2, 0));
   vec3 g = tap(vec2(-2, -2)), h = tap(vec2(0, -2)), i = tap(vec2(2, -2));
   vec3 j = tap(vec2(-1, 1)), k = tap(vec2(1, 1)), l = tap(vec2(-1, -1)), m = tap(vec2(1, -1));
-  vec3 result;
-  if (uFirst > 0.5) {
-    // Karis average on the first level removes fireflies from tiny highlights.
-    vec3 g0 = (a + b + d + e) * 0.25, g1 = (b + c + e + f) * 0.25, g2 = (d + e + g + h) * 0.25, g3 = (e + f + h + i) * 0.25, g4 = (j + k + l + m) * 0.25;
-    float w0 = karis(g0) * 0.125, w1 = karis(g1) * 0.125, w2 = karis(g2) * 0.125, w3 = karis(g3) * 0.125, w4 = karis(g4) * 0.5;
-    result = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);
-    if (uThreshold > 0.0) {
-      float lum = bwLuma(result);
-      float soft = clamp(lum - uThreshold * 0.5, 0.0, uThreshold);
-      soft = soft * soft / (2.0 * uThreshold + 1e-4);
-      result *= max(soft, lum - uThreshold) / max(lum, 1e-4);
-    }
-  } else {
-    result = e * 0.125 + (a + c + g + i) * 0.03125 + (b + d + f + h) * 0.0625 + (j + k + l + m) * 0.125;
+  // Karis average on the first level removes fireflies from tiny highlights.
+  vec3 g0 = (a + b + d + e) * 0.25, g1 = (b + c + e + f) * 0.25, g2 = (d + e + g + h) * 0.25, g3 = (e + f + h + i) * 0.25, g4 = (j + k + l + m) * 0.25;
+  float w0 = karis(g0) * 0.125, w1 = karis(g1) * 0.125, w2 = karis(g2) * 0.125, w3 = karis(g3) * 0.125, w4 = karis(g4) * 0.5;
+  vec3 result = (g0 * w0 + g1 * w1 + g2 * w2 + g3 * w3 + g4 * w4) / (w0 + w1 + w2 + w3 + w4);
+  if (uThreshold > 0.0) {
+    float lum = bwLuma(result);
+    float soft = clamp(lum - uThreshold * 0.5, 0.0, uThreshold);
+    soft = soft * soft / (2.0 * uThreshold + 1e-4);
+    result *= max(soft, lum - uThreshold) / max(lum, 1e-4);
   }
   gl_FragColor = vec4(max(result, 0.0), 1.0);
 }
@@ -247,16 +261,16 @@ uniform vec2 uTexel;
 varying vec2 vUv;
 vec3 tap(vec2 o) { return texture2D(tSource, vUv + o * uTexel).rgb; }
 void main() {
-  vec3 sum = tap(vec2(0)) * 4.0;
-  sum += (tap(vec2(-1, 0)) + tap(vec2(1, 0)) + tap(vec2(0, -1)) + tap(vec2(0, 1))) * 2.0;
-  sum += tap(vec2(-1, -1)) + tap(vec2(1, -1)) + tap(vec2(-1, 1)) + tap(vec2(1, 1));
-  gl_FragColor = vec4(sum / 16.0, 1.0);
+  // At half a texel, bilinear weights reconstruct the [1,2,1] tent.
+  vec3 sum = tap(vec2(-.5,-.5)) + tap(vec2(.5,-.5)) + tap(vec2(-.5,.5)) + tap(vec2(.5,.5));
+  gl_FragColor = vec4(sum * .25, 1.0);
 }
 `;
 
 const COMPOSITE = /* glsl */ `
 ${GLSL_COLOR}
 uniform sampler2D tLit;
+uniform float uDetail;
 uniform sampler2D tBloom;
 uniform float uBloomStrength;
 uniform float uBloomLevels;
@@ -282,20 +296,37 @@ vec3 filmic(vec3 c) {
 void main() {
   vec3 hdr = texture2D(tLit, vUv).rgb;
   vec3 bloom = texture2D(tBloom, vUv).rgb / uBloomLevels;
-  hdr = mix(hdr, bloom, uBloomStrength);
+  // A contrast-limited reconstruction in linear light. Preserve leaf veins,
+  // cloth and stone as resolution changes, with no halo around the sun.
+  vec2 d = 1.0 / uResolution;
+  vec3 nearColor = .25 * (texture2D(tLit, vUv + vec2(d.x, 0)).rgb
+    + texture2D(tLit, vUv - vec2(d.x, 0)).rgb
+    + texture2D(tLit, vUv + vec2(0, d.y)).rgb
+    + texture2D(tLit, vUv - vec2(0, d.y)).rgb);
+  float y = max(0., bwLuma(hdr));
+  float detail = (y - bwLuma(nearColor)) / (.035 + y + bwLuma(nearColor));
+  hdr *= 1.0 + uDetail * detail * (1.0 - smoothstep(.12, .55, abs(detail)));
+  // Warm halation is restricted to sources well above the local exposure.
+  vec3 veil = mix(bloom, bloom * vec3(1.07, .97, .91), smoothstep(.35, 2.0, bwLuma(bloom)));
+  hdr = mix(hdr, veil, uBloomStrength);
   vec3 c = filmic(hdr * uExposure / 0.6);
+  // Keep saturated emerald, cyan and flame colours near the ACES shoulder.
+  vec3 hue = hdr * (bwLuma(c) / max(.001, bwLuma(hdr)));
+  c = mix(c, clamp(hue, 0., 1.), .2 * smoothstep(.18, .88, bwLuma(c)));
   vec3 s = bwLinearToSrgb(c);
   float lum = bwLuma(s);
   s = mix(vec3(lum), s, uSaturation);
-  s = (s - 0.5) * uContrast + 0.5;
+  // Taper contrast near black to retain colour in moonlit shadows.
+  s += (s - .46) * (uContrast - 1.) * smoothstep(.0, .3, lum);
+  s += vec3(.008, .012, .02) * (1. - smoothstep(.02, .32, lum));
   s *= mix(uShadowTint, uHighlightTint, smoothstep(0.05, 0.75, lum));
-  vec2 centred = (vUv - 0.5) * vec2(uResolution.x / uResolution.y, 1.0);
+  vec2 centred = (vUv - 0.5) * vec2(min(1.45, uResolution.x / uResolution.y), 1.0);
   float vignette = pow(clamp(1.0 - dot(centred, centred) * 0.55, 0.0, 1.0), 1.8);
   s *= mix(1.0, vignette, uVignette);
   // Grain weighted toward the shadows, then triangular dither against banding.
   vec2 pixel = gl_FragCoord.xy;
-  float grain = fract(sin(dot(pixel + fract(uTime * 7.31) * 113.0, vec2(12.9898, 78.233))) * 43758.5453) - 0.5;
-  s += grain * uGrain * (1.0 - 0.6 * lum);
+  float grain = bwIgn(pixel + floor(uTime * 6.0)) - 0.5;
+  s += grain * uGrain * .38 * (1.0 - 0.6 * lum);
   s += (bwIgn(pixel + uTime * 61.0) + bwIgn(pixel.yx + 17.0) - 1.0) / 255.0;
   gl_FragColor = vec4(clamp(s, 0.0, 1.0), 1.0);
 }
@@ -309,6 +340,7 @@ export interface PipelineReport {
   bloomLevels: number;
   /** Internal resolution relative to the drawing buffer (1 = native). */
   scale?: number;
+  tier?: number;
 }
 
 const setUniform = (material: THREE.ShaderMaterial, name: string, value: unknown) => {
@@ -356,6 +388,8 @@ export class HdrPipeline {
   private aoBlurTarget: THREE.WebGLRenderTarget | null = null;
   private volumeTarget: THREE.WebGLRenderTarget | null = null;
   private mips: THREE.WebGLRenderTarget[] = [];
+  private readonly budget = new FrameBudget();
+  private viewport = { width: 0, height: 0, pixelRatio: 1 };
   private width = 1;
   private height = 1;
   private frame = 0;
@@ -372,12 +406,13 @@ export class HdrPipeline {
   private readonly volumeBlur = passMaterial(VOLUME_BLUR, { ...this.cameraUniforms, tSource: { value: null }, uStep: { value: new THREE.Vector2() } });
   private readonly combine = passMaterial(COMBINE, {
     ...this.cameraUniforms, tScene: { value: null }, tAo: { value: null }, tVolume: { value: null },
+    uAir: { value: new THREE.Color() }, uFalloff: { value: new THREE.Vector3() },
     uVolumeSize: { value: new THREE.Vector2(1, 1) }, uAoStrength: { value: 0 }, uUseAo: { value: 0 }, uUseVolume: { value: 0 },
   });
   private readonly downsample = passMaterial(DOWNSAMPLE, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 }, uThreshold: { value: 0 } });
   private readonly upsample = passMaterial(UPSAMPLE, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
   private readonly composite = passMaterial(COMPOSITE, {
-    tLit: { value: null }, tBloom: { value: null }, uBloomStrength: { value: 0 }, uBloomLevels: { value: 1 },
+    uDetail: { value: .48 }, tLit: { value: null }, tBloom: { value: null }, uBloomStrength: { value: 0 }, uBloomLevels: { value: 1 },
     uExposure: { value: 1 }, uSaturation: { value: 1 }, uContrast: { value: 1 },
     uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uHighlightTint: { value: new THREE.Vector3(1, 1, 1) },
     uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
@@ -396,6 +431,9 @@ export class HdrPipeline {
 
   private constructor(private readonly renderer: THREE.WebGLRenderer, settings: Partial<PostSettings> | undefined, private volume: VolumeEffect | null) {
     this.settings = { ...DEFAULT_POST, ...settings };
+    const [air, start, distance, amount] = this.settings.air ?? ['#000000', 0, 1, 0];
+    this.combine.uniforms.uAir.value.set(air);
+    this.combine.uniforms.uFalloff.value.set(start, 1 / Math.max(.1, distance), amount);
     const gl = renderer.getContext() as WebGL2RenderingContext;
     this.maxSamples = Number(gl.getParameter(gl.MAX_SAMPLES)) || 0;
     this.report = { type: 'half-float', msaa: 0, ao: this.settings.aoStrength > 0, volume: !!volume, bloomLevels: 0 };
@@ -425,27 +463,40 @@ export class HdrPipeline {
 
   setSize(width: number, height: number, pixelRatio: number) {
     if (this.disposed) return;
+    if (this.viewport.width !== width || this.viewport.height !== height || this.viewport.pixelRatio !== pixelRatio) {
+      this.budget.resetTiming();
+      this.viewport = { width, height, pixelRatio };
+    }
     const nativeW = Math.max(1, Math.round(width * pixelRatio)), nativeH = Math.max(1, Math.round(height * pixelRatio));
-    const scale = renderScale(nativeW, nativeH);
+    const nativeScale = renderScale(nativeW, nativeH);
+    const tier = this.budget.tier;
+    const plan = renderPlan(tier, nativeW * nativeH * nativeScale ** 2);
+    const scale = nativeScale * plan.scale;
     const w = Math.max(1, Math.round(nativeW * scale)), h = Math.max(1, Math.round(nativeH * scale));
-    if (w === this.width && h === this.height && this.sceneTarget) return;
+    const samples = Math.min(plan.maxSamples, msaaSamples(pixelRatio * scale, this.maxSamples));
+    if (w === this.width && h === this.height && this.sceneTarget && this.report.tier === tier && this.report.msaa === samples) return;
     this.width = w; this.height = h;
     this.releaseTargets();
-    const samples = msaaSamples(pixelRatio * scale, this.maxSamples);
+    this.composite.uniforms.uDetail.value = .52 + .55 * (1 - scale);
     this.sceneTarget = createTarget(w, h, { samples, depthTexture: true });
-    const half: [number, number] = [Math.max(1, Math.floor(w / 2)), Math.max(1, Math.floor(h / 2))];
+    const effects: [number, number] = [Math.max(1, Math.floor(w / plan.effectsDivisor)), Math.max(1, Math.floor(h / plan.effectsDivisor))];
     if (this.settings.aoStrength > 0) {
-      this.aoTarget = createTarget(...half, { type: THREE.UnsignedByteType });
-      this.aoBlurTarget = createTarget(...half, { type: THREE.UnsignedByteType });
+      this.aoTarget = createTarget(...effects, { type: THREE.UnsignedByteType, format: THREE.RedFormat });
+      this.aoBlurTarget = createTarget(...effects, { type: THREE.UnsignedByteType, format: THREE.RedFormat });
     }
-    if (this.volume) { this.volumeTarget = createTarget(...half); this.volumeBlurTarget = createTarget(...half); }
+    if (this.volume) { this.volumeTarget = createTarget(...effects); this.volumeBlurTarget = createTarget(...effects); }
     if (this.aoTarget || this.volumeTarget) this.litTarget = createTarget(w, h);
-    this.mips = bloomChain(w, h).map(([mw, mh]) => createTarget(mw, mh));
-    this.report = { type: 'half-float', msaa: samples, ao: !!this.aoTarget, volume: !!this.volumeTarget, bloomLevels: this.mips.length, scale: Math.round(scale * 1000) / 1000 };
+    this.mips = bloomChain(w, h, plan.bloomLevels).map(([mw, mh]) => createTarget(mw, mh));
+    this.report = { type: 'half-float', tier, msaa: samples, ao: !!this.aoTarget, volume: !!this.volumeTarget, bloomLevels: this.mips.length, scale: Math.round(scale * 1000) / 1000 };
   }
 
   render(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number) {
     if (this.disposed || !this.sceneTarget) { this.renderer.render(scene, camera); return; }
+    if (this.budget.sample(performance.now(), time)) {
+      const { width, height, pixelRatio } = this.viewport;
+      this.setSize(width, height, pixelRatio);
+      if (this.renderer.domElement?.dataset) this.renderer.domElement.dataset.post = JSON.stringify(this.report);
+    }
     const renderer = this.renderer;
     const autoClear = renderer.autoClear;
     const autoReset = renderer.info.autoReset;
@@ -463,7 +514,7 @@ export class HdrPipeline {
       this.cameraUniforms.uProjection.value.copy(camera.projectionMatrix);
       this.cameraUniforms.uInverseProjection.value.copy(camera.projectionMatrixInverse);
 
-      if (this.aoTarget && this.aoBlurTarget) {
+      if (s.aoStrength > 0 && this.aoTarget && this.aoBlurTarget) {
         this.ao.uniforms.uResolution.value.set(this.aoTarget.width, this.aoTarget.height);
         this.ao.uniforms.uRadius.value = s.aoRadius;
         // Scale by the radius so the response is independent of world units.
@@ -499,7 +550,7 @@ export class HdrPipeline {
         const u = this.combine.uniforms;
         u.tScene.value = this.sceneTarget.texture;
         u.tAo.value = this.aoBlurTarget?.texture ?? null;
-        u.uUseAo.value = this.aoBlurTarget ? 1 : 0;
+        u.uUseAo.value = this.aoBlurTarget && s.aoStrength > 0 ? 1 : 0;
         u.uAoStrength.value = s.aoStrength;
         u.tVolume.value = this.volumeTarget?.texture ?? null;
         u.uUseVolume.value = this.volumeTarget ? 1 : 0;

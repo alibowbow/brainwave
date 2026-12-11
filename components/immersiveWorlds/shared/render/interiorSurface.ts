@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { GLSL_NOISE } from './glsl';
+import { materialNoise } from './materialNoise';
 
 /*
  * Interior surfaces for MeshStandardMaterial / MeshPhysicalMaterial, evaluated
@@ -92,7 +92,7 @@ varying vec3 vSurface;
 varying vec3 vSurfaceNormal;
 varying vec3 vSurfaceWorld;
 varying vec2 vSurfaceUv;
-${GLSL_NOISE}
+${materialNoise(renderer, material, shader)}
 ${GLSL_SURFACE_BUMP}
 ${patch.fragmentHeader ?? ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>

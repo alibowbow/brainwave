@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import type { SceneContent, WorldInteraction } from '../types';
 import { createCheckedEnvironment } from '../environment';
@@ -651,10 +653,20 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
   const crowns = [...pineOut.crowns].sort((a, b) => sunLine(a) - sunLine(b)).slice(0, 10);
   while (crowns.length < 10) crowns.push(new THREE.Vector4(0, -100, 0, .01));
   const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+  const detailTime = { value: 0 };
+  // Maple branches beyond the bell pavilion, lit from behind.
+  plant(scene, detailTime, 731, g => {
+    const autumn: [string, string, string] = ['#5b2118', '#d55515', '#ffb322'];
+    g.branch([6, 3.61, -1.9], [1.33, 3.17, -2.6], .42, .57, 70, autumn, .1);
+    g.branch([5.7, 3.82, -1.75], [3.18, 2.32, -2.45], .22, .46, 32, autumn, .06);
+  });
+  lights(scene, detailTime, 732, { center: [.4, 1.56, -.7], spread: [4.8, 1.35, 2.9], count: 104, radius: .032, color: '#ffdc89', power: 1.42, drift: .29 });
+
   return {
     scene, camera, resize,
     dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); },
     post: {
+      air: ['#fac179', 7, 16, .13],
       exposure: .96, bloomStrength: .1, bloomThreshold: 0, aoStrength: .9, aoRadius: .7,
       saturation: 1.1, contrast: 1.12, shadowTint: [.93, .98, 1.07], highlightTint: [1.07, 1.0, .91], vignette: .42, grain: .018,
     },
@@ -673,6 +685,7 @@ export function createTempleScene(renderer: THREE.WebGLRenderer): SceneContent {
       }) };
     },
     update(time, dt) {
+      detailTime.value = time;
       skyUniforms.uTime.value = time;
       bellImpulse *= Math.exp(-dt * .7); chimeImpulse *= Math.exp(-dt * 1.1);
       bellPivot.rotation.z = Math.sin(time * 1.74) * .008 + Math.sin(time * 2.7) * bellImpulse * .018;

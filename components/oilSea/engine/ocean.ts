@@ -237,7 +237,7 @@ vec3 shadeSea(vec3 world, vec3 eye) {
   // (red light is lost first, then green; blue goes farthest), so the bay
   // runs from pale sand at the water's edge through emerald and turquoise
   // to the deep blue of open water.
-  vec3 water = mix(vec3(0.03, 0.16, 0.44), vec3(0.02, 0.37, 0.45), exp(-depth / 7.0));
+  vec3 water = mix(vec3(0.018, 0.125, 0.36), vec3(0.008, 0.47, 0.44), exp(-depth / 8.2));
   vec3 body = water;
   if (depth < 14.0) {
     // The bottom, seen through the waves (bent a little by their slopes):
@@ -267,7 +267,7 @@ vec3 shadeSea(vec3 world, vec3 eye) {
   // Crests lit through by the sun glow turquoise, in stretches; troughs are deep.
   float backlit = pow(max(dot(-v, uSunDir) * 0.5 + 0.5, 0.0), 2.0);
   float glow = smoothstep(-0.4, 0.9, crest) * (0.45 + 0.55 * vnoise(vec2(dot(p, across) * 0.004, dot(p, SWELL_DIR) * 0.002 + 3.0)));
-  body += vec3(0.02, 0.22, 0.2) * glow * (0.35 + 0.65 * backlit);
+  body += vec3(0.025, 0.29, 0.22) * glow * (0.35 + 0.65 * backlit);
   body *= 0.8 + 0.2 * smoothstep(-0.9, 0.4, crest);
   // Each wave's face, turned to the shore: glassy, dark down in the trough,
   // turquoise and green higher up where the light shines through.
@@ -339,7 +339,7 @@ vec3 shadeSea(vec3 world, vec3 eye) {
     float cluster = 0.28 + 0.72 * smoothstep(0.3, 0.7, fbm3(sa * 0.018 + 5.0));
     float spark = sparkleDashes(sa, exp2(scale), 13.7 * scale, cluster, 1.0 - between) + sparkleDashes(sa, exp2(scale + 1.0), 13.7 * (scale + 1.0), cluster, between);
     spark *= carrier;
-    col += mix(vec3(0.7, 0.92, 1.0), vec3(1.0, 0.97, 0.88), smoothstep(0.1, 0.45, spark)) * spark * 2.8 * (1.0 - shadow);
+    col += mix(vec3(0.7, 0.92, 1.0), vec3(1.0, 0.92, 0.71), smoothstep(0.1, 0.45, spark)) * spark * 2.8 * (1.0 - shadow);
   }
 
   // Where the foam lies. It is carried in with the waves and drifts along
@@ -398,7 +398,7 @@ vec3 shadeSea(vec3 world, vec3 eye) {
   float relief = (lump - fbm3(lumpAt + sunward * vec2(3.2, 4.4))) * smoothstep(4.0, 1.5, fade);
   float curl = smoothstep(0.86, 0.94, cycle) * smoothstep(1.0, 0.96, cycle) * broken;
   float lit = clamp(0.74 + 0.35 * dot(n, uSunDir) + 0.2 * n.y + 2.2 * relief + 0.2 * (lump - 0.44) + 0.55 * (strand - 0.5) * strandFine - 0.45 * curl, 0.35, 1.25);
-  vec3 foamColour = mix(vec3(0.5, 0.66, 0.84), vec3(1.04, 1.05, 1.06), lit) * mix(vec3(1.0), vec3(0.72, 0.78, 0.9), shadow);
+  vec3 foamColour = mix(vec3(0.44, 0.66, 0.87), vec3(1.08, 1.04, 0.97), lit) * mix(vec3(1.0), vec3(0.72, 0.78, 0.9), shadow);
   // Thin foam is a film the water shows through.
   foamColour = mix(foamColour, mix(col, vec3(0.92, 0.96, 0.98), 0.55), (1.0 - sheet) * 0.3 * smoothstep(14.0, 3.0, fade));
   // Close to, the foam is froth: fine bubbles, and small holes the water

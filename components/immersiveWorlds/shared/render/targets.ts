@@ -35,6 +35,7 @@ export class FullscreenPass {
 
 export interface TargetOptions {
   type?: THREE.TextureDataType;
+  format?: THREE.PixelFormat;
   samples?: number;
   depthTexture?: boolean;
   filter?: THREE.MagnificationTextureFilter;
@@ -45,7 +46,7 @@ export function createTarget(width: number, height: number, options: TargetOptio
   const filter = options.filter ?? THREE.LinearFilter;
   return new THREE.WebGLRenderTarget(w, h, {
     type: options.type ?? THREE.HalfFloatType,
-    format: THREE.RGBAFormat,
+    format: options.format ?? THREE.RGBAFormat,
     samples: options.samples ?? 0,
     depthBuffer: !!options.depthTexture,
     stencilBuffer: false,

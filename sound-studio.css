@@ -104,8 +104,8 @@
 .home-listening-header > button { display:flex; align-items:center; justify-content:center; gap:8px; border:1px solid #c6d0c9; border-radius:10px; padding:0 16px; min-height:44px; font-size:13px; font-weight:600; }
 .home-listening-grid { display:grid; grid-template-columns:minmax(0,1.65fr) minmax(300px,1fr); gap:20px; }
 .home-nature-feature { position:relative; overflow:hidden; border-radius:18px; background:#21342d; color:#fff; min-height:330px; display:flex; align-items:flex-end; }
-.home-nature-feature > img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 56%; }
-.home-nature-feature::after { content:''; position:absolute; inset:0; background:linear-gradient(0deg,rgba(8,22,20,.92),rgba(8,22,20,.15) 90%); }
+.home-nature-feature > img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:center 22%; }
+.home-nature-feature::after { content:''; position:absolute; inset:0; background:linear-gradient(15deg,rgba(3,10,19,.90),rgba(4,11,23,.43) 45%,rgba(4,11,23,.02) 78%); }
 .home-nature-copy { position:relative; z-index:1; padding:28px; }
 .home-recording-label { font-size:10px; font-weight:650; letter-spacing:.1em; color:#dce8ca; }
 .home-nature-copy h2 { font-size:clamp(26px,3vw,38px); font-weight:600; margin:8px 0; letter-spacing:-.035em; }
@@ -113,22 +113,21 @@
 .home-nature-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:22px; }
 .home-nature-actions button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:46px; padding:0 18px; border-radius:10px; border:1px solid #ffffff66; font-size:14px; font-weight:650; }
 .home-nature-actions button:first-child { background:#e8edde; color:#263c2c; border-color:transparent; }
-.home-rhythm-pick { padding:22px; border-radius:18px; border:1px solid #d6ded5; background:#f0f3ed; color:#2c4134; }
-.home-pick-label { font-size:12px; color:#536850; }
+.home-rhythm-pick { isolation:isolate; position:relative; overflow:hidden; padding:22px; border-radius:18px; background:#101925; color:#fff; }
+.home-pick-art { position:absolute; inset:0; z-index:-2; width:100%; height:100%; object-fit:cover; }
+.home-rhythm-pick::before { content:''; position:absolute; inset:0; z-index:-1; background:linear-gradient(95deg,rgba(6,13,26,.83),rgba(6,13,26,.26)),linear-gradient(0deg,rgba(6,13,26,.92),rgba(6,13,26,.22) 72%,transparent); }
+.home-pick-label { font-size:12px; color:#f2f6ff; }
 .home-rhythm-pick h2 { font-size:23px; font-weight:650; margin:8px 0; }
-.home-pick-reason { font-size:13px; line-height:1.65; color:#536457; }
+.home-pick-reason { max-width:34ch; font-size:13px; line-height:1.65; color:#edf3fd; }
 .home-pick-actions { display:flex; gap:8px; margin:18px 0; }
-.home-pick-actions button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid #becbb8; border-radius:10px; font-size:13px; font-weight:650; }
-.home-pick-actions button:first-child { background:#466c55; color:white; border-color:transparent; flex:1; }
-.home-other-rhythms { border-top:1px solid #ccd8c8; }
+.home-pick-actions button { display:flex; align-items:center; justify-content:center; gap:8px; min-height:44px; padding:0 14px; border:1px solid #ffffff52; background:#10192566; border-radius:10px; font-size:13px; font-weight:650; }
+.home-pick-actions button:first-child { background:#f2f6ff; color:#0c1629; border-color:transparent; flex:1; }
+.home-other-rhythms { border-top:1px solid #ffffff38; }
 .home-other-rhythms button { display:flex; align-items:center; gap:12px; min-height:44px; width:100%; font-size:13px; text-align:left; }
 .home-other-rhythms button span { flex:1; }
 .home-other-rhythms small { font-size:11px; }
 .dark .home-listening-header p { color:#abbcae; }
 .dark .home-listening-header > button { border-color:#415349; }
-.dark .home-rhythm-pick { background:#22382f; color:#edf1e7; border-color:#3f5346; }
-.dark :is(.home-pick-label,.home-pick-reason) { color:#c0cdbb; }
-.dark .home-other-rhythms { border-color:#435c49; }
 @media(max-width:767px) {
  .home-listening-header { align-items:flex-start; }
  .home-listening-header > button { padding:0 10px; font-size:12px; }
@@ -215,4 +214,8 @@
  .scene-inspector { right:12px; bottom:12px; width:calc(100% - 24px); }
  .scene-layer-select { padding:0 8px; gap:4px; }
  .scene-layer-select select { width:88px; }
+}
+
+.home-listening .world-card-shade {
+  background: linear-gradient(180deg, rgba(2,6,23,.18), transparent 23%, rgba(2,6,23,.12) 36%, rgba(2,6,23,.76) 51%, #020617 70%);
 }

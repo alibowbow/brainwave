@@ -1,3 +1,4 @@
+import { plant } from '../shared/render/garden';
 import * as T from 'three';
 import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import { GLSL_NOISE } from '../shared/render/glsl';
@@ -461,6 +462,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb + chDust, vec3(0.86, 0.84, 0.78), clamp(
   // camera-facing side of the cup and table keeps its shape.
   const sconce = new T.PointLight('#ffb070', 2.4, 6, 2); sconce.position.set(1.4, 1.9, 2.6); scene.add(sconce);
 
+  // Dried mimosa in stoneware on the near side of the table.
+  const flowers = plant(scene, rainTime, 920, g => g.vase([-.82, TABLE_TOP, -.39], .179, '#633a26', ['#482e1a', '#626132', '#f4b457']));
+  if (flowers) extraMaterials.push(flowers.material);
+  decal(.34).position.set(-.82, TABLE_TOP + .001, -.39);
   const shadowCasters = [key, ...pendantLights.filter(l => l.castShadow)];
 
   /** Places the hero props for this aspect and returns the shot. */

@@ -1,3 +1,4 @@
+import { lights } from '../../shared/render/lanterns';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldScene, WaterEdgeInteraction } from '../contracts';
@@ -574,7 +575,14 @@ roughnessFactor = mix(roughnessFactor, 0.06, contact);`)
     camera.lookAt(portrait ? -.2 : -.32, portrait ? -.43 : -.2, portrait ? -1.25 : -2.65);
     camera.updateProjectionMatrix(); camera.updateMatrixWorld();
   }
+  const detailTime = { value: 0 };
+  // Gold points and a cool silver rim on the open swell.
+  lights(scene, detailTime, 851,
+    { center: [-1, .103, -4.4], spread: [6, .065, 4.36], count: 215, radius: .043, color: '#ffe3b2', power: 3.7, drift: .064 },
+    { center: [3.6, .15, -10], spread: [6.1, .05, 3.9], count: 112, radius: .078, color: '#c3eaff', power: 2.4, drift: .075 });
+
   function update(time: number, _dt: number) {
+      detailTime.value = time;
     clock.value = time;
     if (time - rollStarted >= 0 && time - rollStarted < 2.2) {
       renderer.shadowMap.needsUpdate = true;
@@ -600,7 +608,8 @@ roughnessFactor = mix(roughnessFactor, 0.06, contact);`)
   return {
     scene, camera, resize, update, interact,
     post: {
-      exposure: 1.0, bloomStrength: .1, bloomThreshold: 0, aoStrength: 1, aoRadius: .22,
+      air: ['#efaa79', 5, 16, .18],
+      exposure: .89, bloomStrength: .085, bloomThreshold: 0, aoStrength: 1, aoRadius: .22,
       saturation: 1.05, contrast: 1.1, shadowTint: [.86, .96, 1.12], highlightTint: [1.05, 1.0, .93], vignette: .32, grain: .025,
     },
     createVolume(): VolumeEffect {

@@ -1,3 +1,4 @@
+import { plant } from '../shared/render/garden';
 import * as THREE from 'three';
 import type { WorldBuild } from './contracts';
 import { clothSheet, cushion, stoneBlock } from './geometry';
@@ -620,9 +621,19 @@ diffuseColor.rgb = fColor;`,
   };
   resize(1.6);
   let probe: THREE.WebGLRenderTarget | null = null;
+  // A fringe of bougainvillea at the sail, lavender beyond the terrace.
+  plant(scene, timeUniform, 224, garden => {
+    garden.branch([3.7, 2.97, -2.88], [.72, 2.58, -2.97], .15, .46, 32, ['#663524', '#64782e', '#dd466a'], .62);
+    garden.branch([3.1, 2.81, -2.9], [2.42, 1.88, -2.83], .18, .31, 16, ['#512d1f', '#526d2c', '#f76d77'], .57);
+    for (const side of [-1, 1]) {
+      garden.meadow([side * 2.78, -.19, -5.6], [2.28, .75], 1.04, 120, ['#233923', '#819852', '#8673cc'], .062);
+    }
+  });
+
   return {
     scene, camera, resize,
     post: {
+      air: ['#8fb4c9', 6, 21, .34],
       // Thresholded bloom: only the glowing sail, the aureole and glints spill light,
       // instead of a veil lifting every shadow. Warm highlights, cool shade.
       exposure: 0.94, bloomStrength: 0.18, bloomThreshold: 0.95, aoStrength: 0.75, aoRadius: 0.5,

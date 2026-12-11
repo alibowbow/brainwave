@@ -142,10 +142,10 @@ function generateSprites(rng: Rng, buildings: Building[]): Sprite[] {
   const add = (sprite: Partial<Sprite> & Pick<Sprite, 'x' | 'y' | 'z' | 'r' | 'g' | 'b' | 'intensity'>) => {
     sprites.push({ kind: SpriteKind.Static, phase: rng(), speed: 0, dirX: 0, dirZ: 0, span: 1, size: 1, ...sprite });
   };
-  const warm: [number, number, number] = [1.0, 0.74, 0.46];
+  const warm: [number, number, number] = [1.0, 0.63, 0.31];
   const sodium: [number, number, number] = [1.0, 0.58, 0.24];
-  const cool: [number, number, number] = [0.62, 0.8, 1.0];
-  const blue: [number, number, number] = [0.38, 0.58, 1.0];
+  const cool: [number, number, number] = [0.36, 0.84, 1.0];
+  const blue: [number, number, number] = [0.45, 0.51, 1.0];
 
   // A light's reflection on rippled water: a glittering path around the
   // mirror point, which lies closer to the viewer the higher the light is.

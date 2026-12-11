@@ -20,6 +20,15 @@ const worldIds = new Set<string>(WORLD_IDS);
 export const isWorldId = (value: unknown): value is WorldId => typeof value === 'string' && worldIds.has(value);
 export const isProtectedWorldId = (value: WorldId): value is ProtectedWorldId => value === 'focus' || value === 'amb:ocean_shore';
 
+/** Relative to the app base, never a route or user-supplied file name.
+ * Bump the directory when re-rendering to invalidate CacheFirst previews. */
+export function worldPreview(id: WorldId, portrait?: boolean): string;
+export function worldPreview(id: string | undefined, portrait?: boolean): string | undefined;
+export function worldPreview(id: string | undefined, portrait = false) {
+  if (!isWorldId(id)) return undefined;
+  return `immersive-worlds/previews/v1/${portrait ? 'portrait/' : ''}${id.replace(':', '-')}.webp`;
+}
+
 /** Normalizes HOME_CATALOG keys without coupling the renderer to home UI. */
 export function worldIdForCard(cardId: string): WorldId | undefined {
   const id = cardId.startsWith('preset:') ? cardId.slice(7)

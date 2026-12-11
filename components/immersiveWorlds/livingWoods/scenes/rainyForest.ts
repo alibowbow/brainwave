@@ -1,3 +1,4 @@
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import type { WorldContent } from '../types';
 import { buildTree, concatGeometries, loftTube, type TreeBuild } from '../../shared/render/treeGeometry';
@@ -354,6 +355,12 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
   }
 
   let touchedLeaf = -1, touchAt = -100, nextDrop = 0;
+  plant(scene, time, 321, garden => {
+    garden.branch([3.78, 4.28, 1.6], [1.01, 2.95, 1.8], .13, .47, 26, ['#14291d','#2d5532','#8082a7'], .04);
+    garden.meadow([-1.98, -.1, 2.8], [.66, .84], .59, 88, ['#132a19','#3e6329','#8391b9'], .095);
+    garden.meadow([1.67, -.09, 2.04], [.69, .57], .63, 65, ['#11271f','#415c28','#b4a2c1'], .1);
+  });
+
   return {
     interactionTargets: nearLeaves,
     interact(hit, now) {
@@ -368,6 +375,7 @@ diffuseColor.a = 0.94 * (1.0 - smoothstep(0.72, 0.98, length(vPuddleUv * 2.0 - 1
       }
     },
     post: {
+      air: ['#649793', 3.3, 9, .48],
       exposure: 1.12, bloomStrength: 0.08, bloomThreshold: 0, aoStrength: 1, aoRadius: 0.7,
       saturation: 1.02, contrast: 1.12, shadowTint: [0.88, 0.99, 1.05], highlightTint: [1.0, 1.02, 1.02], vignette: 0.42, grain: 0.03,
     },

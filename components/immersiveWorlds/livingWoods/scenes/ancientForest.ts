@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import type { WorldContent } from '../types';
 import { buildTree, concatGeometries, loftTube, type TreeBuild } from '../../shared/render/treeGeometry';
@@ -290,10 +292,18 @@ void main() {
     const wing = new THREE.Mesh(geometry, wingMaterial); insect.add(wing); wings.push(wing);
   }
 
+  plant(root, time, 313, garden => {
+    garden.branch([-3.6, 4.6, .54], [-1.18, 3.66, .74], .23, .52, 28, ['#231f12', '#405d1e', '#abb265'], .07);
+    garden.meadow([-1.68, -.1, 2.32], [1.09, .6], .66, 83, ['#162f23','#506728','#8c96ca'], .07);
+    garden.meadow([1.8, -.17, 1.74], [.99,.72], .86, 63, ['#112119','#687831','#decb84'], .085);
+  });
+  lights(root, time, 314, { center: [0, 1.24, -2.75], spread: [6, 1.12, 5], count: 119, radius: .112, color: '#f9de86', power: 1.18, drift: .35 });
+
   return {
     interactionTargets: nearLeaves,
     interact(_hit: THREE.Intersection, now: number) { touchedAt = now; },
     post: {
+      air: ['#557d79', 5, 13, .37],
       exposure: 1.45, bloomStrength: 0.09, bloomThreshold: 0, aoStrength: 1, aoRadius: 0.8,
       saturation: 1.05, contrast: 1.12, shadowTint: [0.86, 0.99, 1.02], highlightTint: [1.08, 1.02, 0.88], vignette: 0.42, grain: 0.025,
     },

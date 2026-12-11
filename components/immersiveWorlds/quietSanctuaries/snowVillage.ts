@@ -1,3 +1,4 @@
+import { lights } from '../shared/render/lanterns';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -630,9 +631,16 @@ export const buildSnowVillage: SanctuaryBuilder = () => {
   };
   resize(1);
   const lanternFlicker = (t: number) => 1 + Math.sin(t * 1.27) * .025 + Math.sin(t * 2.9 + 1.3) * .012;
+  const detailTime = { value: 0 };
+  // Follow the lane with two receding strings of warm light.
+  lights(scene, detailTime, 751,
+    { center: [0, 2.69, -.21], spread: [2.7, 0, -.37], count: 21, cord: .42, radius: .148, color: '#ffae54', power: 3.5 },
+    { center: [0, 3.67, -10.5], spread: [4.9, -.28, .9], count: 18, cord: .9, radius: .16, color: '#ffc37c', power: 4.1 });
+
   return {
     scene, camera, resize,
     post: {
+      air: ['#8194c6', 5, 18, .23],
       exposure: 1.22, bloomStrength: .1, bloomThreshold: 0, aoStrength: .8, aoRadius: .5,
       saturation: 1.02, contrast: 1.08, shadowTint: [.9, .97, 1.12], highlightTint: [1.02, 1.0, .98], vignette: .45, grain: .024,
     },
@@ -668,6 +676,7 @@ export const buildSnowVillage: SanctuaryBuilder = () => {
     },
     setPostActive(active) { scene.fog = active ? null : fallbackFog; },
     update(elapsed, dt) {
+      detailTime.value = elapsed;
       snowfall.update(elapsed);
       sky.update(elapsed);
       const flicker = lanternFlicker(elapsed);

@@ -1,3 +1,5 @@
+import { lights } from '../shared/render/lanterns';
+import { plant } from '../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
@@ -676,9 +678,17 @@ export function createWinterLodgeWorld(): WorldBuild {
     lampDown.shadow.needsUpdate = true; windowLight.shadow.needsUpdate = true; fire.light.shadow.needsUpdate = true;
   }
   resize(1.6);
+  lights(scene, timeUniform, 284,
+    { center: [-.67, 3.69, -4.39], spread: [3.54, .06, 0], count: 21, cord: .58, radius: .22, color: '#ffaf5d', power: 4.9 },
+    { center: [-2.4, 1.15, -19], spread: [9, .4, 3], count: 46, radius: .25, color: '#ffb065', power: 2.7 });
+  plant(scene, timeUniform, 285, garden => {
+    garden.vase([1.68, .756, -4.51], .34, '#805039', ['#492819', '#38503a', '#c64423']);
+  });
+
   return {
     scene, camera, resize,
     post: {
+      air: ['#43547c', 6, 18, .32],
       exposure: 1.5, bloomStrength: 0.085, bloomThreshold: 0, aoStrength: 0.95, aoRadius: 0.45,
       saturation: 1.04, contrast: 1.08, shadowTint: [0.88, 0.95, 1.1], highlightTint: [1.06, 1.0, 0.92], vignette: 0.5, grain: 0.028,
     },

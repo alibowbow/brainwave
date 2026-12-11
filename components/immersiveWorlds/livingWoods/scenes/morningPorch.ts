@@ -1,3 +1,4 @@
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import type { WorldContent } from '../types';
 import { buildTree, concatGeometries, type TreeBuild } from '../../shared/render/treeGeometry';
@@ -501,10 +502,20 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
   const tail = mesh(bladeGeometry(.035, .16, .01, 3), feather, [0, .066, .058], bird); tail.rotation.x = -.36;
 
   let touchedAt = -100;
+  const wildflowers = plant(table, time, 301, garden => {
+    garden.vase([-.7, .928, -.22], .24, '#90b2a6', ['#62462c', '#647629', '#ff9c33']);
+  });
+  plant(root, time, 302, garden => {
+    garden.meadow([-1.65, -.08, 1.18], [1.25, .54], .86, 89, ['#284524','#8fa23d','#f39f2d']);
+    garden.meadow([1.98, -.04, .66], [1.39, .77], .65, 80, ['#405528','#86ad56','#eee0c9']);
+    garden.branch([-3.8, 3.93, -.3], [-1.37, 3.35, .05], .21, .32, 23, ['#4a3326','#87923b','#f9c8be'], .38);
+  });
+
   return {
     interactionTargets: [cup, tea, handle],
     interact(_hit, now) { touchedAt = now; },
     post: {
+      air: ['#87c6cf', 6, 15, .3],
       exposure: 1.05, bloomStrength: 0.07, bloomThreshold: 0, aoStrength: 0.7, aoRadius: 0.35,
       saturation: 1.06, contrast: 1.1, shadowTint: [0.9, 0.97, 1.06], highlightTint: [1.03, 1.0, 0.96], vignette: 0.32, grain: 0.02,
     },
@@ -519,6 +530,7 @@ export function createMorningPorch(scene: THREE.Scene, camera: THREE.Perspective
       camera.lookAt(aspect < .8 ? .04 : 0, aspect < .8 ? .32 : 1.25, -8);
       camera.updateProjectionMatrix();
       table.position.x = aspect < .8 ? .12 : .26;
+      if (wildflowers) wildflowers.position.x = THREE.MathUtils.clamp((.71 - aspect) * .64, 0, .18);
     },
     update(now) {
       time.value = now;

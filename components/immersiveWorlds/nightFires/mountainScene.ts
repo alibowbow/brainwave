@@ -1,3 +1,4 @@
+import { lights } from '../shared/render/lanterns';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldRecipe } from './worldTypes';
@@ -353,6 +354,13 @@ void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(v
     object.rotation.set(0, yaw, 0);
     object.updateMatrixWorld(true);
   };
+  const detailTime = { value: 0 };
+  // Tiny shore lights trace the distant headland in the afterglow.
+  lights(scene, detailTime, 771,
+    { center: [-11, .44, -21], spread: [7, .32, 1.2], count: 39, radius: .24, color: '#ffc68a', power: 3.4 },
+    { center: [10, .62, -25], spread: [4.7, .35, 1.4], count: 24, radius: .28, color: '#ffe4ae', power: 3.7 },
+    { center: [.1, 1.2, .36], spread: [.65, .95, .9], count: 41, radius: .046, color: '#ff6c29', power: 1.76, drift: .27 });
+
   return {
     scene,
     view: (aspect) => {
@@ -384,6 +392,7 @@ void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(v
       return 0.32;
     },
     post: {
+      air: ['#ae7194', 7, 22, .22],
       exposure: 1.3, bloomStrength: 0.09, bloomThreshold: 0, aoStrength: 0.8, aoRadius: 0.5,
       saturation: 1.06, contrast: 1.05, shadowTint: [0.95, 0.93, 1.1], highlightTint: [1.07, 1.0, 0.92], vignette: 0.42, grain: 0.024,
     },
@@ -406,6 +415,7 @@ void main() { float d = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(v
     },
     setPostActive(active) { scene.fog = active ? null : fallbackFog; },
     update: (elapsed, dt) => {
+      detailTime.value = elapsed;
       hearth.update(elapsed, dt);
       sky.update(elapsed);
       lamp.update(elapsed);

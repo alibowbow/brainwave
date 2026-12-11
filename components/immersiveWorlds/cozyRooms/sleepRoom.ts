@@ -1,3 +1,5 @@
+import { lights } from '../shared/render/lanterns';
+import { plant } from '../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
@@ -116,7 +118,7 @@ export function createSleepRoomWorld(): WorldBuild {
   const walnutY = createWoodMaterial('#5a3d2a', { key: 'sleep-walnut-y', axis: 'y', rings: 30, figure: 0.8, pores: 0.5, wear: 0.1, varnish: 0.6, roughness: 0.4 });
   const frameWood = createWoodMaterial('#d9d2c4', { key: 'sleep-frame', axis: 'y', rings: 30, figure: 0.15, pores: 0.1, wear: 0.05, varnish: 0.25, roughness: 0.5 });
   const frameWoodX = createWoodMaterial('#d9d2c4', { key: 'sleep-frame-x', axis: 'x', rings: 30, figure: 0.15, pores: 0.1, wear: 0.05, varnish: 0.25, roughness: 0.5 });
-  const linen = createFabricMaterial('#c3c8c4', { key: 'sleep-duvet', weave: 'plain', threads: [420, 420], heather: 0.6, threadContrast: 0.5, fuzz: 0.4, depth: 0.0004, sheen: 0.5, sheenColor: '#eef2f2', roughness: 0.9 }, { side: THREE.DoubleSide });
+  const linen = createFabricMaterial('#a7b3c7', { key: 'sleep-duvet', weave: 'plain', threads: [420, 420], heather: 0.6, threadContrast: 0.5, fuzz: 0.4, depth: 0.0004, sheen: 0.5, sheenColor: '#eef2f2', roughness: 0.9 }, { side: THREE.DoubleSide });
   const sheet = createFabricMaterial('#dfe1da', { key: 'sleep-sheet', weave: 'plain', threads: [500, 500], heather: 0.3, fuzz: 0.3, depth: 0.0003, sheen: 0.4, roughness: 0.88 }, { side: THREE.DoubleSide });
   const curtainLinen = applyFabricSurface(new THREE.MeshPhysicalMaterial({ color: '#cfcfc6', roughness: 0.95, sheen: 0.4, sheenColor: '#ffffff', side: THREE.DoubleSide }), { key: 'sleep-curtain', weave: 'plain', threads: [260, 260], heather: 0.5, fuzz: 0.3, depth: 0.0004 });
   const rugWool = createFabricMaterial('#7c7466', { key: 'sleep-rug', weave: 'knit', threads: [70, 110], heather: 0.9, fuzz: 1, depth: 0.0025, roughness: 0.98,
@@ -132,7 +134,7 @@ export function createSleepRoomWorld(): WorldBuild {
   const bookCloth = createFabricMaterial('#41584f', { key: 'sleep-book', weave: 'plain', threads: [500, 500], roughness: 0.8 });
 
   // --- Lights: moon key, lamp pool, the room's own bounce --------------------
-  const moon = new THREE.DirectionalLight(new THREE.Color(0.62, 0.72, 1.0), 5.5);
+  const moon = new THREE.DirectionalLight(new THREE.Color(0.43, 0.58, 1.0), 4.1);
   moon.position.copy(MOON_DIR).multiplyScalar(-14).add(new THREE.Vector3(0.2, 1.5, -1.5));
   moon.target.position.set(0.2, 1.5, -1.5);
   moon.castShadow = true; moon.shadow.mapSize.set(2048, 2048);
@@ -397,9 +399,20 @@ diffuseColor.rgb = mix(diffuseColor.rgb * (0.95 + 0.05 * bwNoise(vSurfaceWorld *
     lampDown.shadow.needsUpdate = true; moon.shadow.needsUpdate = true;
   };
   resize(16 / 9);
+  // Backlit trailing jasmine and the village on the slope beyond the glass.
+  plant(scene, timeUniform, 191, garden => {
+    garden.branch([-1.5, 3.51, -3.87], [-.41, 3.46, -3.83], .18, .32, 17, ['#191727', '#374640', '#8b8675'], .14);
+    garden.branch([-1.18, 3.5, -3.88], [-.95, 2.48, -3.86], .24, .24, 16, ['#15132a', '#30453c', '#888279'], .08);
+    garden.vase([.75, .86, -3.98], .24, '#5a7182', ['#241b20', '#395b48', '#c39d86']);
+  });
+  lights(scene, timeUniform, 192,
+    { center: [.3, 1.46, -12], spread: [3.2, .25, 1.9], count: 41, radius: .15, color: '#ffbd75', power: 1.6 },
+    { center: [-.1, 1.7, -1.8], spread: [1.2, 1.25, 1.5], count: 42, radius: .019, color: '#d0d9ff', drift: .13, power: .11 });
+
   return {
     scene, camera, resize,
     post: {
+      air: ['#283865', 3, 7, .23],
       exposure: 1.8, bloomStrength: 0.075, bloomThreshold: 0, aoStrength: 0.9, aoRadius: 0.4,
       saturation: 0.98, contrast: 1.07, shadowTint: [0.86, 0.94, 1.12], highlightTint: [1.05, 1.0, 0.94], vignette: 0.5, grain: 0.03,
     },

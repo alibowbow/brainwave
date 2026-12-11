@@ -26,8 +26,8 @@ export function buildDeepNightWorld(): WorldRecipe {
   const sky = createNightSky({
     noise, zenith: '#0a1430', horizon: '#3a4a68', brightness: 0.055,
     glow: { color: '#5a6c8c', direction: moonDir, intensity: 0.075, width: 3, height: 0.16 },
-    airglow: 0.015,
-    moon: { direction: moonDir, intensity: 42, radius: 0.0135, halo: 2.2, color: '#fff3df', sunDirection: direction(27 + 150, -12) },
+    airglow: 0.015, aurora: true,
+    moon: { direction: moonDir, intensity: 42, radius: 0.015, halo: 1.5, color: '#fff3df', sunDirection: direction(27 + 150, -12) },
     galaxy: { pole: new THREE.Vector3().crossVectors(direction(-70, 8), direction(10, 80)).normalize(), centre: direction(-70, 8), intensity: 0.025 },
     stars: { count: 3800, seed: 713, intensity: 2.1, galacticFraction: 0.3, twinkle: 0.8 },
   });
@@ -129,7 +129,7 @@ export function buildDeepNightWorld(): WorldRecipe {
       chimney.translate(.45 * scale, .88 * scale, -.2 * scale);
       wallParts.push(chimney.applyMatrix4(placement));
     }
-    const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(windowColors[index % windowColors.length]).multiplyScalar(index % 4 === 1 ? 1.2 : 4.5) });
+    const lit = new THREE.MeshBasicMaterial({ color: new THREE.Color(windowColors[index % windowColors.length]).multiplyScalar(index % 4 === 1 ? 1.7 : 5.7) });
     for (let w = 0; w < (index % 3 === 0 ? 2 : 1); w++) {
       const pane = new THREE.PlaneGeometry(.19 * scale, .23 * scale);
       pane.translate((w - .35) * .58 * scale, -.06 * scale, .607 * scale);
@@ -369,6 +369,7 @@ export function buildDeepNightWorld(): WorldRecipe {
       return level;
     },
     post: {
+      air: ['#23396f', 11, 48, .19],
       exposure: 1.4, bloomStrength: 0.09, bloomThreshold: 0, aoStrength: 0.8, aoRadius: 0.5,
       saturation: 1.02, contrast: 1.08, shadowTint: [0.86, 0.96, 1.14], highlightTint: [1.08, 1.0, 0.9], vignette: 0.48, grain: 0.028,
     },

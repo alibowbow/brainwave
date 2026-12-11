@@ -1,3 +1,5 @@
+import { lights } from '../shared/render/lanterns';
+import { plant } from '../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
@@ -469,16 +471,29 @@ vec3 rugPalette(float i) {
   let response = 0;
   let probe: THREE.WebGLRenderTarget | null = null;
   const fireOpening = { centre: new THREE.Vector3(0, 1.0, BREAST.front + 0.02), right: new THREE.Vector3(OPENING.rx, 0, 0), up: new THREE.Vector3(0, 1.0, 0) };
+  const detailTime = { value: 0 };
+  // Copper fairy lights tuck under the old beam, ivy falls around the jambs.
+  plant(scene, detailTime, 118, garden => {
+    for (const side of [-1, 1]) {
+      garden.branch([side * 1.94, 2.8, -3], [side * 1.62, 2.08, -2.91], .12, .24, 18, ['#281408', '#62682b', '#b03019'], .14);
+      garden.branch([side * 1.88, 2.81, -3], [side * .22, 2.78, -2.98], .055, .24, 22, ['#29160b', '#59632e', '#ab3015'], .16);
+    }
+  });
+  lights(scene, detailTime, 119,
+    { center: [0, 2.78, -2.87], spread: [1.94, 0, 0], count: 20, cord: .23, radius: .14, color: '#ff9942', power: 4.3 },
+    { center: [0, 1.35, -1.7], spread: [1.65, 1.22, 1.4], count: 38, radius: .025, color: '#ffac6a', drift: .18, power: .32 });
+
   return {
     scene, camera,
     post: {
-      exposure: 1.5, bloomStrength: 0.1, bloomThreshold: 0, aoStrength: 1.0, aoRadius: 0.42,
+      air: ['#542f27', 3.5, 4, .12],
+      exposure: 1.33, bloomStrength: 0.13, bloomThreshold: 0, aoStrength: 1.0, aoRadius: 0.42,
       saturation: 1.04, contrast: 1.1, shadowTint: [0.86, 0.94, 1.1], highlightTint: [1.07, 1.0, 0.9], vignette: 0.55, grain: 0.03,
     },
     createVolume() {
       return createRoomVolume({
         haze: 0.035, dust: 0.7, anisotropy: 0.3, maxDistance: 10,
-        glow: { position: fire.flameCentre.clone().add(new THREE.Vector3(0, 0.15, 0)), color: new THREE.Color(1.0, 0.5, 0.18).multiplyScalar(0.9), opening: fireOpening },
+        glow: { position: fire.flameCentre.clone().add(new THREE.Vector3(0, 0.15, 0)), color: new THREE.Color(1.0, 0.43, 0.12).multiplyScalar(0.67), opening: fireOpening },
         ambient: new THREE.Color(0.004, 0.0035, 0.003),
       });
     },
@@ -510,6 +525,7 @@ vec3 rugPalette(float i) {
       camera.updateProjectionMatrix();
     },
     update(time, dt) {
+      detailTime.value = time;
       response = Math.max(0, response - dt * 0.28);
       const flicker = fire.update(time, response);
       floorBounce.intensity = 1.2 * flicker;

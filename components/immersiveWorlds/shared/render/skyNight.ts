@@ -23,6 +23,7 @@ export interface NightSkyOptions {
   brightness?: number;
   glow?: { color: THREE.ColorRepresentation; direction: THREE.Vector3; intensity: number; width?: number; height?: number };
   airglow?: number;
+  aurora?: boolean;
   moon?: { direction: THREE.Vector3; color?: THREE.ColorRepresentation; intensity: number; radius?: number; halo?: number; sunDirection?: THREE.Vector3 };
   galaxy?: { pole: THREE.Vector3; centre: THREE.Vector3; intensity: number };
   /** `twinkle` adds visible scintillation (0 keeps the faint default; about 0.6 reads clearly on a phone). */
@@ -122,11 +123,31 @@ void main() {
 
 const DOME_FRAGMENT = /* glsl */ `
 ${GLSL_NIGHT_SKY}
+#ifdef AURORA
+// Two translucent curtains along the mountain horizon. Sample the existing
+// sky volume at grazing angles to keep the rays elongated vertically.
+uniform float uAuroraTime;
+vec3 curtain(vec3 ray, float offset) {
+  float time = .028 * uAuroraTime;
+  float x = atan(ray.x, -ray.z) + offset;
+  float arc = .24 + .087*sin(x*4.3+time) + .032*cos(x*11.-time);
+  vec4 fold = texture(uSkyNoise, vec3(.46*x, time*.16, offset));
+  float h = ray.y - arc - (fold.r-.5)*.095;
+  float rays = texture(uSkyNoise, vec3(2.3*x+.12*h, time*.08, offset)).b;
+  float edge = smoothstep(-.026,.019,h) * exp(-max(h,0.)*10.);
+  vec3 dye = mix(vec3(.006,.185,.132), vec3(.10,.028,.137), smoothstep(.015,.184,h));
+  float strength = (.22+1.12*rays*rays) * smoothstep(.12,.72,fold.g) * exp(-2.*(x+.37)*(x+.37));
+  return dye * edge * strength;
+}
+#endif
 varying vec3 vDir;
 void main() {
   vec3 dir = normalize(vDir);
   float pixelAngle = max(length(fwidth(dir)), 1e-5);
   vec3 color = bwNightSkyBase(dir) + bwMoon(dir, pixelAngle);
+  #ifdef AURORA
+    color += curtain(dir, 0.) + curtain(dir, .27)*.43;
+  #endif
   gl_FragColor = vec4(color, 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -216,8 +237,10 @@ export function createNightSky(options: NightSkyOptions) {
   const group = new THREE.Group();
   group.name = 'HDR night sky';
   const uniforms = nightSkyUniforms(options);
+  const auroraTime = { value: 0 };
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1, 96, 48), new THREE.ShaderMaterial({
-    uniforms, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, side: THREE.BackSide, depthWrite: false,
+    defines: options.aurora ? { AURORA: 1 } : {},
+    uniforms: { ...uniforms, uAuroraTime: auroraTime }, vertexShader: DOME_VERTEX, fragmentShader: DOME_FRAGMENT, side: THREE.BackSide, depthWrite: false,
   }));
   dome.frustumCulled = false;
   dome.renderOrder = -10;
@@ -266,7 +289,7 @@ export function createNightSky(options: NightSkyOptions) {
   }
   return {
     group, dome, stars, uniforms,
-    update(time: number) { starUniforms.uTime.value = time; },
+    update(time: number) { auroraTime.value = time; starUniforms.uTime.value = time; },
   };
 }
 

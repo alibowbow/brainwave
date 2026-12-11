@@ -13,6 +13,7 @@ export type CafePostPreference = 'auto' | 'off';
 
 /** Warm interior, cool exterior: split-tone grade over the fitted ACES curve. */
 export const CAFE_POST: Partial<PostSettings> = {
+  air: ['#735066', 3.5, 11, .11],
   exposure: 1.44,
   bloomStrength: .07,
   bloomThreshold: 0,
@@ -61,6 +62,8 @@ export class CafeEngine {
   private raf=0; private last=0;private ready=false;private disposed=false;private time=0;private width=1;private height=1;private ratio=1;
   private wipeAge=99;private cupPulse=0;private lampLevel=1;private lampTarget=1;
   private frames=0;
+  private glassTime = -1;
+  private glassView = new T.Matrix4();
   private readonly lost=(event:Event)=>{event.preventDefault();this.onContextLost();};
   constructor(private readonly canvas:HTMLCanvasElement,private readonly onContextLost:()=>void,preference:CafeTargetPreference='auto',private readonly postPreference:CafePostPreference='auto') {
     this.renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
@@ -135,12 +138,13 @@ export class CafeEngine {
       const lights=[...this.world.pendantPositions.map(position=>({position,color:new T.Color('#ffc98e'),strength:.0016})),{position:new T.Vector3(),color:LAMP_TINT.clone(),strength:.0009}];
       this.post=HdrPipeline.create(this.renderer,{settings:CAFE_POST,volume:()=>(this.volume=createCafeDepthVolume({color:this.target.texture,glass:this.world.glass,lights}))});
     }
-    this.ready=true;this.setSize(this.width,this.height,this.ratio);this.renderer.shadowMap.needsUpdate=true;this.renderFrame(0);this.canvas.dataset.lifecycle='ready';
+    this.ready=true;this.setSize(this.width,this.height,this.ratio);this.renderer.shadowMap.needsUpdate=true;this.canvas.dataset.lifecycle='ready';
   }
   setSize(width:number,height:number,devicePixelRatio:number){
     this.width=Math.max(1,width);this.height=Math.max(1,height);this.ratio=Math.min(2,Math.max(1,devicePixelRatio));
     this.renderer.setPixelRatio(this.ratio);this.renderer.setSize(this.width,this.height,false);
     const pw=Math.round(this.width*this.ratio),ph=Math.round(this.height*this.ratio);
+    this.glassTime = -1;
     this.target.setSize(pw,ph);
     this.bokeh.setSize(Math.max(1,Math.round(pw/2)),Math.max(1,Math.round(ph/2)));
     this.glass.getRenderTarget().setSize(Math.round(pw*.65),Math.round(ph*.65));
@@ -193,9 +197,16 @@ export class CafeEngine {
     b.uViewProjection.value.multiplyMatrices(this.camera.projectionMatrix,this.camera.matrixWorldInverse);
     withCafeTargetState(this.renderer,()=>{
       try{
-        this.glass.visible=false;this.renderer.setRenderTarget(this.target);this.renderer.render(w.scene,this.camera);
-        this.pass.render(this.renderer,this.bokehMaterial,this.bokeh);
-        this.glass.visible=true;
+        // The secondary view through wet glass is heavily defocused. While
+        // stationary it can reuse the previous blur for up to 50 ms. The rain,
+        // steam, reflection, primary view and every camera movement remain live.
+        if (this.time - this.glassTime >= .05 || !this.glassView.equals(b.uViewProjection.value)) {
+          this.glass.visible=false;this.renderer.setRenderTarget(this.target);this.renderer.render(w.scene,this.camera);
+          this.pass.render(this.renderer,this.bokehMaterial,this.bokeh);
+          this.glass.visible=true;
+          this.glassView.copy(b.uViewProjection.value);
+          this.glassTime = this.time;
+        }
         if(this.post)this.post.render(w.scene,this.camera,this.time);
         else{this.renderer.setRenderTarget(null);this.renderer.render(w.scene,this.camera);}
       }finally{this.glass.visible=true;}

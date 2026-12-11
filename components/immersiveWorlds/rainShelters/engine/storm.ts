@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries, mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuilder } from './types';
@@ -434,9 +436,17 @@ totalEmissiveRadiance += vec3(1.5, 1.6, 1.65) * diffuseColor.rgb * (0.11 + 0.05 
     camera.lookAt(aspect < 0.8 ? -0.1 : 0, aspect < 0.8 ? 1.78 : 1.9, -27); camera.updateProjectionMatrix();
   }
   update(0, 0); resize(camera.aspect);
+  // The clearing is darkest overhead. Warm farmhouse windows in the distance.
+  plant(scene, time, 821, g => {
+    g.branch([-4, 3.8, -3.7], [-1.5, 3.05, -3.14], .36, .51, 38, ['#33241d', '#31462e', '#dac689'], 0);
+    g.meadow([-2.44, -.25, -1.86], [1.6, .7], .87, 116, ['#101f20', '#446443', '#9caad4'], .069);
+  });
+  lights(scene, time, 822, { center: [6.6, 1.13, -32], spread: [3.42, .23, .88], count: 14, radius: .29, color: '#ffce81', power: 3.2 });
+
   return {
     update, resize,
     post: {
+      air: ['#536580', 6, 21, .35],
       exposure: 1.05, bloomStrength: 0.06, bloomThreshold: 0, aoStrength: 0.85, aoRadius: 0.4,
       saturation: 0.98, contrast: 1.12, shadowTint: [0.88, 0.96, 1.07], highlightTint: [1.02, 1.0, 0.97], vignette: 0.45, grain: 0.03,
     },

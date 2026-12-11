@@ -61,6 +61,7 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
   private disposeTimer = 0;
   private observer: ResizeObserver | null = null;
   private observed: HTMLElement | null = null;
+  private lastSize?: { mount: HTMLElement; width: number; height: number; ratio: number };
   private disposalEvidence = new WeakMap<E, HostDisposalEvidence>();
 
   constructor(private readonly options: LiveSceneHostOptions<E>) {}
@@ -104,6 +105,7 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     this.engine?.stop();
     this.observe(null);
     this.canvas?.remove();
+    this.lastSize = undefined;
     const delay = this.options.disposeDelayMs ?? 5000;
     if (delay <= 0) this.teardown();
     else this.disposeTimer = window.setTimeout(() => this.teardown(), delay);
@@ -187,7 +189,12 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     if (!mount || !this.engine) return;
     const width = mount.clientWidth || window.innerWidth;
     const height = mount.clientHeight || window.innerHeight;
-    this.engine.setSize(width, height, window.devicePixelRatio || 1);
+    // Initial sizing, attachTop and ResizeObserver often report the same
+    // dimensions. Even writing an identical canvas.width clears its contents.
+    const ratio = window.devicePixelRatio || 1;
+    if (this.lastSize?.mount === mount && this.lastSize.width === width && this.lastSize.height === height && this.lastSize.ratio === ratio) return;
+    this.lastSize = { mount, width, height, ratio };
+    this.engine.setSize(width, height, ratio);
     // A resized canvas is cleared; show the current frame even while paused.
     if (this.status === 'ready' && !this.top?.running) this.engine.renderFrame(0);
   }
@@ -254,6 +261,7 @@ export class LiveSceneHost<E extends LiveSceneEngine> {
     const engine = this.engine;
     const canvas = this.canvas;
     this.engine = null;
+    this.lastSize = undefined;
     this.canvas = null;
     canvas?.remove();
     // Clear ownership first: dispose() can itself report context loss.

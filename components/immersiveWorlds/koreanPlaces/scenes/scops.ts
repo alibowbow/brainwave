@@ -1,3 +1,4 @@
+import { lights } from '../../shared/render/lanterns';
 import * as THREE from 'three';
 import type { SceneContent, WorldInteraction } from '../types';
 import { createCheckedEnvironment } from '../environment';
@@ -478,7 +479,14 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
   }
   resize(1.6);
   const skyUniforms = (sky.material as THREE.ShaderMaterial).uniforms;
+  const detailTime = { value: 0 };
+  // Cool reflected moonlight above the stream contrasts with the oil lamp.
+  lights(scene, detailTime, 741,
+    { center: [-2.6, .98, -3.7], spread: [2.8, .56, 4.6], count: 58, radius: .085, color: '#acffdf', power: 1.06, drift: .33 },
+    { center: [2.4, .69, -6.8], spread: [2, .38, 3.6], count: 32, radius: .083, color: '#fbd779', power: 1.16, drift: .22 });
+
   function update(time: number, dt: number) {
+      detailTime.value = time;
     lastTime = time; waterMaterial.uniforms.uTime.value = time; skyUniforms.uTime.value = time; starMat.uniforms.uTime.value = time;
     brightness = THREE.MathUtils.damp(brightness, targetBrightness, 5, Math.min(dt, .1)); applyBrightness();
     // A slow, gentle flame breath: never a flicker or flash.
@@ -506,6 +514,7 @@ export function createScopsScene(renderer: THREE.WebGLRenderer): SceneContent {
     dispose() { checkedEnvironment.dispose(); textures.forEach(t => t.dispose()); },
     audioEvent(type: 'scops-call') { if (type === 'scops-call') callStart = lastTime; },
     post: {
+      air: ['#2c4176', 4, 10, .3],
       exposure: 1.45, bloomStrength: .12, bloomThreshold: 0, aoStrength: .9, aoRadius: .6,
       saturation: .95, contrast: 1.08, shadowTint: [.86, .95, 1.16], highlightTint: [1.1, 1.0, .86], vignette: .55, grain: .03,
     },

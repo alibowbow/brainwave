@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldScene } from '../contracts';
@@ -622,9 +624,18 @@ roughnessFactor = 0.5 + 0.1 * vein + 0.1 * blotch;`)
   const occluders: THREE.Object3D[] = [water, ...rocks, ...lilies.map(l => l.mesh), flowers];
   let rippleSlot = 0, lastTap = -100;
   const field = { h: 0, sx: 0, sz: 0 };
+  // Trailing willow and bioluminescent glimmers along the reeds.
+  plant(scene, time, 841, g => {
+    for (let i = 0; i < 5; i++) {
+      g.branch([-3.1 + i * .4, 3.24, 1], [-2.9 + i * .39, 1.58 + .82 * Math.sin(.64*i), .64], .08, .21, 14, ['#271e19', '#3a5f49', '#95caae'], 0);
+    }
+  });
+  lights(scene, time, 842, { center: [0, .58, -4], spread: [6, .47, 6.84], count: 124, radius: .076, color: '#b8f08a', power: 1.13, drift: .33 });
+
   return {
     scene, camera,
     post: {
+      air: ['#355684', 6, 12, .24],
       exposure: 2.9, bloomStrength: .12, bloomThreshold: 0, aoStrength: .7, aoRadius: .45,
       saturation: .92, contrast: 1.1, shadowTint: [.84, .95, 1.16], highlightTint: [1.06, 1.02, .93], vignette: .55, grain: .035,
     },

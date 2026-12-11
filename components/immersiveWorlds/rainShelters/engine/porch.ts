@@ -1,3 +1,4 @@
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuilder } from './types';
@@ -456,8 +457,16 @@ vec2 ring(vec2 p, vec2 o, float age, float amp) {
   const raycaster = new THREE.Raycaster();
   const probes: THREE.WebGLRenderTarget[] = [];
   const porchParts = [scene.getObjectByName('porch-floor-planks')!, frameMesh, rafters, eaveTiles, basin, bambooMesh];
+  // Clusters of blue and purple blossoms by the wet stones.
+  plant(scene, time, 831, g => {
+    g.branch([-4.7, 2.66, -1.1], [-1.4, 2.31, -1.87], .23, .46, 34, ['#51392c', '#577e34', '#8874c4'], .55);
+    g.meadow([-2.84, -.16, -.72], [1.62, .74], .89, 113, ['#153826', '#437635', '#6e8def'], .117);
+    g.meadow([2.29, -.17, -1.3], [1.42, .52], .72, 86, ['#16432f', '#599641', '#a3cfff'], .098);
+  });
+
   return {
     post: {
+      air: ['#85ac9f', 4, 11, .22],
       exposure: 1.1, bloomStrength: 0.05, bloomThreshold: 0, aoStrength: 0.9, aoRadius: 0.38,
       saturation: 1.0, contrast: 1.1, shadowTint: [0.9, 0.97, 1.06], highlightTint: [1.02, 1.0, 0.97], vignette: 0.45, grain: 0.03,
     },

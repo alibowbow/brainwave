@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldScene } from '../contracts';
@@ -729,9 +731,18 @@ float waterAlpha;
     camera.updateProjectionMatrix();
   }
   resize(16, 9);
+  const detailTime = { value: 0 };
+  plant(scene, detailTime, 861, g => {
+    g.branch([4.7, 3.17, 1.8], [1.1, 2.22, 2.31], .17, .5, 49, ['#594120', '#688e24', '#fff8be'], .125);
+    g.meadow([-1.9, .26, 3.72], [.85, .54], .51, 75, ['#1c4628', '#6f9d48', '#ff8556'], .065);
+    g.meadow([2.65, .22, 3.31], [.99, .46], .5, 58, ['#2e4729', '#678e29', '#ffcf3d'], .05);
+  });
+  lights(scene, detailTime, 862, { center: [0, 1.38, -1.2], spread: [4.6, 1.2, 5.4], count: 87, radius: .039, color: '#fffdb4', power: 1.65, drift: .44 });
+
   return {
     scene, camera, resize,
     post: {
+      air: ['#89bfad', 7, 17, .25],
       exposure: 1.0, bloomStrength: .07, bloomThreshold: 0, aoStrength: .9, aoRadius: .55,
       saturation: 1.04, contrast: 1.08, shadowTint: [.9, .98, 1.07], highlightTint: [1.06, 1.0, .9], vignette: .38, grain: .02,
     },
@@ -752,6 +763,7 @@ float waterAlpha;
     },
     setDrawingSize() { moteUniforms.uPixelRatio.value = Math.min(2, renderer.getPixelRatio()); },
     update(time, dt) {
+      detailTime.value = time;
       clock.value = time;
       fish.forEach(f => {
         const step = Math.min(dt, .1);

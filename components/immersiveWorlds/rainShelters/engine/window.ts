@@ -1,3 +1,4 @@
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
@@ -674,6 +675,11 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   });
   const glass = new THREE.Mesh(new THREE.PlaneGeometry(GLASS_W, GLASS_H), glassMat);
   glass.position.set(0, 2.15 - (GLASS_H - 2.69) / 2, -0.012); scene.add(glass);
+  const bouquet = plant(scene, time, 811, g => {
+    g.vase([-.79, .725, .57], .282, '#386966', ['#453525', '#386c50', '#fb9892']);
+    g.branch([-.79, .993, .57], [-.24, 1.24, .52], .068, .119, 9, ['#4e352c', '#355e37', '#ffb69b'], .52);
+  });
+
   // Everything on the room side of the pane. The glass only ever shows what lies behind
   // it, so the refraction pass leaves these out: no dark frame bleeds into the blurred
   // garden or the drop lenses, and the costly timber is drawn once per frame.
@@ -684,6 +690,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   const probes: THREE.WebGLRenderTarget[] = [];
   const rainObjects = () => [...rainLayers.map(l => l.mesh), splashes.mesh];
   const resize = (aspect: number) => {
+    if (bouquet) bouquet.position.x = THREE.MathUtils.clamp((.82 - aspect) * .83, 0, .34);
     camera.fov = aspect < 0.85 ? 51 : 49;
     camera.position.set(aspect < 0.85 ? -0.08 : 0.12, aspect < 0.85 ? 1.42 : 1.47, aspect < 0.85 ? 3.15 : 3.05);
     camera.lookAt(aspect < 0.85 ? -0.07 : 0, aspect < 0.85 ? 1.45 : 1.38, -3.5);
@@ -697,6 +704,7 @@ export const buildWindow: WorldBuilder = ({ scene, camera, renderer }) => {
   return {
     resize,
     post: {
+      air: ['#8cbbc7', 3.5, 9, .2],
       // Cool, neutral grade: the only warmth is the lamp in the room.
       exposure: 1.05, bloomStrength: 0.06, bloomThreshold: 0, aoStrength: 0.8, aoRadius: 0.3,
       saturation: 1.06, contrast: 1.1, shadowTint: [0.97, 1.0, 1.02], highlightTint: [1.0, 1.0, 0.99], vignette: 0.45, grain: 0.028,

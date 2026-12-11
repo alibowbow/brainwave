@@ -1,3 +1,4 @@
+import { lights } from '../../shared/render/lanterns';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldContent } from './types';
@@ -280,9 +281,16 @@ export function createDeepSea(_renderer: THREE.WebGLRenderer): WorldContent {
   })));
 
   const interactTargets: THREE.Object3D[]=[mainJelly.bell];
+  const detailTime = { value: 0 };
+  // Two depth bands of plankton, cool and shaded below the shelf.
+  lights(scene, detailTime, 424,
+    { center: [0, 2, -8], spread: [9, 5, 9], count: 255, radius: .099, color: '#6bcff7', power: .67, drift: .33 },
+    { center: [-1, 1.7, 4.2], spread: [4, 2.7, 2.4], count: 53, radius: .038, color: '#8cffee', power: .38, drift: .18 });
+
   return {
     scene,camera,target,
-    post: { exposure: 1.2, bloomStrength: .11, aoStrength: .9, aoRadius: .7, saturation: 1.05, contrast: 1.1, shadowTint: [.88, .98, 1.1], highlightTint: [1.0, 1.04, 1.02], vignette: .5, grain: .03 },
+    post: {
+      air: ['#075076', 4, 14, .54], exposure: 1.2, bloomStrength: .11, aoStrength: .9, aoRadius: .7, saturation: 1.05, contrast: 1.1, shadowTint: [.88, .98, 1.1], highlightTint: [1.0, 1.04, 1.02], vignette: .5, grain: .03 },
     createVolume(): VolumeEffect {
       return { material: new THREE.ShaderMaterial({
         vertexShader: FULLSCREEN_VERTEX, fragmentShader: VOLUME_FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false,
@@ -291,6 +299,7 @@ export function createDeepSea(_renderer: THREE.WebGLRenderer): WorldContent {
     },
     setPostActive(active) { fallbackShafts.forEach(shaft => { shaft.visible = !active; }); },
     update(time,dt){
+      detailTime.value = time;
       for(const timer of timers) timer.value=time;
       pulseTarget=Math.max(0,pulseTarget-dt*.13);
       pulse+=(pulseTarget-pulse)*(1-Math.exp(-dt*1.8));

@@ -11,6 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run --exclude '**/*.browser.test.ts'",
     "verify:forest:isolated": "vitest run components/immersiveWorlds/forest/forest.browser.test.ts",
+    "capture:previews": "node scripts/capture-world-previews.mjs",
+    "verify:previews": "node scripts/verify-world-previews.mjs",
     "verify:scenes": "node scripts/verify-scenes.mjs",
     "verify:focus": "node scripts/verify-focus-scene.mjs",
     "verify:sea": "node scripts/verify-sea-scene.mjs",

@@ -1,3 +1,4 @@
+import { lights } from '../shared/render/lanterns';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { seeded, mesh, beam, fire, lantern, stoneMaterial, woodMaterial, barkMaterial, fabricMaterial } from './scenery';
@@ -546,6 +547,11 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.08, 0.07, 0.065), birchMark) * (1.0 - 
   let environment: THREE.WebGLRenderTarget | null = null;
   let volumeUniforms: Record<string, THREE.IUniform> | null = null;
   const fireGlow = campfire.glow.clone();
+  const detailTime = { value: 0 };
+  lights(scene, detailTime, 791,
+    { center: [.14, 3.13, -.57], spread: [6.18, -.28, .31], count: 25, cord: .76, radius: .154, color: '#ff963c', power: 3.28 },
+    { center: [4.7, .56, -3], spread: [4.6, .48, 3.74], count: 44, radius: .09, color: '#f5fda7', power: 1.1, drift: .34 });
+
   return {
     scene,
     view: aspect => {
@@ -566,6 +572,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.08, 0.07, 0.065), birchMark) * (1.0 - 
         : { position: [.12, 1.55, 4.23], target: [-.18, 1.12, -7.4], fov: 55 };
     },
     update: (time, dt) => {
+      detailTime.value = time;
       elapsed = time;
       waterUniforms.uTime.value = time;
       grassMotion.value = time;
@@ -582,6 +589,7 @@ diffuseColor.rgb *= mix(vec3(1.0), vec3(0.08, 0.07, 0.065), birchMark) * (1.0 - 
       campfire.stoke(); waterUniforms.uWarmth.value = .64 + Math.sin(elapsed) * .02; return .45;
     },
     post: {
+      air: ['#7f5389', 7, 21, .19],
       exposure: 1.3, bloomStrength: .08, bloomThreshold: 0, aoStrength: .85, aoRadius: .5,
       saturation: 1.05, contrast: 1.06, shadowTint: [.92, .94, 1.1], highlightTint: [1.08, 1.0, .9], vignette: .45, grain: .026,
     },

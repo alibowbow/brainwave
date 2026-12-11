@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { GLSL_NOISE } from './glsl';
+import { GLSL_SURFACE_BUMP } from './interiorSurface';
+import { materialNoise } from './materialNoise';
 
 /*
  * Procedural rock surface for MeshStandardMaterial. Everything is evaluated in
@@ -8,7 +9,7 @@ import { GLSL_NOISE } from './glsl';
  *    darkened crevices and a wet/algae band at the waterline,
  *  - roughness: dry stone versus wet film, with drip streaks that catch light,
  *  - normal: a world-space height field (pits, grain, cracks) differentiated
- *    by finite differences and applied as a surface-gradient bump.
+ *    once per pixel quad and applied as a surface-gradient bump.
  */
 
 export interface RockSurfaceOptions {
@@ -76,7 +77,8 @@ export function applyRockSurface(material: THREE.MeshStandardMaterial, options: 
       .replace('#include <common>', `#include <common>
 varying vec3 vRockWorld;
 varying vec3 vRockNormal;
-${GLSL_NOISE}
+${GLSL_SURFACE_BUMP}
+${materialNoise(renderer, material, shader)}
 ${options.caustics ? 'uniform float uRockTime; uniform vec3 uCausticCentre; uniform vec3 uCausticColor;' : ''}
 float rockCrackAt(vec3 p) {
   // Sparse fractures: a low-frequency mask keeps them from tiling into a net.
@@ -84,7 +86,8 @@ float rockCrackAt(vec3 p) {
 }
 float rockHeight(vec3 p) {
   float crack = rockCrackAt(p);
-  return bwFbm3(p * 2.6) * 0.035 + bwNoise(p * 11.0) * 0.006 + bwNoise(p * 37.0) * 0.0018 - crack * 0.012;
+  float grit = bwNoise(p * 84.0) * bwResolve(length(fwidth(p)) * 84.0);
+  return bwFbm3(p * 2.6) * .035 + bwNoise(p * 11.) * .006 + bwNoise(p * 37.) * .0018 + grit * .0009 - crack * .012;
 }
 `)
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -95,7 +98,9 @@ float rockStrata = sin(rockP.y * 3.4 + bwFbm3(rockP * 0.22) * 5.0);
 float rockStain = smoothstep(0.05, 0.6, bwFbm3(vec3(rockP.x * 0.85, rockP.y * 0.09, rockP.z * 0.85) + 7.0));
 float rockCrack = rockCrackAt(rockP);
 float rockPit = smoothstep(0.35, 0.75, bwNoise(rockP * 4.3 + 1.7));
-vec3 rockColor = diffuseColor.rgb * (0.74 + 0.30 * rockMacro + 0.10 * rockMid);
+float seam = abs(rockMid + .18 * rockStrata + .13 * bwNoise(rockP * 6.));
+float quartz = (1. - smoothstep(.0, .04 + fwidth(seam), seam)) * smoothstep(-.05, .27, rockMacro);
+vec3 rockColor = diffuseColor.rgb * (.76 + .43 * rockMacro + .15 * rockMid) + quartz * vec3(.085, .079, .067);
 rockColor *= 1.0 + ${f(o.strata)} * 0.12 * rockStrata;
 rockColor = mix(rockColor, rockColor * ${vec3(o.stain)} * 1.6, rockStain * ${f(o.stainAmount)});
 rockColor *= 1.0 - ${f(o.cavity)} * (0.35 * rockCrack + 0.22 * rockPit);
@@ -116,13 +121,9 @@ roughnessFactor = clamp(mix(roughnessFactor + rockCrack * 0.15, 0.92, rockMoss),
 `)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
-  const float e = 0.012;
-  float h0 = rockHeight(rockP);
-  vec3 grad = vec3(rockHeight(rockP + vec3(e, 0.0, 0.0)) - h0, rockHeight(rockP + vec3(0.0, e, 0.0)) - h0, rockHeight(rockP + vec3(0.0, 0.0, e)) - h0) / e;
-  // Wet films smooth out the finest relief.
-  grad *= ${f(o.bump)} * mix(1.0, 0.65, rockWet);
-  vec3 viewGrad = (viewMatrix * vec4(grad, 0.0)).xyz;
-  normal = normalize(normal - (viewGrad - dot(viewGrad, normal) * normal));
+  float relief = rockHeight(rockP) / max(0.001, ${f(o.scale)});
+  vec3 chipped = bwSurfaceBump(-vViewPosition, normal, relief, faceDirection);
+  normal = normalize(mix(normal, chipped, ${f(o.bump)} * mix(1.0, .65, rockWet)));
 }
 `)
       .replace('#include <emissivemap_fragment>', options.caustics ? `#include <emissivemap_fragment>

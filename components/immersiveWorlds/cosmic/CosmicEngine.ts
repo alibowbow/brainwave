@@ -1,3 +1,4 @@
+import { plant } from '../shared/render/garden';
 import * as THREE from 'three';
 import type { LiveSceneEngine } from '../../liveScene/liveSceneHost';
 import { LookSpring } from '../../liveScene/look';
@@ -26,8 +27,9 @@ export function preferDirectCosmicRendering(value:boolean){directPreferred=value
 
 /** Shared HDR pipeline look: one star key, soft bloom on emissive sources, cool shadows. */
 export const COSMIC_POST:Partial<PostSettings>={
+  air: ['#534690', 5, 19, .19],
   exposure:1.3,bloomStrength:.085,bloomThreshold:0,aoStrength:.8,aoRadius:.55,
-  saturation:1.03,contrast:1.07,shadowTint:[.90,.96,1.10],highlightTint:[1.06,1.0,.91],vignette:.42,grain:.022,
+  saturation:1.03,contrast:1.07,shadowTint:[.90,.96,1.10],highlightTint:[1.06,1.0,.91],vignette:.42,grain:.011,
 };
 
 export class CosmicEngine implements LiveSceneEngine {
@@ -46,6 +48,8 @@ export class CosmicEngine implements LiveSceneEngine {
   private pulseCount=0;
   private lastPulse=-10;
   private time=0;
+  private readonly bloomTime = { value: 0 };
+  private blooms?: ReturnType<typeof plant>;
   private frame=0;
   private running=false;
   private disposed=false;
@@ -104,7 +108,12 @@ export class CosmicEngine implements LiveSceneEngine {
     // Coloured bounce from the sunlit side of the gas giant; no flat fill.
     const bounce=new THREE.DirectionalLight(new THREE.Color(.95,.76,.55),.5);
     bounce.position.copy(COSMIC_PLANET_CENTER).normalize().multiplyScalar(30);this.scene.add(bounce,this.pulseLight);
-    this.buildSeeds();this.scene.updateMatrixWorld(true);
+    this.buildSeeds();
+    this.blooms = plant(this.scene, this.bloomTime, 931, g => {
+      g.meadow([-2.57, .11, 2.01], [1.03, .8], .69, 86, ['#1b214b', '#336f83', '#c595ff'], .098);
+      g.meadow([2.7, .13, 1.98], [1.16, .81], .82, 88, ['#201b46', '#377791', '#76e9f4'], .09);
+    });
+    this.scene.updateMatrixWorld(true);
     if(!directPreferred){
       const sky=this.sky;
       this.post=HdrPipeline.create(this.renderer,{settings:COSMIC_POST,volume:()=>{
@@ -123,7 +132,7 @@ export class CosmicEngine implements LiveSceneEngine {
     // compileAsync can be cancelled safely by disposal after a rapid route change.
     await this.renderer.compileAsync(this.scene,this.camera);
     if(this.disposed)return;
-    this.ready=true;this.renderFrame(0);
+    this.ready=true; // LiveSceneHost submits the first frame after init.
   }
 
   /** The reduced quality tier drops AO and shortens the dust march. */
@@ -185,6 +194,7 @@ export class CosmicEngine implements LiveSceneEngine {
   renderFrame(dt:number){
     if(this.disposed || !this.ready)return;
     const safeDt=Math.min(Math.max(dt,0),.05);
+    this.bloomTime.value = this.time + safeDt;
     this.time+=safeDt;this.frame++;this.look.update(safeDt);
     this.camera.quaternion.copy(this.originalQuaternion);
     this.camera.rotateY(this.look.yaw);this.camera.rotateX(this.look.pitch);
@@ -255,6 +265,7 @@ export class CosmicEngine implements LiveSceneEngine {
     this.garden?.dispose();this.sky?.dispose();this.garden=null;this.sky=null;this.reflection=null;
     if(this.lightSeeds){this.lightSeeds.geometry.dispose();(this.lightSeeds.material as THREE.Material).dispose();this.lightSeeds=null;}
     this.scene.traverse(o=>{if(o instanceof THREE.Light && 'shadow' in o)(o as THREE.DirectionalLight).shadow?.dispose();});
+    this.blooms?.geometry.dispose(); this.blooms?.material.dispose(); this.blooms = undefined;
     this.scene.clear();this.renderer.renderLists.dispose();this.renderer.dispose();this.renderer.forceContextLoss();
     this.options.canvas.dataset.disposed='true';
   }

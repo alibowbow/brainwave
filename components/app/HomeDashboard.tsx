@@ -1,4 +1,4 @@
-import { NATURE_SCENES } from '../../sceneCatalog';
+import { worldIdForCard, worldPreview } from '../immersiveWorlds/worldCatalog';
 import React, { useDeferredValue, useMemo, useState } from 'react';
 import {
   ArrowRight,
@@ -24,7 +24,7 @@ import {
   type SessionPreset,
 } from '../../types';
 import { getSoundLabel } from '../../audioOptions';
-import { currentStreak, getAmbienceVisual, getPresetVisual, minutesOnDate } from './catalog';
+import { currentStreak, minutesOnDate } from './catalog';
 import { getAdaptiveRecommendation } from './adaptiveRecommendation';
 import { displayPresetName } from './homeLaunchers';
 
@@ -84,25 +84,6 @@ const KIND_LABELS = {
   nature: '자연 장면',
 } as const;
 
-const NATURE_ARTWORK: Partial<Record<string, string>> = Object.fromEntries(Object.entries(NATURE_SCENES).map(([id, scene]) => [id, scene.image]));
-
-const AMBIENCE_ARTWORK: Partial<Record<string, string>> = {
-  morning_forest: 'images/nature/backgrounds/summer-valley.webp',
-  rainy_forest: 'images/nature/backgrounds/summer-valley.webp',
-  deep_forest: 'images/nature/backgrounds/summer-valley.webp',
-  waterfall_valley: 'images/nature/backgrounds/summer-valley.webp',
-  campfire_night: 'images/nature/backgrounds/campfire-loop-poster-v2.webp',
-  night_pond: 'images/nature/backgrounds/scops-night.webp',
-  deep_night: 'images/nature/backgrounds/scops-night.webp',
-};
-
-const NATURE_TONES = [
-  'from-indigo-950 via-indigo-900 to-slate-500',
-  'from-cyan-950 via-cyan-900 to-slate-500',
-  'from-amber-950 via-rose-700 to-amber-500',
-  'from-indigo-900 via-indigo-900 to-slate-500',
-] as const;
-
 export const HOME_CATALOG: CatalogEntry[] = [
   ...NATURE_MIXES.slice(0, 1).map((source) => ({
     kind: 'nature' as const,
@@ -135,18 +116,6 @@ export const HOME_CATALOG: CatalogEntry[] = [
 ];
 
 const artworkUrl = (path: string) => new URL(path, document.baseURI).toString();
-
-const getEntryArtwork = (entry: CatalogEntry) => {
-  if (entry.kind === 'routine') return getPresetVisual(entry.source).artwork;
-  if (entry.kind === 'ambience') return AMBIENCE_ARTWORK[entry.source.id];
-  return NATURE_ARTWORK[entry.source.id];
-};
-
-const getEntryGradient = (entry: CatalogEntry, index: number) => {
-  if (entry.kind === 'routine') return getPresetVisual(entry.source).gradient;
-  if (entry.kind === 'ambience') return getAmbienceVisual(entry.source).gradient;
-  return NATURE_TONES[index % NATURE_TONES.length];
-};
 
 export const HomeDashboard: React.FC<Props> = ({
   logs,
@@ -210,7 +179,7 @@ export const HomeDashboard: React.FC<Props> = ({
       </section>
       <section className="home-listening-grid" aria-label="빠른 재생">
         <article className="home-nature-feature">
-          <img src={artworkUrl(NATURE_SCENES.rural_summer_night.image)} alt="" width="1000" height="500" />
+          <img src={artworkUrl(worldPreview('nature:rural_summer_night'))} alt="" width="1000" height="500" />
           <div className="home-nature-copy">
             <span className="home-recording-label">REAL · 직접 녹음한 소리</span>
             <h2>{NATURE_MIXES[0].name}</h2>
@@ -222,6 +191,7 @@ export const HomeDashboard: React.FC<Props> = ({
           </div>
         </article>
         <aside className="home-rhythm-pick" aria-labelledby="adaptive-pick-title">
+          <img className="home-pick-art" src={worldPreview(recommendation.primary.id)} alt="" decoding="async" />
           <p className="home-pick-label">오늘의 추천 루틴</p>
           <h2 id="adaptive-pick-title">{displayPresetName(recommendation.primary.name)}</h2>
           <p className="home-pick-reason">{recommendation.reason}</p>
@@ -265,7 +235,7 @@ export const HomeDashboard: React.FC<Props> = ({
               <strong className="mt-1 block truncate text-base font-bold">{displayPresetName(lastSession.name)}</strong>
               <span className="mt-1 block truncate text-[10px] text-slate-400">{lastSession.waveLabel} · {lastSession.durationMinutes}분 · 사운드 {lastSession.layerCount}개</span>
             </span>
-            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-primary-600 transition-transform group-hover:scale-105"><Play size={16} fill="currentColor" className="ml-0.5" /></span>
+            <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-white text-primary-600 transition-transform group-hover:scale-[1.035] motion-reduce:transform-none"><Play size={16} fill="currentColor" className="ml-0.5" /></span>
           </button>
         ) : (
           <div className="flex min-h-[94px] items-center gap-4 rounded-2xl border border-dashed border-slate-200 px-4 py-3 dark:border-white/12">
@@ -350,9 +320,8 @@ export const HomeDashboard: React.FC<Props> = ({
 
         {results.length ? (
           <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-3 2xl:grid-cols-4">
-            {results.map((entry, index) => {
-              const artwork = getEntryArtwork(entry);
-              const gradient = getEntryGradient(entry, index);
+            {results.map((entry) => {
+              const artwork = worldPreview(worldIdForCard(entry.id));
               const favorite = favoriteIds.has(entry.id);
               const layerCount = entry.kind === 'routine'
                 ? (entry.source.defaultBackgroundSound === 'none' ? 0 : 1)
@@ -360,25 +329,23 @@ export const HomeDashboard: React.FC<Props> = ({
               const duration = entry.kind === 'routine'
                 ? `${entry.source.defaultDurationMinutes}분`
                 : entry.kind === 'ambience' ? `${entry.source.durationMinutes}분` : '타이머 선택';
-              const emoji = entry.kind === 'ambience' || entry.kind === 'nature' ? entry.source.emoji : null;
 
               return (
-                <article key={entry.id} className="content-auto group relative min-h-[286px] overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-white shadow-md transition-all hover:-translate-y-1 hover:border-slate-600 hover:shadow-xl dark:border-white/10 dark:bg-slate-900">
-                  <div className={`absolute inset-x-0 top-0 h-[60%] bg-gradient-to-br ${gradient}`} aria-hidden="true">
-                    {artwork ? <img src={artworkUrl(artwork)} alt="" loading="lazy" decoding="async" width="1000" height="400" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-105" /> : null}
-                    {emoji && !artwork ? <span className="absolute -right-2 top-1/2 -translate-y-1/2 text-[108px] opacity-[0.16]">{emoji}</span> : null}
+                <article key={entry.id} className="content-auto group relative min-h-[310px] overflow-hidden rounded-2xl border border-slate-800 bg-slate-950 text-white shadow-md transition-all hover:-translate-y-1 hover:border-slate-600 hover:shadow-xl dark:border-white/10 dark:bg-slate-900">
+                  <div className="absolute inset-x-0 top-0 h-[74%]" aria-hidden="true">
+                    {artwork ? <img src={artworkUrl(artwork)} alt="" loading="lazy" fetchPriority="low" decoding="async" width="904" height="524" className="h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.035] motion-reduce:transform-none" /> : null}
                   </div>
-                  <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/95 to-black/5" aria-hidden="true" />
+                  <div className="world-card-shade absolute inset-0" aria-hidden="true" />
 
-                  <div className="relative flex min-h-[286px] flex-col p-4">
+                  <div className="relative flex min-h-[310px] flex-col p-4">
                     <div className="flex items-start justify-between gap-3">
-                      <span className="rounded-lg border border-white/12 bg-black/24 px-2.5 py-1.5 text-[9px] font-black tracking-[0.08em] text-white/78 backdrop-blur-sm">{KIND_LABELS[entry.kind]}</span>
+                      <span className="rounded-lg border border-white/12 bg-black/45 px-2.5 py-1.5 text-[9px] font-black tracking-[0.08em] text-white/78 backdrop-blur-sm">{KIND_LABELS[entry.kind]}</span>
                       <button
                         type="button"
                         onClick={() => onToggleFavorite(entry.id)}
                         aria-label={favorite ? `${entry.name} 즐겨찾기 해제` : `${entry.name} 즐겨찾기 추가`}
                         aria-pressed={favorite}
-                        className={`grid h-11 w-11 place-items-center rounded-xl border backdrop-blur-sm transition-colors ${favorite ? 'border-amber-400/30 bg-amber-400/20 text-amber-300' : 'border-white/10 bg-black/18 text-white/55 hover:text-white'}`}
+                        className={`grid h-11 w-11 place-items-center rounded-xl border backdrop-blur-sm transition-colors ${favorite ? 'border-amber-400/30 bg-amber-400/20 text-amber-300' : 'border-white/10 bg-black/40 text-white/90 hover:text-white'}`}
                       >
                         <Heart size={16} fill={favorite ? 'currentColor' : 'none'} />
                       </button>

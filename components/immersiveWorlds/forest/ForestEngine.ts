@@ -1,3 +1,4 @@
+import { plant } from '../shared/render/garden';
 import * as THREE from 'three';
 import type { Reflector } from 'three/addons/objects/Reflector.js';
 import type { LiveSceneEngine } from '../../liveScene/liveSceneHost';
@@ -305,6 +306,11 @@ export class ForestEngine implements LiveSceneEngine {
     this.addBirds(light);
     this.addDirectShafts();
     this.addMotes(light);
+    plant(this.scene, this.clock, 910, g => {
+      g.branch([-4.2, 3.9, .8], [-.82, 3.06, .33], .34, .46, 51, ['#51392b', '#82a033', '#fff5aa'], .08);
+      g.meadow([-1.8, .05, 2.37], [.93, .65], .57, 77, ['#193824', '#679535', '#f9d448'], .054);
+      g.meadow([2.23, .015, 2.26], [1.15, .62], .5, 95, ['#163318', '#76ab45', '#fffde8'], .055);
+    });
   }
 
   /** Audit the actual lazily-created shadow FBO after Three allocates it. */

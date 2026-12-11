@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuilder } from './types';
@@ -566,8 +568,13 @@ diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.55, 0.42, 0.3
   let opening = 0.68, targetOpening = 0.68;
   const raycaster = new THREE.Raycaster();
   const probes: THREE.WebGLRenderTarget[] = [];
+  // Amber light on the canvas seam and damp fern bed outside.
+  lights(scene, time, 801, { center: [0, 1.69, .41], spread: [1.23, .03, 0], count: 17, cord: .32, radius: .079, color: '#ffac57', power: 2.45 });
+  plant(scene, time, 802, g => g.meadow([.55, .01, -1.76], [.78, .44], .43, 72, ['#163c24', '#64853f', '#ffa442'], .039));
+
   return {
     post: {
+      air: ['#72947b', 3, 8, .25],
       exposure: 1.1, bloomStrength: 0.07, bloomThreshold: 0, aoStrength: 0.85, aoRadius: 0.26,
       // Neutral shadows: a cool split-tone turned the dim canvas walls green.
       saturation: 1.0, contrast: 1.1, shadowTint: [0.99, 0.97, 0.97], highlightTint: [1.02, 1.0, 0.97], vignette: 0.5, grain: 0.03,

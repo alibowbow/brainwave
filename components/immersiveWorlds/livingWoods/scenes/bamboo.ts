@@ -1,3 +1,5 @@
+import { lights } from '../../shared/render/lanterns';
+import { plant } from '../../shared/render/garden';
 import * as THREE from 'three';
 import { Reflector } from 'three/examples/jsm/objects/Reflector.js';
 import type { WorldContent } from '../types';
@@ -446,11 +448,19 @@ export function createBamboo(scene: THREE.Scene, camera: THREE.PerspectiveCamera
     camera.updateProjectionMatrix();
   };
   resize(camera.aspect);
+  plant(root, time, 337, garden => {
+    garden.branch([-4.8, 4.05, 1.25], [-.9, 3.57, 1.7], .34, .56, 21, ['#3a4220','#637b29','#e7ddc1'], 0);
+    garden.meadow([1.92, -.04, 2.02], [.96, 1.21], .69, 64, ['#183621','#688b39','#f4e7b8'], .08);
+    garden.meadow([-2, -.06, 2.8], [1.4, .85], .61, 80, ['#1d3827','#71803b','#baa1de'], .072);
+  });
+  lights(scene, time, 338, { center: [0, 1.7, -2], spread: [4.4, 1.61, 4.8], count: 92, radius: .048, color: '#ffeeab', power: 1.25, drift: .37 });
+
   return {
     interactionTargets: touchTargets,
     interact: () => { springVelocity = Math.max(-0.9, springVelocity - 0.7); },
     resize,
     post: {
+      air: ['#739d91', 4, 12, .38],
       exposure: 1.2, bloomStrength: 0.08, bloomThreshold: 0, aoStrength: 0.9, aoRadius: 0.6,
       saturation: 1.06, contrast: 1.1, shadowTint: [0.88, 1.0, 1.02], highlightTint: [1.05, 1.03, 0.92], vignette: 0.38, grain: 0.022,
     },

@@ -1,9 +1,11 @@
 import * as THREE from 'three';
-import { bank, common, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
+import { bank, breeze, common, fieldTrees, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
 import { fieldPoint, fieldSpan, inPlot, skew } from './plots';
 
 const wind = /* glsl */ `
   ${common}
+  ${breeze}
+  attribute float shade;
   attribute vec4 detail; // arc length, signed blade edge, variation, chlorophyll/seed
   varying vec3 vColor;
   varying vec2 vBlade;
@@ -11,8 +13,8 @@ const wind = /* glsl */ `
     vec3 root = instanceMatrix[3].xyz;
     vec3 p = (instanceMatrix*vec4(position,1.)).xyz;
     float h = detail.x;
-    float phase = 1.36*root.x + .53*root.z - uSeconds*1.7;
-    float gust = .36 + .64*sq(.5+.5*sin(phase*.51+.25*uSeconds));
+    float phase = windPhase(root.xz);
+    float gust = gustAt(phase);
     float sway = gust*(.47+.43*sin(phase)+.2*sin(phase*1.73+4.*detail.z));
     float age = uSeconds - uTouch.z;
     vec2 delta = p.xz - uTouch.xy;
@@ -34,6 +36,8 @@ const wind = /* glsl */ `
     vec3 fill = mix(blade,seed,detail.w);
     vec3 col = lit*(fill*rim+silver) + vec3(.002,.008,.009);
     col += vec3(.022,.025,.008)*detail.w*sq(h);
+    // The soft silhouette follows the same gust as the overhead canopy.
+    col *= 1. - shade * (.46 + .14*sin(phase+root.z*2.+gust+q*3.));
     col += lit * vec3(1.,.49,.12) * (.78*falloff((uLamp-p)*.48)+.32*falloff(((farmhouse+vec3(-1.2,0.,3.))-p)*.4));
     col += lit*(.54+2.5*abs(dot(normalize(mat3(instanceMatrix)*normal),normalize(lantern-p))))*flameLight(p);
     col += vec3(.22,.28,.08)*push*h;
@@ -179,13 +183,22 @@ export function riceFields({ scene, uniforms }: Valley) {
   groups.forEach((plants, i) => {
     const mesh = new THREE.InstancedMesh(tussock(i === 4 ? 1 : i === 5 ? 0 : i, i === 4), mat, plants.length);
     const row = new THREE.Object3D();
+    const shade = new Float32Array(plants.length);
     plants.forEach(([x, y, z, w, h], j) => {
+      // Bake the penumbra once per clump instead of sampling a shadow map.
+      for (const tree of fieldTrees) {
+        const dx = x - tree.x - 0.41 * tree.size;
+        const dz = z - tree.z - 1.05 * tree.size;
+        const r2 = (dx * dx + 0.61 * dz * dz) / (tree.size * tree.size);
+        shade[j] = Math.max(shade[j], 1 - THREE.MathUtils.smoothstep(r2, 0.42, 16));
+      }
       row.position.set(x, y, z);
       row.rotation.y = random() * 6.28;
       row.scale.set(w, h, w);
       row.updateMatrix();
       mesh.setMatrixAt(j, row.matrix);
     });
+    mesh.geometry.setAttribute('shade', new THREE.InstancedBufferAttribute(shade, 1));
     mesh.name = i < 4 ? 'Paddy ' + i : 'Embankment ' + i;
     scene.add(mesh);
   });

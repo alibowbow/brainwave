@@ -1,0 +1,183 @@
+import * as THREE from 'three';
+import { breeze, common, output, stream, type Valley } from './land';
+
+// The center of each wood ring, and the attachment point of each leaf,
+// carry the same deformation at a fork. The root has zero compliance.
+const vertex = /* glsl */ `
+  ${common}
+  ${breeze}
+  attribute vec4 joint;
+  attribute float shade;
+  centroid varying vec2 vUv;
+  centroid varying vec3 vWorld;
+  centroid varying float vLight;
+  #ifdef LEAVES
+    attribute vec2 flutter;
+    centroid varying float vGlint;
+    vec2 twist(vec2 dir, float angle) {
+      float c = cos(angle), s = sin(angle);
+      return mat2(c,s,-s,c)*dir;
+    }
+  #endif
+  void main(){
+    vec3 q = joint.xyz;
+    float f = joint.w;
+    float t = uSeconds;
+    // A short phase lag grows from the anchored trunk to the tips.
+    float phase = windPhase(q.xz) + .58*f;
+    float gust = gustAt(phase);
+    float slow = sin(.36*phase-.42*t+.44*f-.13*q.y);
+    float ripple = sin(.87*phase-.43*t+.53*q.y+.52*slow);
+    float whip = f*f;
+    vec3 push = vec3(
+      f*(.165*slow+.213*gust)+whip*.089*ripple,
+      f*.079*sin(phase*.57+.45*q.y)+whip*(.056*ripple-.065*gust),
+      f*.086*cos(.42*phase-.31*t+.62*q.y)
+    );
+    vec3 d = position-q;
+    vLight = shade;
+    #ifdef LEAVES
+      // Bending the petiole and twisting the blade run at different rates.
+      float beat = flutter.x + 1.83*phase-.51*t;
+      float rustle = sin(beat+.74*ripple) + .48*sin(1.53*beat-.57*t);
+      float turn = flutter.y*(.27+.73*gust)*(.64*ripple+.48*slow+.60*rustle);
+      d.xy = twist(d.xy,turn);
+      d.yz = twist(d.yz,turn*.62+.11*flutter.y*cos(beat));
+      float reflection = .5+.5*sin(flutter.x+turn*4.+.68*ripple);
+      vGlint = reflection*reflection;
+    #endif
+    vWorld = q+push+d;
+    vUv = uv;
+    gl_Position = projectionMatrix*viewMatrix*vec4(vWorld,1.);
+  }
+`;
+
+const fragment = /* glsl */ `
+  ${common}
+  centroid varying vec2 vUv;
+  centroid varying vec3 vWorld;
+  centroid varying float vLight;
+  #ifdef LEAVES
+    uniform sampler2D uSpray;
+    centroid varying float vGlint;
+  #endif
+  void main(){
+    vec3 p = vWorld;
+    float coverage = 1.;
+    #ifdef LEAVES
+      vec4 sampleLeaf = texture2D(uSpray,vUv);
+      if(sampleLeaf.a<.27) discard;
+      coverage = smoothstep(.25,.64,sampleLeaf.a);
+      float tone = sampleLeaf.r;
+      float sky = tone*tone*clamp(vLight,0.,2.);
+      vec3 c = vec3(.001,.004,.008)+
+        mix(vec3(.014,.089,.049),vec3(.112,.195,.061),sampleLeaf.g)*sky;
+      float sheen = sky*sq(tone)*(.21+1.31*sat(vGlint));
+      c += vec3(.079,.20,.293)*sheen + vec3(.046,.133,.107)*sky*sampleLeaf.b;
+      float transmit = (.13+.96*sky)*(.75+.34*sat(vGlint));
+    #else
+      // The longitudinal bark grain follows the sweep even on horizontal limbs.
+      vec2 coord = vUv*vec2(.49,.122);
+      vec4 relief = texture2D(uField,coord);
+      vec4 split = texture2D(uField,coord*1.74+.16*relief.rg);
+      float ridge = smoothstep(.37,.71,split.g+.3*relief.b-.15);
+      float lichen = smoothstep(.61,.77,relief.r*.48+.28*split.b+.24*relief.g);
+      float grain = .24+.4*relief.g+.77*ridge+.56*split.b-.5*smoothstep(.45,.77,relief.b);
+      // At grazing angles subpixel triangles can overshoot the vertex range.
+      float key = sat(vLight);
+      vec3 c = mix(vec3(.006,.009,.014),vec3(.05,.078,.11),key*key)*grain;
+      c += vec3(.04,.07,.019)*lichen*(key+.18);
+      float transmit = .15+.21*key;
+    #endif
+    float lamp = falloff((p-uLamp)*.56);
+    float windowLight = falloff((p-farmhouse+vec3(1.5,0.,-3.8))*vec3(.39,.7,.73));
+    c += vec3(.98,.39,.094)*transmit*(.53*lamp+.53*windowLight);
+    gl_FragColor = vec4(haze(c,p),coverage);
+    ${output}
+  }
+`;
+
+// Four scales on a single mipmapped sheet. Red holds the leaf fold, green
+// the age of the leaf, and blue the edge and central vein.
+function leafTexture() {
+  const canvas = document.createElement('canvas');
+  const size = 384;
+  canvas.width = canvas.height = size * 2;
+  const ctx = canvas.getContext('2d')!;
+  const random = stream(906);
+  function leaf(x: number, y: number, a: number, length: number) {
+    const w = length * (0.155 + random() * 0.09);
+    const hue = Math.floor(9 + random() ** 3 * 174);
+    const value = Math.floor(97 + random() * 154);
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    for (const side of [1, -1]) {
+      const k = side === 1 ? value : Math.floor(value * 0.76);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.bezierCurveTo(w * side * 1.45, -length * 0.18, w * side * 0.95, -length * 0.55, 0, -length);
+      ctx.quadraticCurveTo(0.11 * w, -length * 0.4, 0, 0);
+      ctx.fillStyle = 'rgb(' + k + ',' + hue + ',0)';
+      ctx.fill();
+      if (length > 90) {
+        for (let i = 1; i <= 6; i++) {
+          const t = i / 9;
+          ctx.beginPath();
+          ctx.moveTo(0, -length * t);
+          ctx.quadraticCurveTo(0.55 * w * side, -length * (t + 0.055), w * side * (1.05 - t), -length * (t + 0.21));
+          ctx.lineWidth = 1.6;
+          ctx.strokeStyle = 'rgba(196,62,170,.56)';
+          ctx.stroke();
+        }
+      }
+    }
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(0.11 * w, -length * 0.43, 0, -length * 0.95);
+    ctx.strokeStyle = 'rgb(196,73,215)';
+    ctx.lineWidth = 0.018 * length + 0.55;
+    ctx.stroke();
+    ctx.restore();
+  }
+  function twig(x: number, y: number, a: number, len: number, count: number) {
+    ctx.save();
+    ctx.translate(x, y);
+    ctx.rotate(a);
+    const bend = (random() - 0.5) * len * 0.37;
+    ctx.beginPath();
+    ctx.moveTo(0, 0);
+    ctx.quadraticCurveTo(0, -len * 0.52, bend, -len);
+    ctx.strokeStyle = 'rgb(95,24,12)';
+    ctx.lineWidth = Math.max(2, len * 0.017);
+    ctx.stroke();
+    for (let i = 0; i < count; i++) {
+      const t = 0.16 + (0.78 * i) / count;
+      const angle = (i % 2 ? 1 : -1) * (1.36 - 0.74 * t + random() * 0.31);
+      leaf(bend * t * t, -t * len, angle, len * (0.32 + 0.18 * random() - 0.13 * t));
+    }
+    leaf(bend, -len, bend / len, len * 0.28);
+    ctx.restore();
+  }
+  leaf(192, 380, 0, 369);
+  twig(576, 380, -0.06, 276, 12);
+  for (let tile = 0; tile < 2; tile++) {
+    const x = 192 + tile * size;
+    twig(x, 764, 0, 258, 12);
+    for (let j = 0; j < 6; j++) {
+      twig(x, 742 - j * 25, (j % 2 ? -1 : 1) * (1.02 - 0.096 * j + random() * 0.13), 137 + random() * 17, 11);
+    }
+  }
+  return new THREE.CanvasTexture(canvas);
+}
+
+export function treeMaterial(uniforms: Valley['uniforms'], leaves: boolean) {
+  return new THREE.ShaderMaterial({
+    side: THREE.DoubleSide,
+    alphaToCoverage: leaves,
+    uniforms: leaves ? { ...uniforms, uSpray: { value: leafTexture() } } : uniforms,
+    defines: leaves ? { LEAVES: 1 } : {},
+    vertexShader: vertex,
+    fragmentShader: fragment,
+  });
+}

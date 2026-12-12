@@ -262,7 +262,19 @@ export class CozyEngine implements LiveSceneEngine {
       const geometries=new Set<THREE.BufferGeometry>(),materials=new Set<THREE.Material>(),textures=new Set<THREE.Texture>();
       clean(()=>world.scene.traverse(o=>{
         if(o instanceof THREE.InstancedMesh)clean(()=>o.dispose());
-        if(o instanceof THREE.Light&&'shadow' in o)clean(()=>(o as THREE.DirectionalLight).shadow?.dispose());
+        if(o instanceof THREE.Light&&'shadow' in o)clean(()=>{
+          const shadow=(o as THREE.DirectionalLight).shadow;
+          const depth=shadow?.map?.depthTexture;
+          // Three r186 allocates a point shadow's cube depth handle directly,
+          // outside the source cache used by Texture.dispose(). Remember it
+          // before disposal clears renderer properties, then release only a
+          // surviving handle. Ordinary shadow maps stay entirely Three-owned.
+          const cube=depth instanceof THREE.CubeDepthTexture
+            ? (this.renderer.properties.get(depth) as {__webglTexture?:WebGLTexture}).__webglTexture
+            : undefined;
+          shadow?.dispose();
+          if(cube&&this.gl.isTexture(cube))this.gl.deleteTexture(cube);
+        });
         const mesh=o as THREE.Mesh;if(mesh.geometry)geometries.add(mesh.geometry);
         if(mesh.material)for(const material of Array.isArray(mesh.material)?mesh.material:[mesh.material])materials.add(material);
       }));

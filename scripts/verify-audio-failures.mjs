@@ -169,7 +169,7 @@ const startWithGesture = async (page, route, title) => {
   return { before, after, route, nativeInput, oneTrustedTap: true };
 };
 
-const press = (page, name) => pressSceneControl(page, name, { record: evidence => (report.controlObservations ??= []).push(evidence) });
+const press = (page, name, waitForPanel) => pressSceneControl(page, name, { waitForPanel, record: evidence => (report.controlObservations ??= []).push(evidence) });
 const waitForRequests = async (page, blocked, required) => {
   for (let attempt = 0; attempt < 100; attempt++) {
     if (required.every((file) => blocked.some((request) => new URL(request.url).pathname.endsWith(`/${file}`)))) return;
@@ -229,11 +229,11 @@ process.once('SIGINT', () => interrupted('SIGINT'));
   await check('real picker isolates rain and player shows its actionable failure', async () => {
     await waitForRequests(page, recording.blocked, ['rain-jun-v1.mp3']);
     await page.locator('[data-sound-error="rain"]').waitFor();
-    await press(page, '세션 세부 조절 열기');
+    const activeOptions = page.locator('.sound-option[aria-pressed="true"]');
+    await press(page, '세션 세부 조절 열기', { locator: activeOptions.first(), state: 'visible' });
     // Fresh immersive profiles may include quiet stream alongside eaves/rain.
     // Isolate the intended recording using the actual picker; retain the strict
     // selected-length, silence, retry and single-context assertions below.
-    const activeOptions = page.locator('.sound-option[aria-pressed="true"]');
     const removeNames = (await activeOptions.allTextContents()).filter(text => !/빗소리/.test(text));
     for (const text of removeNames) {
       const option = page.locator('.sound-option').filter({ hasText: text });
@@ -244,7 +244,7 @@ process.once('SIGINT', () => interrupted('SIGINT'));
     const selected = await page.locator('.sound-option[aria-pressed="true"]').allTextContents();
     assert.equal(selected.length, 1);
     assert.match(selected[0], /빗소리/);
-    await press(page, '세션 조절 닫기');
+    await press(page, '세션 조절 닫기', { locator: activeOptions.first(), state: 'detached' });
     await page.evaluate(() => window.scrollTo(0, 0));
     const notice = page.locator('[data-sound-error="rain"]');
     assert.ok(await notice.isVisible());
@@ -260,8 +260,8 @@ process.once('SIGINT', () => interrupted('SIGINT'));
     return { selected, pcm, audio, screenshot: await capture(page, 'rain-player-failure'), synthesisScope: 'No audible procedural-rain fallback at the master analyser; internal muted generators are not claimed absent.' };
   });
   await check('immersive view keeps one actionable notice and retries in the existing AudioContext', async () => {
-    await press(page, '전체 화면 보기');
     const immersive = page.getByRole('dialog', { name: '몰입 화면', exact: true });
+    await press(page, '전체 화면 보기', { locator: immersive, state: 'visible' });
     const notice = immersive.locator('[data-sound-error="rain"]');
     await notice.waitFor();
     assert.equal(await page.locator('[data-sound-error="rain"]').count(), 1, 'covered player notice must not duplicate the immersive notice');

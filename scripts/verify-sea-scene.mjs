@@ -1,4 +1,5 @@
 import { ownBrowserServer } from './owned-browser.mjs';
+import { pressSceneControl } from './press-scene-control.mjs';
 import { beginVerificationProvenance } from './verification-provenance.mjs';
 import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
@@ -132,8 +133,9 @@ const shoot = async () => page.screenshot({ animations: 'disabled', clip: await 
   assert.equal(await lookState(), null, 'the controls never start a drag');
   await page.mouse.up();
 
-  // Pausing the session freezes the scene (and keeps the rest of the test light).
-  await press('일시정지');
+  // After the drag the chrome can fade during Playwright's stability wait.
+  // Hold it open with native focus and verify the real pointer sequence.
+  await pressSceneControl(page, '일시정지', { record: evidence => { report.postDragPause = evidence; } });
   await page.waitForFunction(() => document.querySelector('.oil-sea')?.getAttribute('data-motion') === 'paused');
 
   await stage('same-canvas immersive roundtrip, resume and reduced motion');
@@ -155,6 +157,7 @@ const shoot = async () => page.screenshot({ animations: 'disabled', clip: await 
   // Ending the session releases the renderer.
   await press('세션 종료');
   await page.waitForFunction(() => !document.querySelector('.oil-sea-canvas'));
+  await bounded(() => page.context().close(), 10_000, 'close sea application');
 
   assert.deepEqual(errors, []);
   report.checks.push({ name: 'all original protected scene assertions', status: 'passed' });

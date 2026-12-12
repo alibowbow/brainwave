@@ -47,11 +47,32 @@ const openNature = async page => {
 };
 const mixButton = (page, name) => page.locator('.sound-mix-grid > button').filter({ has: page.getByText(name, { exact: true }) });
 
+// The player hands the recording from HTML audio to a gapless Web Audio
+// buffer after a two-second crossfade. Preserve native playback evidence
+// even when slow WebGL frames delay the next Playwright observation.
+function observeRuralRecording() {
+  window.__ruralPlayback = null;
+  const createElement = document.createElement.bind(document);
+  document.createElement = function (name, ...args) {
+    const element = createElement(name, ...args);
+    if (String(name).toLowerCase() === 'audio') {
+      element.addEventListener('timeupdate', event => {
+        if (event.isTrusted && !element.paused && element.currentTime > .1 &&
+            element.currentSrc.endsWith('/rural-crickets-jun-v1.mp3')) {
+          window.__ruralPlayback = { url: element.currentSrc, seconds: element.currentTime };
+        }
+      });
+    }
+    return element;
+  };
+}
+
 async function verifyLiveNature() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, deviceScaleFactor: 1, serviceWorkers: 'block' });
   await context.addInitScript(installNativeTextureLedger, expectedDfg);
+  await context.addInitScript(observeRuralRecording);
   await context.addInitScript(() => {
-    window.__natureVerification = { contexts: [], media: [], callbacks: [], documentStartedAtMs: performance.now() };
+    window.__natureVerification = { contexts: [], callbacks: [], documentStartedAtMs: performance.now() };
     // Track native renderer canvas listeners, excluding our own observers.
     // Surface/window input listeners are verified by separate source/unit tests.
     const listenerStates = new WeakMap();
@@ -131,12 +152,6 @@ async function verifyLiveNature() {
         }
       }
       return gl;
-    };
-    const create = document.createElement.bind(document);
-    document.createElement = function (tag, ...args) {
-      const node = create(tag, ...args);
-      if (String(tag).toLowerCase() === 'audio') window.__natureVerification.media.push(node);
-      return node;
     };
   });
   const page = await context.newPage();
@@ -377,7 +392,8 @@ async function verifyLiveNature() {
     await selected('rural_summer_night', '시골 여름밤');
     await check('real rural recording, motion preferences, inline mute and exact-canvas viewer continuity', async () => {
       await page.locator('.sound-play').click(); await running();
-      await page.waitForFunction(() => window.__natureVerification.media.some(a => !a.paused && a.currentTime > .1));
+      await page.waitForFunction(() => window.__ruralPlayback?.seconds > .1);
+      report.ruralPlayback = await page.evaluate(() => window.__ruralPlayback);
       await page.evaluate(() => document.documentElement.classList.add('reduce-motion')); await still();
       await page.evaluate(() => document.documentElement.classList.remove('reduce-motion')); await running();
       await page.emulateMedia({ reducedMotion: 'reduce' }); await still();
@@ -425,15 +441,7 @@ async function verifyLegacyFallback() {
     if (route.request().resourceType() === 'script' && ownedModule) { blocked.push(url); return route.abort('failed'); }
     return route.continue();
   });
-await page.addInitScript(() => {
-  window.sceneTestAudio = [];
-  const createElement = document.createElement.bind(document);
-  document.createElement = function(name, ...args) {
-    const element = createElement(name, ...args);
-    if (name === 'audio') window.sceneTestAudio.push(element);
-    return element;
-  };
-});
+await page.addInitScript(observeRuralRecording);
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 const capture = async name => { if (output) await page.screenshot({ path: `${output}/legacy-${name}.png`, timeout: 60_000 }); };
@@ -442,7 +450,7 @@ const selected = async name => {
   await page.getByRole('button', { name, exact: true }).click();
   await page.waitForFunction(() => {
     const el = document.querySelector('.landscape');
-    return el?.dataset.scene === el?.dataset.requestedScene && !el.querySelector('.landscape-status');
+    return !!el && el.dataset.scene === el.dataset.requestedScene && !el.querySelector('.landscape-status');
   });
   await page.evaluate(() => window.scrollTo(0, 0));
 };
@@ -481,7 +489,7 @@ try {
   assert.equal(cards.length, Object.keys(legacyPointLayers).length);
   for (let i = 0; i < cards.length; i++) {
     await page.locator('.sound-mix-grid > button').nth(i).click();
-    await page.waitForFunction(() => { const el = document.querySelector('.landscape'); return el?.dataset.scene === el?.dataset.requestedScene && !el.querySelector('.landscape-status'); });
+    await page.waitForFunction(() => { const el = document.querySelector('.landscape'); return !!el && el.dataset.scene === el.dataset.requestedScene && !el.querySelector('.landscape-status'); });
     const id = (await saved()).sceneId;
     assert.ok(legacyPointLayers[id], `explicit legacy coverage for ${id}`);
     await page.evaluate(() => window.scrollTo(0, 0));
@@ -517,7 +525,8 @@ try {
   await page.waitForFunction(() => document.querySelector('.landscape')?.dataset.scene === 'winter_lodge');
   await selected('시골 여름밤 1개 소리');
   await page.locator('.sound-play').click();
-  await page.waitForFunction(() => { return window.sceneTestAudio.some(a => !a.paused && a.currentTime > .1); });
+  await page.waitForFunction(() => window.__ruralPlayback?.seconds > .1);
+  report.fallbackRuralPlayback = await page.evaluate(() => window.__ruralPlayback);
   assert.equal(await scene().getAttribute('data-motion'), 'running');
   await page.evaluate(() => document.documentElement.classList.add('reduce-motion'));
   await page.waitForFunction(() => document.querySelector('.landscape')?.dataset.motion === 'paused');

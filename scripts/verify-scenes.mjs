@@ -59,12 +59,42 @@ function observeRuralRecording() {
       element.addEventListener('timeupdate', event => {
         if (event.isTrusted && !element.paused && element.currentTime > .1 &&
             element.currentSrc.endsWith('/rural-crickets-jun-v1.mp3')) {
+          window.__ruralMedia = element;
           window.__ruralPlayback = { url: element.currentSrc, seconds: element.currentTime };
         }
       });
     }
     return element;
   };
+}
+
+async function verifyRuralHandoff(page, running) {
+  // The media request starts immediately. Hold only the parallel fetch used
+  // to decode the loop so its cleanup cannot overtake the first timeupdate
+  // on a busy software renderer. Both requests still use the real recording.
+  const recording = '**/audio/nature/rural-crickets-jun-v1.mp3';
+  let resume;
+  const firstPlayback = new Promise(resolve => { resume = resolve; });
+  const holdDecode = async route => {
+    if (route.request().resourceType() === 'fetch') await firstPlayback;
+    await route.continue();
+  };
+  await page.route(recording, holdDecode);
+  try {
+    await page.locator('.sound-play').click();
+    await running();
+    await page.waitForFunction(() => window.__ruralPlayback?.seconds > .1);
+    report.ruralPlayback = await page.evaluate(() => window.__ruralPlayback);
+  } finally {
+    resume();
+  }
+  // Only the real decoded-loop crossfade retires the media element during
+  // uninterrupted playback. Keep the player running until that happens.
+  await page.waitForFunction(() => window.__ruralMedia.paused && !window.__ruralMedia.hasAttribute('src')
+    && document.querySelector('.sound-stage [data-motion]')?.dataset.motion === 'running'
+    && !document.querySelector('[data-sound-error="ruralCrickets"]'));
+  await page.unroute(recording, holdDecode);
+  report.ruralPlayback.handoff = 'media source retired during uninterrupted playback';
 }
 
 async function verifyLiveNature() {
@@ -391,9 +421,7 @@ async function verifyLiveNature() {
     await page.getByRole('checkbox', { name: '소리 유지', exact: true }).uncheck();
     await selected('rural_summer_night', '시골 여름밤');
     await check('real rural recording, motion preferences, inline mute and exact-canvas viewer continuity', async () => {
-      await page.locator('.sound-play').click(); await running();
-      await page.waitForFunction(() => window.__ruralPlayback?.seconds > .1);
-      report.ruralPlayback = await page.evaluate(() => window.__ruralPlayback);
+      await verifyRuralHandoff(page, running);
       await page.evaluate(() => document.documentElement.classList.add('reduce-motion')); await still();
       await page.evaluate(() => document.documentElement.classList.remove('reduce-motion')); await running();
       await page.emulateMedia({ reducedMotion: 'reduce' }); await still();

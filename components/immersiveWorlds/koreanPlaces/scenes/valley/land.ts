@@ -1,22 +1,35 @@
 import * as THREE from 'three';
 
 // Metres. The lens looks along -Z; distance along the path is positive.
-export const eye = 1.58;
-export const farm = { x: 6.15, depth: 30 };
+export const eye = 2.24;
+export const farm = { x: 7, depth: 30, yaw: -0.67, width: 7.8 };
+export const yard = { left: 1.05, right: 13.4, near: 23.8, far: 36.2 };
+export const gate = { x: yard.left, depth: 26.5, halfWidth: 0.72 };
 export const lamp = { x: 5.61, depth: 11.4 };
 export const paddyLevel = -0.045;
 const { smoothstep } = THREE.MathUtils;
 
-// Widen toward the former drainage strip so the lantern stays on the right verge.
+// After the lantern the lane bends around the west side of the house and
+// crosses the far fields. All verges and planting margins follow this centreline.
 export function lane(d: number) {
-  const bend = smoothstep(d, 1.65, 4.4) * (1 - smoothstep(d, 7, 13));
-  return 1.26 * Math.sin((d - 3.3) * 0.328) + 0.38 - 0.43 * bend + 4.25 * smoothstep(d, 17, 30);
+  return (
+    -0.21 + 0.94 * smoothstep(d, 1.55, 6.45)
+    - 2.21 * smoothstep(d, 6.45, 15.5)
+    + 0.28 * smoothstep(d, 15.5, 20)
+    - 7.4 * smoothstep(d, 20, 40)
+    - 2.2 * smoothstep(d, 40, 56)
+  );
 }
 export function shoulder(d: number) {
-  return 1.14 + 0.055 * Math.sin(d * 1.61) + 0.025 * Math.sin(d * 3.4) - 0.13 * smoothstep(d, 16, 26);
+  return 1.14 + 0.055 * Math.sin(d * 1.61) + 0.025 * Math.sin(d * 3.4) - 0.06 * smoothstep(d, 16, 26);
 }
 export function bank(d: number, side: number) {
-  return 0.22 + 0.032 * Math.cos(d * 1.48) - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6);
+  return 0.22 + 0.13 * smoothstep(d, 11, 29) + 0.022 * Math.cos(d * 1.48) - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6);
+}
+// The short crossing to the courtyard meets the through road from the right.
+export function atGate(x: number, depth: number, margin = 0) {
+  return Math.abs(depth - gate.depth) < gate.halfWidth + margin
+    && x > lane(depth) && x < gate.x + margin;
 }
 export function stream(seed: number) {
   let value = seed;

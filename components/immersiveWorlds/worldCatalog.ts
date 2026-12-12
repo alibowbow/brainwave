@@ -26,7 +26,8 @@ export function worldPreview(id: WorldId, portrait?: boolean): string;
 export function worldPreview(id: string | undefined, portrait?: boolean): string | undefined;
 export function worldPreview(id: string | undefined, portrait = false) {
   if (!isWorldId(id)) return undefined;
-  return `immersive-worlds/previews/v1/${portrait ? 'portrait/' : ''}${id.replace(':', '-')}.webp`;
+  const version = id === 'nature:rural_summer_night' ? 'v2' : 'v1';
+  return `immersive-worlds/previews/${version}/${portrait ? 'portrait/' : ''}${id.replace(':', '-')}.webp`;
 }
 
 /** Normalizes HOME_CATALOG keys without coupling the renderer to home UI. */

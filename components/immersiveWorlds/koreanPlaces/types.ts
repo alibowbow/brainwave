@@ -11,6 +11,10 @@ export interface WorldInteraction {
 export interface SceneContent {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
+  /** Optional local material decodes. The host retains the matching poster until ready. */
+  ready?: Promise<void>;
+  /** Small eye translation for close parallax, after the bounded viewing rotation. */
+  lean?(yaw: number, pitch: number): void;
   /** Called on resize. Compose portrait separately; preserve a seated first-person eye. */
   resize(aspect: number): void;
   /** Absolute scene time stops when inactive, hidden or reduced-motion. */

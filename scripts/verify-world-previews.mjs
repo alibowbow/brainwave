@@ -5,7 +5,17 @@ import { chromium } from 'playwright-core';
 // Against a production build. Hold every renderer import at the network
 // boundary so even a fast dev machine exercises the intermediate paints.
 const base = (process.env.SCENE_BASE_URL || 'http://127.0.0.1:4173').replace(/\/?$/, '/');
-const assets = (await readdir('public/immersive-worlds/previews/v1')).filter(file => file.endsWith('.webp'));
+const root = 'public/immersive-worlds/previews';
+const versions = new Map();
+for (const dir of await readdir(root)) {
+  if (!/^v[0-9]+$/.test(dir)) continue;
+  for (const name of await readdir(root + '/' + dir)) {
+    if (!name.endsWith('.webp')) continue;
+    assert.ok(!versions.has(name), 'Stale preview for ' + name);
+    versions.set(name, dir);
+  }
+}
+const assets = [...versions.keys()];
 assert.equal(assets.length, 32);
 const browser = await chromium.launch({ executablePath: process.env.SCENE_BROWSER_PATH || undefined });
 try {
@@ -69,15 +79,16 @@ try {
       return { src: image.currentSrc, width: image.naturalWidth, stale: window.stalePaints };
     });
     assert.ok(held > 0, id + ' did not suspend');
-    const expected = '/previews/v1/' + (phone ? 'portrait/' : '') + name;
+    const prefix = '/previews/' + versions.get(name) + '/';
+    const expected = prefix + (phone ? 'portrait/' : '') + name;
     assert.ok(current.src.endsWith(expected) && current.width >= (phone ? 380 : 800), id);
-    const requested = requests.filter(url => url.includes('/previews/v1/'));
+    const requested = requests.filter(url => url.includes('/previews/'));
     assert.ok(requested.length && requested.every(url => url.endsWith(expected)), id);
     assert.deepEqual(current.stale, [], id);
     assert.deepEqual(requests.filter(url => /\/images\/(?:nature|presets)\/|\.mp4($|\?)/.test(url)), [], id);
     // While still waiting, rotate the device. Check both encodings per scene,
     // including a fresh decode so a missing asset can't silently pass as black.
-    const rotated = '/previews/v1/' + (phone ? '' : 'portrait/') + name;
+    const rotated = prefix + (phone ? '' : 'portrait/') + name;
     await page.setViewportSize(phone ? { width: 884, height: 700 } : { width: 344, height: 800 });
     await page.waitForFunction(suffix => {
       const image = document.querySelector('[data-scene-renderer] img');

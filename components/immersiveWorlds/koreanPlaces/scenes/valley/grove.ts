@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { common, output, stream, type Valley } from './land';
+import { common, lane, output, stream, type Valley } from './land';
 
 const twigVertex = /* glsl */ `
   ${common}
@@ -185,13 +185,16 @@ export function grove({ scene, uniforms }: Valley) {
     const x = i * 3.7,
       z = -38 - rnd() * 9;
     const h = (Math.abs(x) < 10 ? 0.65 : 1.0) * (0.74 + 0.83 * rnd());
-    canopy(new THREE.Vector3(x, 0, z), h * 2.23, 2, Y);
+    const edge = lane(-z);
+    const offset = x - edge;
+    const outside = Math.abs(offset) < 1.7 ? edge + (offset < 0 ? -2 : 2) : x;
+    canopy(new THREE.Vector3(outside, 0, z), h * 2.23, 2, Y);
   }
   for (const [x, z, h, lean] of [
     [-18, -21, 3.3, 0.4],
     [-11, -23, 2.75, -0.18],
-    [-6, -29, 2.52, -0.17],
-    [-1.7, -26, 1.3, -0.52],
+    [-10.7, -31, 2.32, -0.17],
+    [0.93, -35, 1.3, -0.12],
     [13.5, -32, 3.43, 0.43],
     [14, -24, 2.17, -0.28],
     [19, -21, 3.8, 0.4],
@@ -202,16 +205,16 @@ export function grove({ scene, uniforms }: Valley) {
     canopy(new THREE.Vector3(x, -0.18, z), h, 3, new THREE.Vector3(lean, 1, 0.22).normalize());
   }
   for (const [x, z] of [
-    [-1.65, -23.8],
+    [1.2, -25.3],
     [1.18, -23.3],
-    [0.67, -23.5],
+    [1.8, -23.5],
     [7.3, -23.9],
     [8.51, -24.4],
     [9, -22.1],
     [10.2, -21.6],
     [11.2, -23.8],
-    [-3, -24.5],
-    [4.51, -25.6],
+    [-6.8, -24.5],
+    [3.52, -25.6],
   ]) {
     canopy(new THREE.Vector3(x, 0, z), 0.48 + rnd() * 0.49, 2, Y);
   }
@@ -226,18 +229,27 @@ export function grove({ scene, uniforms }: Valley) {
     from = end;
   }
   for (const [x, z] of [
-    [0.09, -24.35],
+    [1.13, -32.35],
     [11.75, -24.27],
     [12.9, -24.19],
     [-8, -21],
     [-10, -22.1],
-    [-6, -33],
+    [-1, -36],
     [-15, -19],
     [17, -18],
     [20, -18],
   ]) {
     canopy(new THREE.Vector3(x, 0, z), 0.93 + rnd() * 0.72, 2, Y);
   }
+  // The trunk also enters the frame in wider views.
+  const trunk = new THREE.Vector3(-7.63, 0, -5.95);
+  const fork = new THREE.Vector3(-7.23, 2.53, -5.9);
+  const elbow = new THREE.Vector3(-6.55, 3.10, -5.67);
+  branch(trunk, fork, 0.32, 0.247);
+  branch(fork, elbow, 0.222, 0.191);
+  branch(elbow, origin, 0.19, 0.154);
+  canopy(fork, 1.06, 2, new THREE.Vector3(-0.14, 0.96, -0.21).normalize());
+  canopy(elbow, 0.54, 2, new THREE.Vector3(0.21, 0.46, 0.83).normalize());
   const material = (leaf: boolean) =>
     new THREE.ShaderMaterial({
       side: THREE.DoubleSide,

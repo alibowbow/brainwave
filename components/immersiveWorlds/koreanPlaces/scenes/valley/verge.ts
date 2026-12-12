@@ -1,13 +1,16 @@
 import * as THREE from 'three';
 import { bank, common, lane, output, shoulder, stream, type Valley } from './land';
+import { bankRadius, crossBanks, fieldPoint, fieldSpan, inPlot, longBanks } from './plots';
 
 const vertex = /* glsl */ `
   ${common}
   attribute float wind;
   varying vec3 vColor;
+  varying vec3 vBank;
   void main() {
     vec3 p = position;
-    p.x += wind*(.038*sin(p.x+1.3*p.z-1.09*uSeconds)+.014*sin(p.z*2.8-2.3*uSeconds));
+    vBank = wind < 0. ? p : vec3(0.);
+    p.x += max(wind,0.)*(.038*sin(p.x+1.3*p.z-1.09*uSeconds)+.014*sin(p.z*2.8-2.3*uSeconds));
     vec3 n = normalize(normal);
     vec3 v = normalize(cameraPosition-p);
     float rim = pow(1. - abs(dot(v,n)),3.);
@@ -19,9 +22,21 @@ const vertex = /* glsl */ `
   }
 `;
 const fragment = /* glsl */ `
+  ${common}
+  uniform sampler2D uSoil;
   varying vec3 vColor;
+  varying vec3 vBank;
   void main() {
-    gl_FragColor=vec4(vColor,1.);
+    vec3 c = vColor;
+    if(vBank.z < -.5){
+      vec2 uv = vBank.xz+vec2(1.63,.72)*vBank.y;
+      vec3 earth = texture2D(uSoil,uv*1.43).rgb;
+      vec4 moss = texture2D(uField,uv*.6);
+      c *= (.42+1.44*moss.b)*(.24+earth*1.81);
+      c += smoothstep(.12,.25,vBank.y)*moss.g*moss.b*vec3(.034,.051,.021);
+      c = haze(c,vBank);
+    }
+    gl_FragColor = vec4(c,1.);
     ${output}
   }
 `;
@@ -105,11 +120,7 @@ export function verge({ scene, uniforms }: Valley) {
     const patch = Math.cos(d * 4.1 + s * 0.79);
     meadow(x, bank(d, s), -d, (0.11 + 0.24 * rng()) * (1 + 0.33 * patch), patch > 0.58 && rng() < 0.57);
   }
-  for (let i = 0; i < 47; i++) {
-    const x = -1.39 - rng() * 0.42,
-      d = 1.1 + rng() * 3.68;
-    meadow(x, 0.003, -d, 0.37 + rng() * 0.37, rng() < 0.24);
-  }
+
   for (let i = 0; i < 1230; i++) {
     const d = 1.3 + rng() ** 1.66 * 9.6;
     const s = (rng() < 0.5 ? -1 : 1) * (0.17 * rng() + 0.86 * Math.sqrt(rng()));
@@ -125,6 +136,53 @@ export function verge({ scene, uniforms }: Valley) {
       ix.push(k, k + 1 + j, k + 1 + ((j + 1) % 5));
     }
   }
+  // Tapered packed-earth banks divide the paddies, with shorter grass on
+  // their crests. Break each strip where the road or the farmyard cuts it.
+  const profile = [
+    [-1, -0.09], [-0.75, 0.09], [-0.53, 0.19], [0, 0.235], [0.53, 0.19], [0.75, 0.09], [1, -0.09],
+  ];
+  function divider(cut: number, across: boolean) {
+    let prev = -1;
+    const reach = across ? 62 : 36;
+    for (let s = across ? -reach : 0; s < reach; s += 0.18) {
+      const at = (offset: number) => across ? fieldPoint(s, cut + offset) : fieldPoint(cut + offset, s);
+      const { x, depth } = at(0);
+      if (depth < 1 || depth > 32 || Math.abs(x) > depth * fieldSpan + 1 || !inPlot(x, depth, across ? 0.05 : bankRadius)) {
+        prev = -1;
+        continue;
+      }
+      const base = pos.length / 3;
+      const lift = 0.021 * Math.sin(s * 2.1) + 0.032 * rng();
+      for (let i = 0; i < profile.length; i++) {
+        const [w, y] = profile[i];
+        const p = at(w * bankRadius + 0.027 * Math.cos(s * 1.2) + 0.018 * rng());
+        const shade = 0.56 + 0.4 * rng();
+        const k = point(p.x, y + lift, -p.depth, y > 0.15
+          ? [0.084 * shade, 0.093 * shade, 0.051 * shade]
+          : [0.046 * shade, 0.039 * shade, 0.027 * shade], -1);
+        if (prev >= 0 && i > 0) ix.push(prev + i - 1, prev + i, k, prev + i - 1, k, k - 1);
+      }
+      prev = base;
+      // Irregular grassy edges keep the narrow ridge from reading as a pipe.
+      const blades = depth < 12 ? 19 : 6;
+      for (let i = 0; i < blades; i++) {
+        const side = (rng() - 0.5) * 0.40;
+        const tuft = at(side);
+        const x0 = tuft.x + 0.16 * (rng() - 0.5);
+        const y0 = 0.203 + lift - Math.abs(side) * 0.28;
+        const z0 = -tuft.depth + 0.16 * (rng() - 0.5);
+        const h = 0.045 + 0.14 * rng() ** 2;
+        const green: RGB = [0.013, 0.028, 0.009];
+        const k = point(x0 - 0.008, y0, z0, green);
+        point(x0 + 0.008, y0, z0, green);
+        point(x0 + (rng() - 0.5) * 0.14, y0 + h, z0 + (rng() - 0.5) * 0.17,
+          [0.09, 0.124, 0.052], h * 1.8);
+        ix.push(k, k + 1, k + 2);
+      }
+    }
+  }
+  for (const v of crossBanks) divider(v, true);
+  for (const u of longBanks) divider(u, false);
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
   g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));

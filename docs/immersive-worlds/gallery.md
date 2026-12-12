@@ -2,7 +2,7 @@
 
 실제 플레이어에서 조작부를 숨기고 촬영했습니다. 각 장면의 세로 보기를 열면 휴대폰에서 사용하는 구도를 볼 수 있습니다.
 
-[시골 여름밤 논길과 수면 비교](./rural-before-after.webp) · 위는 이전 버전, 아래는 새 버전입니다.
+[시골 여름밤의 논과 길가 한옥 비교](./rural-before-after.webp) · 위는 이전 버전, 아래는 새 버전입니다.
 
 ## 이른 빛과 숲
 
@@ -28,7 +28,7 @@
 | --- | --- |
 | ![파도 해변](../../public/immersive-worlds/previews/v1/amb-ocean_shore.webp)<br>**파도 해변** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/amb-ocean_shore.webp) | ![몽돌 해변](../../public/immersive-worlds/previews/v1/nature-pebble_shore.webp)<br>**몽돌 해변** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-pebble_shore.webp) |
 | ![여름밤 연못](../../public/immersive-worlds/previews/v1/amb-night_pond.webp)<br>**여름밤 연못** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/amb-night_pond.webp) | ![깊은 바다](../../public/immersive-worlds/previews/v1/nature-deep_sea.webp)<br>**깊은 바다** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-deep_sea.webp) |
-| ![소쩍새 밤](../../public/immersive-worlds/previews/v1/nature-scops_night.webp)<br>**소쩍새 밤** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-scops_night.webp) | ![시골 여름밤](../../public/immersive-worlds/previews/v3/nature-rural_summer_night.webp)<br>**시골 여름밤** · [세로 보기](../../public/immersive-worlds/previews/v3/portrait/nature-rural_summer_night.webp) |
+| ![소쩍새 밤](../../public/immersive-worlds/previews/v1/nature-scops_night.webp)<br>**소쩍새 밤** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-scops_night.webp) | ![시골 여름밤](../../public/immersive-worlds/previews/v4/nature-rural_summer_night.webp)<br>**시골 여름밤** · [세로 보기](../../public/immersive-worlds/previews/v4/portrait/nature-rural_summer_night.webp) |
 | ![깊은 밤](../../public/immersive-worlds/previews/v1/amb-deep_night.webp)<br>**깊은 밤** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/amb-deep_night.webp) | ![우주 명상](../../public/immersive-worlds/previews/v1/amb-cosmic.webp)<br>**우주 명상** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/amb-cosmic.webp) |
 
 ## 불빛 곁의 휴식

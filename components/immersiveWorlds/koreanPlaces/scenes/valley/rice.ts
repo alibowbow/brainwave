@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import { bank, common, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
+import { atGate, bank, common, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
+import { crossBanks, fieldPoint, fieldSpan, inPlot, onFieldBank, skew } from './plots';
 
 const wind = /* glsl */ `
   ${common}
@@ -17,20 +18,21 @@ const wind = /* glsl */ `
     vec2 delta = p.xz - uTouch.xy;
     float push = exp(-2.8*abs(length(delta)-age*.96) - age*1.72);
     float bend = h*h*length(instanceMatrix[1].xyz);
-    p.xz += bend*(vec2(.182*sway,.045*sin(phase*.67+detail.z*3.))+.48*push*delta/(length(delta)+.1));
+    p.xz += bend*(vec2(.123*sway,.038*sin(phase*.67+detail.z*3.))+.48*push*delta/(length(delta)+.1));
     p.y -= bend*(.055*sq(sway)+push*.18);
     vec3 look = normalize(cameraPosition-p);
     float facing = abs(dot(normalize(mat3(instanceMatrix)*normal), normalize(uMoon+look)));
     float edgeLight = pow(facing,18.);
     float back = pow(sat(dot(-look,uMoon)),4.);
     float q = detail.z;
-    float mottled = .52+.48*sq(sin(dot(root.xz,vec2(.92,.59))));
-    float lit = (.09+.91*h*h) * (.62+.38*q) * (.65+.55*mottled);
-    vec3 blade = mix(vec3(.004,.034,.025),vec3(.018,.103,.061),q);
-    vec3 seed = vec3(.091,.154,.078);
-    vec3 silver = vec3(.131,.27,.32) * (edgeLight+.055) * (.16+back);
+    float mottled = .53+.47*sq(sin(dot(root.xz,vec2(.57,.37))+.18*uSeconds));
+    float rim = .72+.28*cos((root.x-.17*root.z)*3.7);
+    float lit = (.19+1.13*h*h) * (.62+.38*q) * (.65+.55*mottled);
+    vec3 blade = mix(vec3(.007,.058,.035),vec3(.050,.178,.079),q);
+    vec3 seed = vec3(.137,.211,.074);
+    vec3 silver = vec3(.131,.27,.32) * (edgeLight+.055) * (.23+back);
     vec3 fill = mix(blade,seed,detail.w);
-    vec3 col = lit*(fill+silver) + vec3(.002,.008,.009);
+    vec3 col = lit*(fill*rim+silver) + vec3(.002,.008,.009);
     col += lit * vec3(1.,.49,.12) * (.78*falloff((uLamp-p)*.48)+.32*falloff((vec3(5.8,1.9,-27.)-p)*.4));
     col += lit*(.54+2.5*abs(dot(normalize(mat3(instanceMatrix)*normal),normalize(lantern-p))))*flameLight(p);
     col += vec3(.22,.28,.08)*push*h;
@@ -64,7 +66,7 @@ function tussock(lod: number, margin = false) {
     const dx = Math.cos(a),
       dz = Math.sin(a);
     const shade = rng(),
-      seed = !margin && lod === 0 && leaf % 8 === 0;
+      seed = !margin && lod === 0 && leaf % 13 === 0;
     const reach = seed ? 0.22 : 0.12 + rng() * 0.39;
     const height = seed ? 0.9 : (0.95 - 0.72 * reach) * (0.72 + rng() * 0.48);
     const size = seed ? 0.005 : (0.009 + rng() * 0.009) * [1, 1.25, 2.2, 3.7][lod];
@@ -132,33 +134,39 @@ export function riceFields({ scene, uniforms }: Valley) {
   });
   const groups: number[][][] = [[], [], [], [], [], []];
   const detailLevel = (distance: number) => distance < 5.8 ? 0 : distance < 11.8 ? 1 : distance < 19 ? 2 : 3;
-  // Continue the same rows straight up to both banks, with no open canal.
-  for (let d = 0.72; d < 31; d += d < 7 ? 0.325 : d < 14 ? 0.385 : 0.55) {
-    const row = detailLevel(d);
-    const pitch = [0.33, 0.38, 0.45, 0.55][row];
-    for (let i = -Math.ceil((1.35 * d) / pitch); i <= Math.ceil((1.35 * d) / pitch); i++) {
-      const x = i * pitch - d * 0.075 + (random() - 0.5) * pitch * 0.33;
-      const depth = d + (random() - 0.5) * 0.12;
-      const offset = x - lane(depth);
-      if (Math.abs(offset) < shoulder(depth) + 0.15) continue;
-      if (d > 21 && Math.abs(x - 6) < 5.8) continue;
-      const height = d > 8 ? 0.67 + 0.33 * THREE.MathUtils.smoothstep(Math.abs(offset), 1.2, 4.7) : 1;
-      const size = height * (0.81 + 0.32 * random()) * (0.96 + 0.11 * Math.cos(x * 2.7 + d)) * (1 + 0.094 * row);
-      // Keep row spacing constant, but simplify distant clumps at the sides of wide views.
-      const lod = detailLevel(Math.hypot(x, depth));
-      groups[lod].push([x, paddyLevel, -depth, size * 1.08, size * (0.99 + 0.18 * random())]);
+  // Plant at consistent intervals within each plot. Thin the distant rows
+  // where multiple fine blades would occupy the same pixel.
+  // Convert the outer viewing rays to the rotated planting coordinates.
+  const left = (fieldSpan - skew) / (1 + fieldSpan * skew);
+  const right = (fieldSpan + skew) / (1 - fieldSpan * skew);
+  for (let v = 0.55; v < 32 * (1 + fieldSpan * skew); v += v < 9 ? 0.33 : v < 16 ? 0.42 : 0.56) {
+    const pitch = v < 9 ? 0.415 : v < 16 ? 0.46 : 0.57;
+    const reach = Math.ceil((right * v) / pitch);
+    for (let i = -Math.ceil((left * v) / pitch); i <= reach; i++) {
+      const u = i * pitch + (random() - 0.5) * 0.042;
+      const along = v + (random() - 0.5) * 0.04;
+      const { x, depth } = fieldPoint(u, along);
+      if (depth < 0.7 || depth >= 32 || Math.abs(x) > fieldSpan * depth + 0.7) continue;
+      if (onFieldBank(u, along) || !inPlot(x, depth, 0.16)) continue;
+      const lod = Math.max(detailLevel(Math.hypot(x, depth)), Math.abs(x) > depth * 1.05 ? 2 : 0);
+      const height = (v < crossBanks[0] ? 0.68 : v < crossBanks[1] ? 0.63 : 0.76) * (0.91 + 0.16 * random() + 0.05 * Math.sin(x * 5.1 + depth));
+      const spread = (0.636 + 0.069 * lod) * (0.91 + 0.18 * random());
+      groups[lod].push([x, paddyLevel, -depth, spread, height]);
     }
+  }
+  for (let d = 0.72; d < 31; d += d < 7 ? 0.325 : d < 14 ? 0.385 : 0.55) {
     for (const side of [-1, 1]) {
-      for (let i = 0; i < (d < 13 ? 7 : 4); i++) {
+      for (let i = 0; i < (d < 13 ? 6 : 3); i++) {
         const z = d + random() * 0.44;
         const u = side * (0.86 + 0.44 * random());
         const x = lane(z) + shoulder(z) * u;
-        const s = 0.13 + 0.37 * random() ** 2;
+        if (atGate(x, z)) continue;
+        const s = 0.08 + 0.19 * random() ** 2;
         groups[4].push([x, bank(z, u) - 0.02, -z, s * 1.26, s]);
       }
-      if (d < 7 && random() < 0.7) {
+      if (d < 7 && random() < 0.42) {
         const x = lane(d) + side * shoulder(d) * 1.16;
-        groups[5].push([x, 0.067, -d, 0.73, 0.62 + random() * 0.44]);
+        groups[5].push([x, 0.067, -d, 0.41, 0.33 + random() * 0.16]);
       }
     }
   }

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { common, lamp, lane, output, shoulder, stream, type Valley } from './land';
+import { common, gate, lamp, lane, output, shoulder, stream, type Valley } from './land';
 
 // Irregular sheets settle at different heights over the rice.
 // Depth testing against the crop breaks the fog up without a ray march.
@@ -130,8 +130,8 @@ export function summerAir({ scene, uniforms }: Valley) {
   // Amber practicals and a pool of light in the suspended droplets.
   spot(lamp.x, 3.957, -lamp.depth + 0.19, 1.48, 1, [0.87, 0.283, 0.043]);
   spot(lamp.x, 1.92, -lamp.depth + 0.16, 1.78, 2, [0.142, 0.057, 0.008]);
-  for (const x of [1.62, 5.1]) spot(x, 1.95, -23.65, 1.56, 1, [0.97, 0.277, 0.055]);
-  spot(5.51, 2.02, -23.61, 6.75, 1, [0.14, 0.046, 0.012]);
+  spot(gate.x, 1.66, -gate.depth - 0.81, 1.35, 1, [0.82, 0.25, 0.041]);
+  spot(5.34, 2.02, -24.61, 5.98, 1, [0.104, 0.036, 0.009]);
   spot(1.55, 0.963, -4.365, 0.701, 1, [0.78, 0.195, 0.027]);
   for (let i = 0; i < 166; i++) {
     const z = 2.05 + Math.pow(rnd(), 0.8) * 22;

@@ -52,6 +52,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.45);
   const hit = new THREE.Vector3();
+  let eyeHeight = eye;
   return {
     scene,
     camera,
@@ -71,13 +72,16 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       const tall = 1 - THREE.MathUtils.smoothstep(aspect, 0.48, 1.63);
       const wide = THREE.MathUtils.smoothstep(aspect, 1.89, 3.5);
       const narrow = 1 - THREE.MathUtils.smoothstep(aspect, 0.38, 0.62);
-      camera.fov = 53 + 19 * tall - 13 * wide + 2.5 * narrow;
-      camera.position.set(0, eye, 0);
-      camera.rotation.set(-0.021 + 0.018 * tall, -0.024 - 0.015 * tall - 0.06 * narrow, 0, 'YXZ');
+      // Leave room for the moon and both eaves even on a narrow cover display.
+      const horizontalFit = THREE.MathUtils.radToDeg(2 * Math.atan(0.365 / aspect));
+      camera.fov = Math.max(55 + 21 * tall - 13 * wide + 4 * narrow, Math.min(92, horizontalFit));
+      eyeHeight = eye + 0.29 * (1 - THREE.MathUtils.smoothstep(aspect, 0.52, 0.94));
+      camera.position.set(0, eyeHeight, 0);
+      camera.rotation.set(-0.062 - 0.028 * tall, -0.010 - 0.024 * tall - 0.068 * narrow, 0, 'YXZ');
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       // Calibrate the angular radius against the 76px moon in the 1859×846 dome.
-      const sy = 1.65 - 0.43 * tall + 0.48 * wide;
+      const sy = 1.76 - 0.53 * tall + 0.46 * wide;
       const sx = sy * (0.46 + wide * 0.016 - tall * 0.035);
       uniforms.uProjection.value.set(sx, sy);
       const az = -0.0673 / (sx - 0.0673 * 0.25),
@@ -85,7 +89,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       uniforms.uMoon.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
     },
     lean(yaw, pitch) {
-      camera.position.set(-yaw * 1.18, eye + pitch * 0.72, 0);
+      camera.position.set(-yaw * 1.18, eyeHeight + pitch * 0.72, 0);
     },
     update(time) {
       uniforms.uSeconds.value = time;

@@ -11,7 +11,7 @@ The new rural scene supersedes the original rural implementation described below
 
 The path, plants, roofs, lantern and power lines are generated in local coordinates. The trees are swept along branched curves, with one procedural atlas of leaves and twigs. Attachment points, stiffness, rice shade and the periodic noise field are generated at scene initialization. A shared wind field drives the limbs, leaf rotation and rice on the player clock. The warm windows, local lighting, wind, reflective water, mist and pulsing insects are rendered and animated at runtime. Touch and camera gestures use that same coordinate system.
 
-The two v6 cover images are captures of the production renderer. Run `node scripts/verify-rural-night.mjs` against the preview server for an integration check that holds the sky request until the new cover is visible. Run `npm run verify:previews` to verify cold entry and rotation. Both commands accept `SCENE_BASE_URL` and `SCENE_BROWSER_PATH`.
+The two v7 cover images are captures of the production renderer. Run `node scripts/verify-rural-night.mjs` against the preview server for an integration check that holds the sky request until the new cover is visible. Run `npm run verify:previews` to verify cold entry and rotation. Both commands accept `SCENE_BASE_URL` and `SCENE_BROWSER_PATH`.
 
 ## Earlier Korean scenes
 

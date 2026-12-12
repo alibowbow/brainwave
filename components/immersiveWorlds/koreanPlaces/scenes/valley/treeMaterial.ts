@@ -25,25 +25,29 @@ const vertex = /* glsl */ `
     float t = uSeconds;
     // A short phase lag grows from the anchored trunk to the tips.
     float phase = windPhase(q.xz) + .58*f;
-    float gust = gustAt(phase);
-    float slow = sin(.36*phase-.42*t+.44*f-.13*q.y);
-    float ripple = sin(.87*phase-.43*t+.53*q.y+.52*slow);
-    float whip = f*f;
-    vec3 push = vec3(
-      f*(.165*slow+.213*gust)+whip*.089*ripple,
-      f*.079*sin(phase*.57+.45*q.y)+whip*(.056*ripple-.065*gust),
-      f*.086*cos(.42*phase-.31*t+.62*q.y)
+    // The rice feels the whole wave. Wood follows the slower swell;
+    // fine flutter only picks up near the crest of a gust.
+    float swell = smoothstep(.47,.98,gustAt(phase));
+    float slow = sin(.31*phase-.14*t+.44*f-.13*q.y);
+    float ripple = sin(.65*phase-.23*t+.53*q.y+.38*slow);
+    float bend = f*(.24+.76*f)*(.48+.52*swell);
+    vec3 push = bend*vec3(
+      .052*slow+.013*f*ripple+.029*swell,
+      .015*sin(phase*.41+.45*q.y)+.009*f*ripple-.012*swell,
+      .019*cos(.31*phase-.19*t+.62*q.y)
     );
+    push.x += .064*f;
     vec3 d = position-q;
     vLight = shade;
     #ifdef LEAVES
       // Bending the petiole and twisting the blade run at different rates.
-      float beat = flutter.x + 1.83*phase-.51*t;
-      float rustle = sin(beat+.74*ripple) + .48*sin(1.53*beat-.57*t);
-      float turn = flutter.y*(.27+.73*gust)*(.64*ripple+.48*slow+.60*rustle);
+      float beat = flutter.x + 1.15*phase-.47*t;
+      float rustle = sin(beat+.5*ripple) + .35*sin(1.41*beat-.37*t);
+      float flutterAmount = flutter.y*(.07+.22*swell);
+      float turn = flutterAmount*(.58*ripple+.41*slow+.74*rustle);
       d.xy = twist(d.xy,turn);
-      d.yz = twist(d.yz,turn*.62+.11*flutter.y*cos(beat));
-      float reflection = .5+.5*sin(flutter.x+turn*4.+.68*ripple);
+      d.yz = twist(d.yz,turn*.56+.22*flutterAmount*cos(beat));
+      float reflection = .5+.5*sin(flutter.x+turn*3.+.14*ripple);
       vGlint = reflection*reflection;
     #endif
     vWorld = q+push+d;

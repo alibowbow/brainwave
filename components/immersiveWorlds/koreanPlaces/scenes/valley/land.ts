@@ -5,6 +5,14 @@ export const eye = 2.24;
 export const farm = { x: 14.25, depth: 32.5, yaw: -0.78, width: 7.8 };
 export const yard = { left: farm.x - 5.95, right: farm.x + 6.4, near: farm.depth - 6.2, far: farm.depth + 6.2 };
 export const gate = { x: yard.left, depth: yard.near + 2.7 };
+// Crown positions also determine the dappled shade on the rice.
+export const fieldTrees = [
+  { x: -8.66, z: -13.12, size: 0.89, mirror: 1, near: true },
+  { x: -4.94, z: -17.76, size: 0.612, mirror: -1, near: false },
+  { x: 13.66, z: -16.37, size: 0.94, mirror: -1, near: true },
+  { x: 4.81, z: -33.64, size: 0.55, mirror: 1, near: false },
+  { x: 22.91, z: -32.43, size: 1.14, mirror: -1, near: false },
+];
 export const paddyLevel = -0.045;
 const { smoothstep } = THREE.MathUtils;
 
@@ -103,6 +111,16 @@ export const common = /* glsl */ `
   vec3 haze(vec3 rgb, vec3 p) {
     float mist = (1. - exp(-.012 * max(0., -p.z - 3.))) * exp(-.11 * max(p.y,.0));
     return mix(rgb,vec3(.028,.087,.139),mist);
+  }
+`;
+// One travelling pressure wave for the rice and the trees. Heights and
+// stiffness determine how each plant follows it, on the scene clock only.
+export const breeze = /* glsl */ `
+  float windPhase(vec2 xz) {
+    return dot(xz,vec2(1.36,.53)) - 1.7*uSeconds;
+  }
+  float gustAt(float phase) {
+    return .36 + .64*sq(.5+.5*sin(phase*.51+.25*uSeconds));
   }
 `;
 export const output = /* glsl */ `

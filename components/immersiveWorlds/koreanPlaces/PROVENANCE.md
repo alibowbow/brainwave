@@ -1,5 +1,20 @@
 # Source and asset provenance
 
+## Moonlit rice fields, December 2026
+
+The new rural scene supersedes the original rural implementation described below. The two new local materials are original image generations made for this project, encoded as WebP. There are no external texture requests.
+
+| File under `public/immersive-worlds/valley/` | Use |
+| --- | --- |
+| `ridges-1.webp` | Night sky and distant ridges above the treeline, 1859 × 846. Sampled by angle on the dome and by the reflection direction on the paddy. |
+| `footpath-1.webp` | Orthographic earth and gravel sample, 768 × 768. Tiled on the hand-built embankment beneath the wetness and lighting shaders. |
+
+The path, plants, roofs, lantern and power lines are generated in local coordinates. Leaf sprays and the periodic noise field are generated at scene initialization. The warm windows, local lighting, wind, reflective water, mist and pulsing insects are rendered and animated at runtime. Touch and camera gestures use that same coordinate system.
+
+The two v2 cover images are captures of the production renderer. Run `node scripts/verify-rural-night.mjs` against the preview server for an integration check that holds the sky request until the new cover is visible. Run `npm run verify:previews` to verify cold entry and rotation. Both commands accept `SCENE_BASE_URL` and `SCENE_BROWSER_PATH`.
+
+## Earlier Korean scenes
+
 All new scene geometry, shaders, texture-generation code, materials and interaction/lifecycle code in this group were independently authored for this task. Textures are deterministic procedural CanvasTextures generated in the browser. No new external images, models, recordings, fonts, paid services or subscriptions are required. Three.js and React are existing project dependencies under their existing licenses.
 
 ## HDR upgrade (shared render pipeline)

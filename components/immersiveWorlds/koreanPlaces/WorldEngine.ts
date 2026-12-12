@@ -50,6 +50,10 @@ export class WorldEngine implements LiveSceneEngine {
       const factory = await factories[this.id]();
       if (this.disposed) return;
       this.content = factory(this.renderer);
+      if (this.content.ready) {
+        await this.content.ready;
+        if (this.disposed) return;
+      }
       this.renderer.toneMappingExposure = this.content.scene.userData.exposure ?? 1;
       this.createPost(this.content);
       this.content.resize(this.width / this.height);
@@ -109,6 +113,7 @@ export class WorldEngine implements LiveSceneEngine {
     this.content.camera.quaternion.copy(this.cameraBase);
     this.content.camera.rotateY(this.look.yaw);
     this.content.camera.rotateX(this.look.pitch);
+    this.content.lean?.(this.look.yaw, this.look.pitch);
     if (this.post) this.post.render(this.content.scene, this.content.camera, this.time);
     else this.renderer.render(this.content.scene, this.content.camera);
     this.canvas.dataset.frames = String(++this.rendered);

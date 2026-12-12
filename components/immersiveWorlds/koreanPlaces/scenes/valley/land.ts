@@ -150,10 +150,20 @@ export const atmosphere = /* glsl */ `
     if(abs(u)>.30) u = sign(u)*(.30+.199*(1.-exp(-5.025*(abs(u)-.30))));
     vec2 uv = vec2(0.5 + u, .04 + el * uProjection.y);
     vec3 c = texture2D(uAir, clamp(uv,0.,1.)).rgb;
-    float stars = smoothstep(.36,.63,c.b) * smoothstep(.25,.53,el);
-    c *= 1. + .085 * stars * sin(1.6*uSeconds + uv.x*161. + uv.y*311.);
     float lunar = 1. - smoothstep(.024,.043,length(dir-uMoon));
     vec3 light = c * (.045 + c * .6) + c * pow(c.r,4.) * (.92 + lunar);
+    // Pick out pinpoints above the cloud line against the blurred sky.
+    // Exclude the lunar disc and halo, including in the tall portrait lens.
+    if (uv.y > .53 && uv.y < 1. && length(dir-uMoon) > .069 && c.g > .09) {
+      float peak = c.g - textureLod(uAir,uv,3.5).g;
+      float star = smoothstep(.042,.151,peak) * smoothstep(.53,.59,uv.y);
+      // Sky coordinates keep the phase fixed while the user looks around.
+      vec2 cell = floor(uv*vec2(113.,53.));
+      vec2 seed = fract(cell*vec2(.75488,.56984)+cell.yx*vec2(.32897,.43821));
+      float t = uSeconds*(.87+.76*seed.x)+6.283*seed.y;
+      float pulse = .5+.5*sin(t+.36*sin(.68*uSeconds+seed.x*6.283));
+      light += vec3(.068,.087,.112)*star*(.21+.79*sq(pulse));
+    }
     return light + vec3(.008,.023,.042) * exp(-abs(el) * 8.)
       + vec3(.05,.105,.135) * exp(-length(dir-uMoon) * 10.);
   }

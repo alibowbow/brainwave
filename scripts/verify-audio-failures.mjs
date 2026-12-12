@@ -124,7 +124,22 @@ const newCase = async (name) => {
   await context.addInitScript(observeNativeAudio);
   await context.addInitScript(installColdInputProbe);
   const page = await context.newPage();
-  provenance.attach(page, 'application');
+  // Audio fault injection already routes the page. Capture the actual JS
+  // payload on that path, before synchronous shader compilation can block
+  // a second CDP body read. Do not substitute files from the local build.
+  const routedScripts = new WeakMap();
+  provenance.attach(page, 'application', routedScripts);
+  await page.route(`${BASE}assets/*.js`, async route => {
+    try {
+      const response = await route.fetch({ timeout: 10_000, maxRedirects: 0 });
+      const body = await response.body();
+      routedScripts.set(route.request(), body);
+      await route.fulfill({ response, body });
+    } catch (error) {
+      report.errors.push({ case: name, url: route.request().url(), message: String(error) });
+      await route.abort('failed');
+    }
+  });
   currentPage = page;
   page.setDefaultTimeout(60_000);
   coldObservers.set(page, await createColdObserver(page, async (observation) => {

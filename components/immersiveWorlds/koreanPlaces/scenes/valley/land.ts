@@ -2,34 +2,32 @@ import * as THREE from 'three';
 
 // Metres. The lens looks along -Z; distance along the path is positive.
 export const eye = 2.24;
-export const farm = { x: 7, depth: 30, yaw: -0.67, width: 7.8 };
-export const yard = { left: 1.05, right: 13.4, near: 23.8, far: 36.2 };
-export const gate = { x: yard.left, depth: 26.5, halfWidth: 0.72 };
-export const lamp = { x: 5.61, depth: 11.4 };
+export const farm = { x: 14.25, depth: 32.5, yaw: -0.78, width: 7.8 };
+export const yard = { left: farm.x - 5.95, right: farm.x + 6.4, near: farm.depth - 6.2, far: farm.depth + 6.2 };
+export const gate = { x: yard.left, depth: yard.near + 2.7 };
 export const paddyLevel = -0.045;
 const { smoothstep } = THREE.MathUtils;
 
-// After the lantern the lane bends around the west side of the house and
-// crosses the far fields. All verges and planting margins follow this centreline.
+// A single broad bend, with a long tangent leading left into the trees.
+const bend = 9.5;
+const radius = 2.65;
+const grade = (d: number) => d < bend ? 0.63 : 0.64;
 export function lane(d: number) {
-  return (
-    -0.21 + 0.94 * smoothstep(d, 1.55, 6.45)
-    - 2.21 * smoothstep(d, 6.45, 15.5)
-    + 0.28 * smoothstep(d, 15.5, 20)
-    - 7.4 * smoothstep(d, 20, 40)
-    - 2.2 * smoothstep(d, 40, 56)
-  );
+  return 3.66 - grade(d) * (Math.hypot(d - bend, radius) - radius);
 }
 export function shoulder(d: number) {
-  return 1.14 + 0.055 * Math.sin(d * 1.61) + 0.025 * Math.sin(d * 3.4) - 0.06 * smoothstep(d, 16, 26);
+  // Horizontal half-width compensates for the angle of the road in plan.
+  const slope = grade(d) * (d - bend) / Math.hypot(d - bend, radius);
+  const width = 1.14 + 0.04 * Math.sin(d * 1.61) + 0.018 * Math.sin(d * 3.4);
+  return width * Math.hypot(1, slope);
 }
+const inside = (d: number) => lane(d) - shoulder(d);
+export const lamp = { x: inside(10.9) - 0.78, depth: 10.9 };
+export const handLight = { x: inside(4.96) - 0.06, depth: 4.96 };
 export function bank(d: number, side: number) {
-  return 0.22 + 0.13 * smoothstep(d, 11, 29) + 0.022 * Math.cos(d * 1.48) - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6);
-}
-// The short crossing to the courtyard meets the through road from the right.
-export function atGate(x: number, depth: number, margin = 0) {
-  return Math.abs(depth - gate.depth) < gate.halfWidth + margin
-    && x > lane(depth) && x < gate.x + margin;
+  const rut = (Math.abs(side) - 0.49 + 0.033 * Math.sin(d * 2.1)) / 0.18;
+  const crown = 0.22 + 0.13 * smoothstep(d, 11, 29) + 0.022 * Math.cos(d * 1.48);
+  return crown - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6) - 0.026 * Math.exp(-rut * rut);
 }
 export function stream(seed: number) {
   let value = seed;
@@ -93,7 +91,8 @@ export const common = /* glsl */ `
   uniform sampler2D uField;
   float sq(float x) { return x*x; }
   float sat(float x) { return clamp(x,0.,1.); }
-  const vec3 lantern = vec3(1.55,.963,-4.44);
+  const vec3 lantern = vec3(${handLight.x.toFixed(5)},.963,-${handLight.depth.toFixed(5)});
+  const vec3 farmhouse = vec3(${farm.x.toFixed(3)}, 1.96, -${farm.depth.toFixed(3)});
   float falloff(vec3 p) { return 1. / (1. + dot(p,p)); }
   vec3 flameLight(vec3 p) {
     vec3 d = (p-lantern)*vec3(2.8,3.55,2.8);

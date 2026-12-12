@@ -73,11 +73,11 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       const wide = THREE.MathUtils.smoothstep(aspect, 1.89, 3.5);
       const narrow = 1 - THREE.MathUtils.smoothstep(aspect, 0.38, 0.62);
       // Leave room for the moon and both eaves even on a narrow cover display.
-      const horizontalFit = THREE.MathUtils.radToDeg(2 * Math.atan(0.365 / aspect));
-      camera.fov = Math.max(55 + 21 * tall - 13 * wide + 4 * narrow, Math.min(92, horizontalFit));
-      eyeHeight = eye + 0.29 * (1 - THREE.MathUtils.smoothstep(aspect, 0.52, 0.94));
+      const horizontalFit = THREE.MathUtils.radToDeg(2 * Math.atan(0.472 / aspect));
+      camera.fov = Math.max(55 + 21 * tall - 13 * wide + 4 * narrow, Math.min(106, horizontalFit));
+      eyeHeight = eye + 0.66 * (1 - THREE.MathUtils.smoothstep(aspect, 0.52, 0.94));
       camera.position.set(0, eyeHeight, 0);
-      camera.rotation.set(-0.062 - 0.028 * tall, -0.010 - 0.024 * tall - 0.068 * narrow, 0, 'YXZ');
+      camera.rotation.set(-0.062 - 0.028 * tall, -0.003 - 0.153 * tall - 0.020 * narrow, 0, 'YXZ');
       camera.updateProjectionMatrix();
       camera.updateMatrixWorld();
       // Calibrate the angular radius against the 76px moon in the 1859×846 dome.

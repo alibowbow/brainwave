@@ -54,6 +54,8 @@ export type Valley = {
     uMoon: THREE.IUniform<THREE.Vector3>;
     uField: THREE.IUniform<THREE.Texture>;
     uProjection: THREE.IUniform<THREE.Vector2>;
+    uCloudWind: THREE.IUniform<THREE.Vector3>;
+    uStarPixel: THREE.IUniform<number>;
     uLamp: THREE.IUniform<THREE.Vector3>;
   };
 };
@@ -139,6 +141,35 @@ export const vertexWorld = /* glsl */ `
 export const atmosphere = /* glsl */ `
   uniform sampler2D uAir;
   uniform vec2 uProjection;
+  uniform vec3 uCloudWind;
+  // Low cumulus and the higher streaks travel at different speeds. Fade
+  // the wind out above the cloud tops and below them at the mountain line.
+  vec3 nightAir(vec2 uv) {
+    float x = uv.x, y = uv.y;
+    float foot = .274-.041*smoothstep(.02,.40,min(x,1.-x));
+    float top = .437 + .092*smoothstep(.66,.86,x) + .04*(1.-smoothstep(.08,.2,x));
+    float banks = 1.-smoothstep(top-.021,top+.017,y);
+    float cirrus = smoothstep(.49,.568,x)*(1.-smoothstep(.698,.75,x))
+      * (1.-smoothstep(.036,.076,abs(y-.485-.59*(x-.58))));
+    float drift = mix(uCloudWind.x,uCloudWind.y,cirrus) * smoothstep(0.,.115,min(x,1.-x));
+    vec3 c = texture2D(uAir,clamp(uv,0.,1.)).rgb;
+    // Wind shears the translucent edges continuously, even when the cloud
+    // bank is almost still. The field texture repeats at its wrap boundary.
+    float cover = max(banks,cirrus)*smoothstep(foot,foot+.025,y);
+    vec2 dx = dFdx(uv), dy = dFdy(uv);
+    if(cover>0.) {
+      // Blend at the ridgeline instead of stretching the cloud bases down
+      // to meet it. Explicit gradients keep filtering stable across the mask.
+      vec3 cloud = textureGrad(uAir,uv+vec2(drift,0.),dx,dy).rgb;
+      vec2 p = vec2(x*2.8+uCloudWind.z, y*3.9-.69*x);
+      vec3 vapour = textureLod(uField,p,.65).rgb;
+      float density = dot(vapour,vec3(.57,.31,.12))-.5;
+      cloud *= 1.+density*.28;
+      cloud += vec3(.034,.059,.083)*smoothstep(.06,.38,density);
+      c = mix(c,cloud,cover);
+    }
+    return c;
+  }
   // Angular coordinates on the dome. The same direction and radiance are
   // queried by the paddy and by the sky, including during a look gesture.
   vec3 sky(vec3 dir) {
@@ -149,21 +180,9 @@ export const atmosphere = /* glsl */ `
     // even during a maximum yaw on a wide, shallow embedded player.
     if(abs(u)>.30) u = sign(u)*(.30+.199*(1.-exp(-5.025*(abs(u)-.30))));
     vec2 uv = vec2(0.5 + u, .04 + el * uProjection.y);
-    vec3 c = texture2D(uAir, clamp(uv,0.,1.)).rgb;
+    vec3 c = nightAir(uv);
     float lunar = 1. - smoothstep(.024,.043,length(dir-uMoon));
     vec3 light = c * (.045 + c * .6) + c * pow(c.r,4.) * (.92 + lunar);
-    // Pick out pinpoints above the cloud line against the blurred sky.
-    // Exclude the lunar disc and halo, including in the tall portrait lens.
-    if (uv.y > .53 && uv.y < 1. && length(dir-uMoon) > .069 && c.g > .09) {
-      float peak = c.g - textureLod(uAir,uv,3.5).g;
-      float star = smoothstep(.042,.151,peak) * smoothstep(.53,.59,uv.y);
-      // Sky coordinates keep the phase fixed while the user looks around.
-      vec2 cell = floor(uv*vec2(113.,53.));
-      vec2 seed = fract(cell*vec2(.75488,.56984)+cell.yx*vec2(.32897,.43821));
-      float t = uSeconds*(.87+.76*seed.x)+6.283*seed.y;
-      float pulse = .5+.5*sin(t+.36*sin(.68*uSeconds+seed.x*6.283));
-      light += vec3(.068,.087,.112)*star*(.21+.79*sq(pulse));
-    }
     return light + vec3(.008,.023,.042) * exp(-abs(el) * 8.)
       + vec3(.05,.105,.135) * exp(-length(dir-uMoon) * 10.);
   }

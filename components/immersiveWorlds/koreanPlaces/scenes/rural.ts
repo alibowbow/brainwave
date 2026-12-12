@@ -41,6 +41,8 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     uField: { value: fieldTexture() },
     uMoon: { value: new THREE.Vector3() },
     uProjection: { value: new THREE.Vector2() },
+    uCloudWind: { value: new THREE.Vector3() },
+    uStarPixel: { value: 2 / 640 },
     uLamp: { value: new THREE.Vector3(lamp.x, 3.94, -lamp.depth) },
   };
   const valley = { scene, uniforms };
@@ -52,6 +54,7 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
   const ray = new THREE.Raycaster();
   const plane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -0.45);
   const hit = new THREE.Vector3();
+  const viewport = new THREE.Vector2();
   let eyeHeight = eye;
   return {
     scene,
@@ -84,6 +87,8 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
       const sy = 1.76 - 0.53 * tall + 0.46 * wide;
       const sx = sy * (0.46 + wide * 0.016 - tall * 0.035);
       uniforms.uProjection.value.set(sx, sy);
+      // Size the star halos in CSS pixels, independent of render resolution.
+      uniforms.uStarPixel.value = 2 / Math.max(350, renderer?.getSize(viewport).y ?? 640);
       const az = -0.0673 / (sx - 0.0673 * 0.25),
         el = 0.533 / sy;
       uniforms.uMoon.value.set(Math.sin(az) * Math.cos(el), Math.sin(el), -Math.cos(az) * Math.cos(el));
@@ -93,6 +98,13 @@ export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {
     },
     update(time) {
       uniforms.uSeconds.value = time;
+      // Bound the excursion of the non-tiling banks. Only the seamless
+      // vapour layer wraps. All three stop with the scene clock.
+      uniforms.uCloudWind.value.set(
+        .046 * Math.sin(.021 * time) + .009 * Math.sin(.043 * time),
+        .033 * Math.sin(.026 * time),
+        (time * .0042) % 1
+      );
     },
     interact(ndc) {
       ray.setFromCamera(ndc, camera);

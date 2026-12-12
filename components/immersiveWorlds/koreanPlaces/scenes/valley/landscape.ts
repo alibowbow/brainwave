@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { atmosphere, bank, common, lane, output, shoulder, vertexWorld, type Valley } from './land';
+import { atmosphere, bank, common, lane, output, paddyLevel, shoulder, vertexWorld, type Valley } from './land';
 
 const skyShader = /* glsl */ `
   varying vec3 vWorld;
@@ -37,12 +37,16 @@ const waterShader = /* glsl */ `
     vec3 h = normalize(v+uMoon);
     float glitter = exp(-sq(h.x/.040) - sq((h.z+slope.y*.5)/.18));
     col += vec3(.38,.67,.84) * (glitter*.27 + .84*streak(r,uMoon,.021));
-    vec3 lantern = normalize(uLamp-vWorld);
+    vec3 lampDir = normalize(uLamp-vWorld);
     vec3 windows = normalize(vec3(6.1,2.12,-30.)-vWorld);
-    col += vec3(1.,.37,.072) * (1.4*streak(r,lantern,.03)+.62*streak(r,windows,.021));
+    col += vec3(1.,.37,.072) * (1.4*streak(r,lampDir,.03)+.62*streak(r,windows,.021));
     col += vec3(.92,.21,.021)*1.88*streak(r,normalize(lantern-vWorld),.035);
-    // Reflected, submerged stems break up the mirror at grazing angles.
-    col *= .92+.18*b.x;
+    // The silt is stationary. Only small depressions in the soil catch a
+    // reflection, and their outline stays fixed as the wind crosses the field.
+    vec4 relief = texture2D(uField,p*vec2(.17,.135));
+    float pool = smoothstep(.54,.67,dot(relief,vec4(.31,.43,.20,.06)));
+    vec3 silt = vec3(.009,.014,.012)*(.55+.83*relief.b);
+    col = mix(silt,col*.55,pool);
     gl_FragColor = vec4(haze(col, vWorld),1.);
     ${output}
   }
@@ -68,7 +72,7 @@ const earthShader = /* glsl */ `
     vec3 view = normalize(cameraPosition - p);
     vec3 rn = normalize(vec3((gravel - soil.g)*2. + .18*(moss.a-.5),1.,(gravel-.4)*.55));
     vec3 r = reflect(-view,rn);
-    float wet = smoothstep(.522,.75,moss.r*.41+moss.b*.21+moss.g*.38+.74*(.37-gravel)) * rim;
+    float wet = .46*smoothstep(.57,.78,moss.r*.41+moss.b*.21+moss.g*.38+.74*(.37-gravel)) * rim;
     float glaze = pow(sat(dot(r,uMoon)),23.);
     vec3 color = albedo * (.32+.68*rim) * (1.-.57*wet);
     color += vec3(.31,.49,.66) * (.09*glaze*gravel + wet*(.12+.29*glaze));
@@ -97,8 +101,10 @@ export function landscape({ scene, uniforms }: Valley) {
   dome.material.depthWrite = false;
   dome.renderOrder = -1;
   const water = add(new THREE.PlaneGeometry(120, 49), waterShader);
+  // Draw after opaque rice and earth so depth testing can skip hidden reflections.
+  water.renderOrder = 1;
   water.rotation.x = -Math.PI / 2;
-  water.position.set(0, 0, -23);
+  water.position.set(0, paddyLevel, -23);
   const seg = 36,
     length = 264;
   const walk = new THREE.PlaneGeometry(1, 1, seg, length);

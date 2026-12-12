@@ -7,7 +7,7 @@ import { riceFields } from './valley/rice';
 import { homestead } from './valley/homestead';
 import { summerAir } from './valley/air';
 
-/** A flooded field on a quiet mountain pass. Everything below the
+/** Shallow rice paddies on a quiet mountain pass. Everything below the
  * distant ridgeline sits in the same metre-scale space, including the
  * lights, water, rice, and the raised walk that winds between plots. */
 export function createRuralScene(renderer?: THREE.WebGLRenderer): SceneContent {

@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { bank, common, lane, output, shoulder, stream, type Valley } from './land';
+import { bank, common, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
 
 const wind = /* glsl */ `
   ${common}
@@ -131,27 +131,27 @@ export function riceFields({ scene, uniforms }: Valley) {
     uniforms,
   });
   const groups: number[][][] = [[], [], [], [], [], []];
-  // Leave an irrigation channel open on the moonward side. The gaps between
-  // planted rows are water, not a flattened image of stems.
+  const detailLevel = (distance: number) => distance < 5.8 ? 0 : distance < 11.8 ? 1 : distance < 19 ? 2 : 3;
+  // Continue the same rows straight up to both banks, with no open canal.
   for (let d = 0.72; d < 31; d += d < 7 ? 0.325 : d < 14 ? 0.385 : 0.55) {
-    const lod = d < 5.8 ? 0 : d < 11.8 ? 1 : d < 19 ? 2 : 3;
-    const pitch = [0.33, 0.38, 0.45, 0.55][lod];
+    const row = detailLevel(d);
+    const pitch = [0.33, 0.38, 0.45, 0.55][row];
     for (let i = -Math.ceil((1.35 * d) / pitch); i <= Math.ceil((1.35 * d) / pitch); i++) {
       const x = i * pitch - d * 0.075 + (random() - 0.5) * pitch * 0.33;
       const depth = d + (random() - 0.5) * 0.12;
       const offset = x - lane(depth);
-      if (Math.abs(offset) < shoulder(depth) * 1.29) continue;
-      if (offset < 0 && offset > -2.75 + 0.13 * Math.sin(d * 1.8) && d < 10.4) continue;
-      if (offset > 0 && offset < 2.3 && d > 4 && d < 12 && (i % 3 !== 0 || random() < 0.7)) continue;
+      if (Math.abs(offset) < shoulder(depth) + 0.15) continue;
       if (d > 21 && Math.abs(x - 6) < 5.8) continue;
       const height = d > 8 ? 0.67 + 0.33 * THREE.MathUtils.smoothstep(Math.abs(offset), 1.2, 4.7) : 1;
-      const size = height * (0.81 + 0.32 * random()) * (0.96 + 0.11 * Math.cos(x * 2.7 + d)) * (1 + 0.094 * lod);
-      groups[lod].push([x, 0, -depth, size, size * (0.91 + 0.18 * random())]);
+      const size = height * (0.81 + 0.32 * random()) * (0.96 + 0.11 * Math.cos(x * 2.7 + d)) * (1 + 0.094 * row);
+      // Keep row spacing constant, but simplify distant clumps at the sides of wide views.
+      const lod = detailLevel(Math.hypot(x, depth));
+      groups[lod].push([x, paddyLevel, -depth, size * 1.08, size * (0.99 + 0.18 * random())]);
     }
     for (const side of [-1, 1]) {
       for (let i = 0; i < (d < 13 ? 7 : 4); i++) {
         const z = d + random() * 0.44;
-        const u = side * (0.78 + 0.51 * random());
+        const u = side * (0.86 + 0.44 * random());
         const x = lane(z) + shoulder(z) * u;
         const s = 0.13 + 0.37 * random() ** 2;
         groups[4].push([x, bank(z, u) - 0.02, -z, s * 1.26, s]);

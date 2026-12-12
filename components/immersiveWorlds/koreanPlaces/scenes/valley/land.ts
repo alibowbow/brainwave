@@ -4,10 +4,17 @@ import * as THREE from 'three';
 export const eye = 1.58;
 export const farm = { x: 6.15, depth: 30 };
 export const lamp = { x: 5.61, depth: 11.4 };
+export const paddyLevel = -0.045;
+const { smoothstep } = THREE.MathUtils;
+
+// Widen toward the former drainage strip so the lantern stays on the right verge.
 export function lane(d: number) {
-  return 1.26 * Math.sin((d - 3.3) * 0.328) + 0.38 + 4.25 * THREE.MathUtils.smoothstep(d, 17, 30);
+  const bend = smoothstep(d, 1.65, 4.4) * (1 - smoothstep(d, 7, 13));
+  return 1.26 * Math.sin((d - 3.3) * 0.328) + 0.38 - 0.43 * bend + 4.25 * smoothstep(d, 17, 30);
 }
-export const shoulder = (d: number) => 0.74 + 0.05 * Math.sin(d * 1.61) + 0.035 * Math.sin(d * 3.4);
+export function shoulder(d: number) {
+  return 1.14 + 0.055 * Math.sin(d * 1.61) + 0.025 * Math.sin(d * 3.4) - 0.13 * smoothstep(d, 16, 26);
+}
 export function bank(d: number, side: number) {
   return 0.22 + 0.032 * Math.cos(d * 1.48) - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6);
 }

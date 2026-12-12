@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { atGate, bank, common, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
-import { crossBanks, fieldPoint, fieldSpan, inPlot, onFieldBank, skew } from './plots';
+import { bank, common, lane, output, paddyLevel, shoulder, stream, type Valley } from './land';
+import { fieldPoint, fieldSpan, inPlot, skew } from './plots';
 
 const wind = /* glsl */ `
   ${common}
@@ -26,14 +26,15 @@ const wind = /* glsl */ `
     float back = pow(sat(dot(-look,uMoon)),4.);
     float q = detail.z;
     float mottled = .53+.47*sq(sin(dot(root.xz,vec2(.57,.37))+.18*uSeconds));
-    float rim = .72+.28*cos((root.x-.17*root.z)*3.7);
-    float lit = (.19+1.13*h*h) * (.62+.38*q) * (.65+.55*mottled);
-    vec3 blade = mix(vec3(.007,.058,.035),vec3(.050,.178,.079),q);
-    vec3 seed = vec3(.137,.211,.074);
+    float rim = .82+.18*cos((root.x-.17*root.z)*3.7);
+    float lit = (.16+1.11*h*h) * (.62+.38*q) * (.65+.55*mottled);
+    vec3 blade = mix(vec3(.009,.062,.032),vec3(.071,.199,.064),q);
+    vec3 seed = vec3(.206,.201,.056);
     vec3 silver = vec3(.131,.27,.32) * (edgeLight+.055) * (.23+back);
     vec3 fill = mix(blade,seed,detail.w);
     vec3 col = lit*(fill*rim+silver) + vec3(.002,.008,.009);
-    col += lit * vec3(1.,.49,.12) * (.78*falloff((uLamp-p)*.48)+.32*falloff((vec3(5.8,1.9,-27.)-p)*.4));
+    col += vec3(.022,.025,.008)*detail.w*sq(h);
+    col += lit * vec3(1.,.49,.12) * (.78*falloff((uLamp-p)*.48)+.32*falloff(((farmhouse+vec3(-1.2,0.,3.))-p)*.4));
     col += lit*(.54+2.5*abs(dot(normalize(mat3(instanceMatrix)*normal),normalize(lantern-p))))*flameLight(p);
     col += vec3(.22,.28,.08)*push*h;
     vColor = haze(col,p);
@@ -59,62 +60,68 @@ function tussock(lod: number, margin = false) {
   const positions: number[] = [],
     detail: number[] = [],
     ix: number[] = [];
-  const count = [22, 13, 7, 5][lod],
-    cuts = [5, 3, 2, 1][lod];
+  const count = margin ? 8 : [19, 12, 6, 4][lod],
+    cuts = margin ? 2 : [4, 3, 2, 1][lod];
   for (let leaf = 0; leaf < count; leaf++) {
     const a = leaf * 2.4 + rng() * 0.62;
     const dx = Math.cos(a),
       dz = Math.sin(a);
     const shade = rng(),
-      seed = !margin && lod === 0 && leaf % 13 === 0;
-    const reach = seed ? 0.22 : 0.12 + rng() * 0.39;
-    const height = seed ? 0.9 : (0.95 - 0.72 * reach) * (0.72 + rng() * 0.48);
-    const size = seed ? 0.005 : (0.009 + rng() * 0.009) * [1, 1.25, 2.2, 3.7][lod];
+      seed = !margin && ((lod === 0 && leaf % 7 === 0) || (lod === 1 && leaf === 0));
+    const reach = seed ? 0.21 + 0.095 * shade : 0.10 + rng() * 0.245;
+    const height = seed ? 0.93 + 0.105 * shade : (0.96 - 0.61 * reach) * (0.84 + rng() * 0.25);
+    const size = seed ? 0.0035 : (0.011 + rng() * 0.009) * [1, 1.36, 2.24, 4.8][lod];
     const sx = dx * rng() * 0.092,
       sz = dz * rng() * 0.092;
     const curve = (t: number) => {
-      const r = reach * t * (0.28 + 0.72 * t);
-      const y = height * t - (seed ? 0.22 * Math.pow(t, 10) : 0.66 * reach * t * t * t);
-      return [sx + r * dx, y, sz + r * dz];
+      if (!seed) {
+        const r = reach * t * (0.28 + 0.72 * t);
+        return [sx + r * dx, height * t - 0.66 * reach * t ** 3, sz + r * dz];
+      }
+      // The lower stem joins a cubic bow. Sample the crown more closely
+      // than the stem so the hanging grain turns smoothly even in silhouette.
+      const f = Math.max(0, (t - 0.6) / 0.4);
+      const a = 1 - f;
+      const r = reach * (t < 0.6 ? 0.21 * (t / 0.6) ** 2
+        : 0.21 * a ** 3 + 1.14 * a * a * f + 2.84 * a * f * f + f ** 3);
+      const y = t < 0.6 ? 1.3 * t
+        : 0.78 * a ** 3 + 3.03 * a * a * f + 2.88 * a * f * f + (0.72 + 0.055 * shade) * f ** 3;
+      return [sx + r * dx, height * y, sz + r * dz];
     };
-    const n = seed ? 9 : cuts;
+    const n = seed ? (lod === 0 ? 9 : 6) : cuts;
     for (let j = 0; j <= n; j++) {
-      const t = j / n,
-        [x, y, z] = curve(t);
-      const w = size * (1 - 0.94 * t * t);
+      const t = seed ? (j <= 2 ? 0.3 * j : 0.6 + 0.4 * (j - 2) / (n - 2)) : j / n;
+      const [x, y, z] = curve(t);
+      const w = seed && t > 0.6
+        ? (lod === 0 ? 0.0037 : 0.0084) * (1 - 0.82 * t ** 10)
+        : size * (1 - 0.94 * t * t);
       const angle = a + 1.65 + t * 1.05;
       const k = positions.length / 3;
       for (const side of [-1, 1]) {
         positions.push(x + Math.cos(angle) * w * side, y, z + Math.sin(angle) * w * side);
-        detail.push(t, side, shade, seed ? 0.55 : 0);
+        detail.push(t, side, shade, seed && t > 0.67 ? 0.62 : 0);
       }
       if (j) ix.push(k - 2, k - 1, k, k, k - 1, k + 1);
     }
-    if (seed)
-      for (let s = 0; s < 12; s++) {
-        const t = 0.78 + (0.22 * s) / 12;
+    if (seed && lod === 0) {
+      for (let i = 0; i < 12; i++) {
+        const t = 0.675 + (0.32 * i) / 12;
         const [x, y, z] = curve(t);
-        const a = s * 2.41;
+        const angle = i * 2.41 + a;
+        const length = 0.038 + 0.024 * rng();
+        const px = Math.cos(angle) * 0.023;
+        const pz = Math.sin(angle) * 0.023;
         const k = positions.length / 3;
-        const px = Math.cos(a) * 0.018,
-          pz = Math.sin(a) * 0.018;
         positions.push(
-          x,
-          y,
-          z,
-          x + px * 0.63 - pz * 0.31,
-          y - 0.014,
-          z + pz * 0.63 + px * 0.31,
-          x + px * 0.63 + pz * 0.31,
-          y - 0.014,
-          z + pz * 0.63 - px * 0.31,
-          x + px,
-          y - 0.032,
-          z + pz
+          x, y, z,
+          x + px * 0.7 - pz * 0.25, y - length * 0.48, z + pz * 0.7 + px * 0.25,
+          x + px * 0.7 + pz * 0.25, y - length * 0.48, z + pz * 0.7 - px * 0.25,
+          x + px, y - length, z + pz
         );
         ix.push(k, k + 1, k + 2, k + 2, k + 1, k + 3);
-        for (let j = 0; j < 4; j++) detail.push(t, j % 2 ? 1 : -1, shade, 0.94);
+        for (let j = 0; j < 4; j++) detail.push(t, j % 2 ? 1 : -1, shade, 0.96);
       }
+    }
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
@@ -133,24 +140,24 @@ export function riceFields({ scene, uniforms }: Valley) {
     uniforms,
   });
   const groups: number[][][] = [[], [], [], [], [], []];
-  const detailLevel = (distance: number) => distance < 5.8 ? 0 : distance < 11.8 ? 1 : distance < 19 ? 2 : 3;
+  const detailLevel = (distance: number) => distance < 5.1 ? 0 : distance < 9.8 ? 1 : distance < 16.8 ? 2 : 3;
   // Plant at consistent intervals within each plot. Thin the distant rows
   // where multiple fine blades would occupy the same pixel.
   // Convert the outer viewing rays to the rotated planting coordinates.
   const left = (fieldSpan - skew) / (1 + fieldSpan * skew);
   const right = (fieldSpan + skew) / (1 - fieldSpan * skew);
-  for (let v = 0.55; v < 32 * (1 + fieldSpan * skew); v += v < 9 ? 0.33 : v < 16 ? 0.42 : 0.56) {
-    const pitch = v < 9 ? 0.415 : v < 16 ? 0.46 : 0.57;
+  for (let v = 0.55; v < 32 * (1 + fieldSpan * skew); v += v < 9 ? 0.24 : v < 16 ? 0.34 : 0.49) {
+    const pitch = v < 9 ? 0.285 : v < 16 ? 0.36 : 0.52;
     const reach = Math.ceil((right * v) / pitch);
     for (let i = -Math.ceil((left * v) / pitch); i <= reach; i++) {
       const u = i * pitch + (random() - 0.5) * 0.042;
       const along = v + (random() - 0.5) * 0.04;
       const { x, depth } = fieldPoint(u, along);
       if (depth < 0.7 || depth >= 32 || Math.abs(x) > fieldSpan * depth + 0.7) continue;
-      if (onFieldBank(u, along) || !inPlot(x, depth, 0.16)) continue;
+      if (!inPlot(x, depth, 0.19)) continue;
       const lod = Math.max(detailLevel(Math.hypot(x, depth)), Math.abs(x) > depth * 1.05 ? 2 : 0);
-      const height = (v < crossBanks[0] ? 0.68 : v < crossBanks[1] ? 0.63 : 0.76) * (0.91 + 0.16 * random() + 0.05 * Math.sin(x * 5.1 + depth));
-      const spread = (0.636 + 0.069 * lod) * (0.91 + 0.18 * random());
+      const height = 0.97 + 0.15 * random() + 0.042 * Math.sin(x * 3.8 + depth);
+      const spread = (0.96 + 0.11 * lod) * (0.91 + 0.18 * random());
       groups[lod].push([x, paddyLevel, -depth, spread, height]);
     }
   }
@@ -158,11 +165,10 @@ export function riceFields({ scene, uniforms }: Valley) {
     for (const side of [-1, 1]) {
       for (let i = 0; i < (d < 13 ? 6 : 3); i++) {
         const z = d + random() * 0.44;
-        const u = side * (0.86 + 0.44 * random());
+        const u = side * (0.82 + 0.39 * random());
         const x = lane(z) + shoulder(z) * u;
-        if (atGate(x, z)) continue;
-        const s = 0.08 + 0.19 * random() ** 2;
-        groups[4].push([x, bank(z, u) - 0.02, -z, s * 1.26, s]);
+        const s = 0.13 + 0.23 * random() ** 2;
+        groups[4].push([x, bank(z, u) - 0.02, -z, s * 2.24, s * 1.16]);
       }
       if (d < 7 && random() < 0.42) {
         const x = lane(d) + side * shoulder(d) * 1.16;

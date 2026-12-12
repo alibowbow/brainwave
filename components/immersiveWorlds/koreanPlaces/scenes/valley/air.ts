@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { common, gate, lamp, lane, output, shoulder, stream, type Valley } from './land';
+import { common, farm, gate, handLight, lamp, lane, output, shoulder, stream, type Valley } from './land';
 
 // Irregular sheets settle at different heights over the rice.
 // Depth testing against the crop breaks the fog up without a ray march.
@@ -16,7 +16,7 @@ const mistFragment = /* glsl */ `
     float mask = sq(sat(1.-4.*dot(st,st)));
     float f = mask*(.35*flow.r+.18*flow.g+.38*curl.r+.09*curl.b);
     vec3 c = mix(vec3(.113,.286,.39),vec3(.52,.23,.067),
-      .94*exp(-sq((vWorld.x-5.)*.16)-sq((vWorld.z+23.)*.118)));
+      .94*exp(-sq((vWorld.x-farmhouse.x+2.)*.16)-sq((vWorld.z-farmhouse.z-7.)*.118)));
     gl_FragColor = vec4(c,.203*f*f*1.5);
     ${output}
   }
@@ -131,8 +131,8 @@ export function summerAir({ scene, uniforms }: Valley) {
   spot(lamp.x, 3.957, -lamp.depth + 0.19, 1.48, 1, [0.87, 0.283, 0.043]);
   spot(lamp.x, 1.92, -lamp.depth + 0.16, 1.78, 2, [0.142, 0.057, 0.008]);
   spot(gate.x, 1.66, -gate.depth - 0.81, 1.35, 1, [0.82, 0.25, 0.041]);
-  spot(5.34, 2.02, -24.61, 5.98, 1, [0.104, 0.036, 0.009]);
-  spot(1.55, 0.963, -4.365, 0.701, 1, [0.78, 0.195, 0.027]);
+  spot(farm.x - 1.66, 2.02, 5.39 - farm.depth, 5.98, 1, [0.104, 0.036, 0.009]);
+  spot(handLight.x, 0.963, 0.075 - handLight.depth, 0.701, 1, [0.78, 0.195, 0.027]);
   for (let i = 0; i < 166; i++) {
     const z = 2.05 + Math.pow(rnd(), 0.8) * 22;
     let x = (rnd() - 0.5) * z * 1.93;

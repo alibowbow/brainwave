@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { common, lane, output, stream, type Valley } from './land';
+import { common, farm, lane, output, stream, type Valley } from './land';
 
 const twigVertex = /* glsl */ `
   ${common}
@@ -195,8 +195,8 @@ export function grove({ scene, uniforms }: Valley) {
     [-11, -23, 2.75, -0.18],
     [-10.7, -31, 2.32, -0.17],
     [0.93, -35, 1.3, -0.12],
-    [13.5, -32, 3.43, 0.43],
-    [14, -24, 2.17, -0.28],
+    [21, -35, 3.43, 0.43],
+    [5.4, -31, 2.17, -0.28],
     [19, -21, 3.8, 0.4],
     [22, -22, 2.21, -0.49],
     [-11.2, -12.4, 2.49, 0.16],
@@ -213,10 +213,11 @@ export function grove({ scene, uniforms }: Valley) {
     [9, -22.1],
     [10.2, -21.6],
     [11.2, -23.8],
-    [-6.8, -24.5],
+    [-9.8, -24.5],
     [3.52, -25.6],
   ]) {
-    canopy(new THREE.Vector3(x, 0, z), 0.48 + rnd() * 0.49, 2, Y);
+    const base = x < 0 ? new THREE.Vector3(x, 0, z) : new THREE.Vector3(x + farm.x - 7, 0, z - farm.depth + 30);
+    canopy(base, 0.48 + rnd() * 0.49, 2, Y);
   }
   // An old branch at the edge of the viewer's field of vision.
   const origin = new THREE.Vector3(-5.83, 3.41, -5.6);
@@ -229,14 +230,14 @@ export function grove({ scene, uniforms }: Valley) {
     from = end;
   }
   for (const [x, z] of [
-    [1.13, -32.35],
-    [11.75, -24.27],
-    [12.9, -24.19],
+    [6.2, -35.15],
+    [19.5, -26.77],
+    [20.8, -26.69],
     [-8, -21],
     [-10, -22.1],
     [-1, -36],
     [-15, -19],
-    [17, -18],
+    [24, -18],
     [20, -18],
   ]) {
     canopy(new THREE.Vector3(x, 0, z), 0.93 + rnd() * 0.72, 2, Y);

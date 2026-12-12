@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { buildRoof } from '../koreanRoof';
-import { common, farm, gate, lamp, lane, output, shoulder, stream, yard, type Valley } from './land';
+import { common, farm, gate, handLight, lamp, lane, output, stream, yard, type Valley } from './land';
 import { grove } from './grove';
 
 const woodwork = /* glsl */ `
@@ -36,8 +36,8 @@ const woodwork = /* glsl */ `
     } else if(c.r<1.){
       // Moonlight above, amber spill from the veranda and lamp below.
       float g = .64 + dot(grain.rgb,vec3(.2,.4,.19));
-      float a = falloff((p-vec3(5.6,1.96,-28.1))*vec3(.38,1.20,.68));
-      float b = falloff((p-vec3(1.05,1.65,-26.5))*1.11);
+      float a = falloff((p-(farmhouse+vec3(-1.4,0.,1.9)))*vec3(.38,1.20,.68));
+      float b = falloff((p-(farmhouse+vec3(-5.95,-.31,3.5)))*1.11);
       vec3 daylight = vec3(.054,.119,.23)*(.40+1.14*max(dot(n,uMoon),0.));
       vec3 warm = vec3(1.,.37,.084) * (a*1.17+b*.83+.72*falloff((p-uLamp)*1.45));
       c *= g * (daylight * (.4+.6*sat(p.y*1.36)) + warm*(.64+n.z*.36));
@@ -223,8 +223,8 @@ function house(m: Village, x: number, z: number, width: number, floor: number, r
 }
 
 function handLamp(m: Village) {
-  const x = 1.55,
-    z = -4.44;
+  const x = handLight.x,
+    z = -handLight.depth;
   const iron: RGB = [0.057, 0.065, 0.061];
   m.bar([x, 0.0, z], [x, 0.766, z], 0.104, beam);
   for (let i = 0; i < 3; i++) m.box(x, 0.709 + i * 0.026, z, 0.245 - 0.011 * i, 0.026, 0.233, pine);
@@ -344,7 +344,7 @@ export function homestead(valley: Valley) {
   const start = m.points.length;
   house(m, farm.x, -farm.depth, farm.width, 0.82, 4);
   m.turn(start, farm.x, -farm.depth, farm.yaw);
-  // Low boundary wall. Its only opening faces the lane from the side.
+  // The low stone wall stays inside the yard, behind unbroken rice.
   for (let j = 0; j < 3; j++) {
     for (const along of [false, true]) {
       for (let i = 0; i < 23; i++) {
@@ -359,14 +359,6 @@ export function homestead(valley: Valley) {
     }
   }
   const x = gate.x, z = -gate.depth;
-  const edge = lane(gate.depth) + shoulder(gate.depth) * 0.86;
-  const crossing = x - edge;
-  m.box(x - crossing * 0.5, 0.16, z, crossing, 0.26, 2 * gate.halfWidth, stone);
-  const count = Math.ceil(crossing / 0.37);
-  for (let i = 0; i < count; i++) {
-    const t = (i + 0.5) / count;
-    m.box(edge + crossing * t, 0.276 + 0.11 * t, z, crossing / count - 0.014, 0.13, 2 * gate.halfWidth, pine);
-  }
   m.box(x, 1.01, z - 1.01, 0.15, 1.64, 0.15, beam);
   m.box(x, 1.66, z - 1.01, 0.248, 0.391, 0.25, bulb);
   m.box(x, 1.89, z - 1.01, 0.406, 0.092, 0.4, coal);

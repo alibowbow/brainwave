@@ -32,6 +32,13 @@ try {
     await route.continue();
   });
   const press = async (name) => {
+    // The fullscreen toolbar auto-hides. Moving to the previous button
+    // coordinates can be a no-op if the pointer is already there.
+    if (name === '전체화면 나가기') {
+      const { width, height } = page.viewportSize();
+      await page.mouse.move(width / 2, height / 2, { steps: 2 });
+      await page.locator('.nature-viewer-root[data-controls="visible"]').waitFor();
+    }
     const control = page.getByRole('button', { name, exact: true, includeHidden: true }).first();
     const box = await control.boundingBox();
     if (box) await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
@@ -83,6 +90,7 @@ try {
   await page.waitForSelector('.nature-viewer-root canvas.korean-world-canvas');
   assert.equal(await canvas.count(), 1);
   assert.ok(await canvas.evaluate((el) => el === window.ruralCanvas));
+  await page.locator('.nature-viewer-root[data-controls="hidden"]').waitFor();
   await press('전체화면 나가기');
   await page.locator('.nature-viewer-root').waitFor({ state: 'detached' });
   await page.setViewportSize({ width: 344, height: 882 });

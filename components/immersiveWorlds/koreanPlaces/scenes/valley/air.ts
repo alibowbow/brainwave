@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { common, lamp, lane, output, stream, type Valley } from './land';
+import { common, lamp, lane, output, shoulder, stream, type Valley } from './land';
 
-// Irregular sheets settle at different heights over the flooded plots.
+// Irregular sheets settle at different heights over the rice.
 // Depth testing against the crop breaks the fog up without a ray march.
 const mistFragment = /* glsl */ `
   ${common}
@@ -36,7 +36,7 @@ const gleamVertex = /* glsl */ `
     float gain = 1.;
     float size = params.x;
     vec3 p = position;
-    if(kind < .5 || kind>3.5){
+    if(kind < .5){
       float s = t*(.37+.29*fract(seed*4.2))+seed;
       vec3 drift = vec3(sin(s*1.41)+.3*sin(s*2.53),.4*cos(s*2.16)+.15*sin(s*3.24),cos(s*.93));
       p += drift*params.w;
@@ -50,12 +50,10 @@ const gleamVertex = /* glsl */ `
       float burst = pow(.5+.5*cos(cycle),4.)+.25*pow(.5+.5*cos(cycle-1.72),12.);
       gain = .006+(.95+response)*burst;
       size *= .81+.27*gain;
-      if(kind>3.5){ float h = cameraPosition.y / (cameraPosition.y+p.y); p = mix(cameraPosition,vec3(p.x,-p.y,p.z),h); p.y = .016; size *= h; gain *= .21; }
     }
     vec4 mv = viewMatrix * vec4(p,1.);
     vec2 quad = uv*2.-1.;
     vec2 extent = vec2(size);
-    if(kind>3.5) extent *= vec2(.56,2.16);
     if(kind>1.5 && kind<2.5) extent *= vec2(.62,1.24);
     mv.xy += quad*extent;
     vUv=quad;
@@ -71,10 +69,9 @@ const gleamFragment = /* glsl */ `
   void main(){
     float r = length(vUv);
     float f;
-    if(vMode<.5 || vMode>3.5){
+    if(vMode<.5){
       float core = 1.-smoothstep(.023,.076,r);
       f = (3.96*core+.68*exp(-r*10.)+.069*exp(-r*r*4.5))*(1.-smoothstep(.72,1.,r));
-      if(vMode>3.5) f *= .5+.5*sin(vUv.y*163.);
     } else if(vMode>1.5 && vMode<2.5){
       float h = clamp(.5-.5*vUv.y,0.,1.);
       f = smoothstep(.0,.17,h)*(1.-smoothstep(.31,1.,h))
@@ -139,7 +136,8 @@ export function summerAir({ scene, uniforms }: Valley) {
   for (let i = 0; i < 166; i++) {
     const z = 2.05 + Math.pow(rnd(), 0.8) * 22;
     let x = (rnd() - 0.5) * z * 1.93;
-    if (Math.abs(x - lane(z)) < 0.84) x -= 1.16;
+    const verge = shoulder(z);
+    if (Math.abs(x - lane(z)) < verge) x -= verge + 0.32;
     const y = 0.57 + Math.pow(rnd(), 1.72) * 1.64;
     const color = [0.47 + rnd() * 0.68, 0.93 + rnd() * 0.37, 0.04 + rnd() * 0.115];
     spot(x, y, -z, (0.076 + 0.05 * rnd()) * (1 + 0.03 * z), 0, color, rnd() * 864, 0.24 + 0.54 * rnd());
@@ -152,7 +150,6 @@ export function summerAir({ scene, uniforms }: Valley) {
     [-2.6, 1.31, 5.34, 7.13],
   ]) {
     spot(x, y, -d, 0.178, 0, [0.93, 1.26, 0.072], seed, 0.277);
-    if (x < 0) spot(x, y, -d, 0.12, 4, [0.83, 1.05, 0.072], seed, 0.277);
   }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));

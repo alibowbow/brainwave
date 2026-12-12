@@ -40,7 +40,7 @@ try {
   await page.goto(base);
   const card = page.locator('article', { has: page.locator('h3', { hasText: '시골 여름밤' }) }).first();
   await card.waitFor();
-  assert.match(await card.locator('img').first().getAttribute('src'), /v2\/nature-rural_summer_night\.webp$/);
+  assert.match(await card.locator('img').first().getAttribute('src'), /v3\/nature-rural_summer_night\.webp$/);
   assert.ok(!requests.some((r) => r.includes('/valley/')), 'no live textures fetched by the home page');
   const request = page.waitForRequest('**/valley/ridges-1.webp');
   await card.getByRole('button', { name: '재생', exact: true }).click();
@@ -50,7 +50,7 @@ try {
   const poster = page.locator('.world-stage .world-preview img');
   await poster.waitFor({ state: 'visible' });
   await poster.evaluate((img) => img.decode());
-  assert.match(await poster.getAttribute('src'), /v2\/nature-rural_summer_night\.webp$/);
+  assert.match(await poster.getAttribute('src'), /v3\/nature-rural_summer_night\.webp$/);
   assert.equal(await page.locator('.korean-world[data-state=ready]').count(), 0);
   release();
   await page.locator('.korean-world-rural[data-state=ready][data-motion=running]').waitFor();
@@ -94,7 +94,7 @@ try {
   assert.ok(await canvas.evaluate((el) => el === window.ruralCanvas));
   assert.equal(requests.filter((url) => url.includes('/valley/')).length, 2);
   assert.deepEqual(
-    requests.filter((url) => /rural-ghibli|previews\/v1\/(portrait\/)?nature-rural/.test(url)),
+    requests.filter((url) => /rural-ghibli|previews\/v[12]\/(portrait\/)?nature-rural/.test(url)),
     []
   );
   assert.deepEqual(errors, []);

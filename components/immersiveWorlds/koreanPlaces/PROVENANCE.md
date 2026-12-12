@@ -11,7 +11,7 @@ The new rural scene supersedes the original rural implementation described below
 
 The path, plants, roofs, lantern and power lines are generated in local coordinates. Leaf sprays and the periodic noise field are generated at scene initialization. The warm windows, local lighting, wind, reflective water, mist and pulsing insects are rendered and animated at runtime. Touch and camera gestures use that same coordinate system.
 
-The two v2 cover images are captures of the production renderer. Run `node scripts/verify-rural-night.mjs` against the preview server for an integration check that holds the sky request until the new cover is visible. Run `npm run verify:previews` to verify cold entry and rotation. Both commands accept `SCENE_BASE_URL` and `SCENE_BROWSER_PATH`.
+The two v3 cover images are captures of the production renderer. Run `node scripts/verify-rural-night.mjs` against the preview server for an integration check that holds the sky request until the new cover is visible. Run `npm run verify:previews` to verify cold entry and rotation. Both commands accept `SCENE_BASE_URL` and `SCENE_BROWSER_PATH`.
 
 ## Earlier Korean scenes
 

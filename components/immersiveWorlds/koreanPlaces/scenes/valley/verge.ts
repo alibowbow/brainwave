@@ -100,7 +100,7 @@ export function verge({ scene, uniforms }: Valley) {
   }
   for (let i = 0; i < 350; i++) {
     const d = 1.1 + rng() ** 1.22 * 9.1;
-    const s = (rng() < 0.5 ? -1 : 1) * (0.76 + rng() * 0.49);
+    const s = (rng() < 0.5 ? -1 : 1) * (0.84 + rng() * 0.41);
     const x = lane(d) + s * shoulder(d);
     const patch = Math.cos(d * 4.1 + s * 0.79);
     meadow(x, bank(d, s), -d, (0.11 + 0.24 * rng()) * (1 + 0.33 * patch), patch > 0.58 && rng() < 0.57);

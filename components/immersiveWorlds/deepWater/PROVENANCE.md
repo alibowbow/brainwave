@@ -1,5 +1,22 @@
 # Deep water worlds — sources and design
 
+## Waterfall valley rebuild, 2026-12-22
+
+The gorge, its water, plants, sky and air were rebuilt; the cave and the deep sea are untouched. Everything is still original code with no external image, model or audio files. Where earlier sections describe the waterfall's four sheets, detached rocks or stored textures, this one replaces them.
+
+| Module | Role |
+| --- | --- |
+| `waterfallTerrain.ts` | One wall of bedded, jointed stone with a worn hollow behind the fall, its ledges and rim; valley floor, shore and pool bed; the wall's shadow on the water. Plain deterministic CPU geometry. |
+| `waterfallBake.ts` | Tiling stone, moss, gravel, noise and falling-water maps, drawn once by the GPU in `prepare()`. |
+| `waterfallRock.ts` | The lit surface shared by wall, boulders and shore: two scales of baked stone, moss, gravel, seeps and spray. |
+| `waterfallFlow.ts` | Curtains whose columns are flown on the CPU against the real stone, then animated by flight time; spray, billows and boil. |
+| `waterfallPool.ts` | Pool surface over the real bed depth: refraction, silt and pebbles, caustics, laps, foam. |
+| `waterfallMist.ts` | Half-resolution air: haze cut by the wall's shadow, and spray around the falls. |
+| `waterfallPlants.ts` | Leaves, creepers, ferns and grass modelled once into an atlas, then one instanced draw for rim forest, ledges and banks; full ferns near the viewer. |
+| `waterfallSky.ts` | Sky, cloud and two far ridges. |
+
+Cost rules worth keeping: stone picks its mip level by hand (`textureLod`), because the projection axis changes per pixel; the pool's mirror runs with `detail` 0 and skips layer 1 (small stones, near ferns, spray); opaque objects draw near to far so the bed under the water and the wall behind the forest are never shaded twice.
+
 ## Bounded follow-up, 2026-10-04
 
 The original observations and assets below are retained. The follow-up changes only target compatibility, guarded chrome input, waterfall material layers and GPU submission backpressure; no reference code/assets or paid services were added.

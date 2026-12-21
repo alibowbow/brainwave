@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createWaterfall, fallSurge } from './waterfall';
+import { buildGorgeWall, groundHeight, LIP, POOL_Y } from './waterfallTerrain';
 import type { WorldContent } from './types';
 
 describe('waterfall spatial contract', () => {
@@ -118,5 +119,27 @@ describe('waterfall spatial contract', () => {
     expect(world.interact?.(rayTo(-2.8, 4.5), 2)).toBeNull();
     // The factory itself rejects repeated impulses even if a caller omits the host's rate limiter.
     expect(world.interact?.(rayTo(0, -3), 1.1)).toBeNull();
+  });
+
+  it('cuts the river notch into the rim and keeps a deep pool between dry banks', () => {
+    const wall = buildGorgeWall();
+    // Water leaves lower than the stone on either side of it.
+    expect(wall.rimAt(wall.centre)).toBeLessThan(LIP.y + .6);
+    for (const side of [-6, 6]) expect(wall.rimAt(wall.centre + side)).toBeGreaterThan(wall.rimAt(wall.centre) + .8);
+    // Every column inside the frame has somewhere for plants to stand.
+    expect(wall.ledges.length).toBeGreaterThan(200);
+    const field = wall.geometry.attributes.aField;
+    for (let i = 0; i < field.count; i += 97) { expect(field.getX(i)).toBeGreaterThan(0); expect(field.getX(i)).toBeLessThanOrEqual(1); }
+    expect(groundHeight(LIP.x, -19)).toBeLessThan(POOL_Y - 1.5);
+    expect(groundHeight(0, -3)).toBeLessThan(POOL_Y - .3);
+    for (const x of [-13, 13.5]) expect(groundHeight(x, -8)).toBeGreaterThan(POOL_Y + .5);
+  }, 60_000);
+
+  it('leaves the finest layers out of the mirror and restores them for the view', () => {
+    const near = world.scene.children.filter(object => !object.layers.isEnabled(0));
+    expect(near.length).toBeGreaterThan(3);
+    near.forEach(object => expect(object.layers.test(world.camera.layers)).toBe(true));
+    // The fall itself, the wall and the forest must stay in the reflection.
+    for (const name of ['waterfall-curtains', 'gorge-wall', 'gorge-plants', 'gorge-sky']) expect(world.scene.getObjectByName(name)!.layers.isEnabled(0)).toBe(true);
   });
 });

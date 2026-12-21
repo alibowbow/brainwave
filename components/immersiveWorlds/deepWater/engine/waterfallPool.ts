@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import type { GorgeMaps } from './waterfallBake';
 import type { WaterfallTextures } from './waterfallTextures';
 import type { FlowUniforms } from './waterfallFlow';
+import type { ValleyFloor } from './waterfallTerrain';
 
 /*
  * Surface shader for the plunge pool, used through createPool's `surface`
@@ -10,8 +12,8 @@ import type { FlowUniforms } from './waterfallFlow';
  *  - a churn normal map and foam are advected outward along a procedural
  *    radial flowmap with two-phase blending, so nothing stretches;
  *  - the mirror is broken and smeared near the fall and calms far away;
- *  - the water is clear: a procedural stony bed is seen through refraction
- *    with depth absorption, caustics in the shallows, darker in the middle.
+ *  - the water is clear: the valley floor's own baked depths drive refraction
+ *    to a gravel bed, absorption, caustics and a lapping, foam-flecked shore.
  */
 
 export const WATERFALL_POOL_FRAGMENT = /* glsl */ `
@@ -27,12 +29,18 @@ uniform vec3 lightDirection;
 uniform float glint;
 uniform sampler2D tWater;
 uniform sampler2D tRipple;
-uniform sampler2D tBed;
+uniform sampler2D tBed;       // r depth / 5, b fine depth around the waterline, a direct sun
+uniform vec4 uBedBounds;
+uniform sampler2D tGravel;
+uniform sampler2D tGravelDetail;
+uniform sampler2D tNoise;
 uniform vec3 uFoot;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform float uSurge;
 uniform vec3 uWind;
+uniform vec3 uFogColor;
+uniform float uFogDensity;
 varying vec4 reflectionCoord;
 varying vec3 poolWorld;
 
@@ -48,17 +56,21 @@ vec4 advect(sampler2D map, vec2 uv, vec2 flow, float cycle, float offset, out fl
 // Undo the contrast lost when two uniform patterns are averaged.
 float restore(float v, float w) { return clamp(0.5 + (v - 0.5) / max(sqrt(w * w + (1.0 - w) * (1.0 - w)), 0.5), 0.0, 1.0); }
 
+/** Metres of water over the valley floor; negative where stone stands clear of it. */
 float bedDepth(vec2 p) {
-  // Matches the bank meshes: they cross the waterline about 1.6 m beyond their toe.
-  float left = 4.6 + 0.9 * sin(p.y * 0.24 - 1.0) + 1.2 * sin(p.y * 0.1);
-  float right = 4.6 + 0.9 * sin(p.y * 0.24 + 1.0) + 1.2 * sin(p.y * 0.1);
-  float shore = (p.x < 0.0 ? left + p.x : right - p.x) + 1.62;
-  float d = shore * 0.29 + max(shore - 1.6, 0.0) * 0.3;
-  // Shelving up toward the stone ledge below the viewer, deepening into the plunge pool.
-  d *= mix(1.0, 0.36, smoothstep(-8.0, 5.5, p.y));
-  vec2 f = p - uFoot.xz;
-  d += 2.6 * exp(-dot(f, f) / 40.0);
-  return clamp(d, 0.0, 4.0);
+  vec4 bed = texture2D(tBed, (p - uBedBounds.xy) / uBedBounds.zw);
+  float fine = (bed.b - 0.5) * 1.2;
+  return mix(fine, bed.r * 5.0, smoothstep(0.35, 0.55, fine));
+}
+
+/** Direct sun reaching the water, past the shadow of the wall and its trees. */
+float shade(vec2 p) {
+  vec2 stir = (texture2D(tNoise, p * 0.09).rb - 0.5) * 1.1;
+  return mix(0.10, 1.0, texture2D(tBed, (p + stir - uBedBounds.xy) / uBedBounds.zw).a);
+}
+vec3 applyHaze(vec3 color, vec3 world) {
+  float d = length(cameraPosition - world) * uFogDensity;
+  return mix(color, uFogColor, 1.0 - exp(-d * d));
 }
 
 vec2 calmSlope(vec2 p, float t) {
@@ -77,6 +89,9 @@ void main() {
   float near = exp(-d * 0.5);
   // Outflow from the plunge: fast near the fall, a slow drift toward the outlet beyond.
   vec2 flow = radial * (0.12 + 1.05 * exp(-d * 0.13)) + swirl * 0.1 * exp(-d * 0.08) + vec2(uWind.x * 0.15, 0.05);
+
+  // The left wall keeps part of the pool in shade until noon.
+  float sunlit = shade(p);
 
   // Wind gusts: patches of finer ripples sliding across the calm water.
   float gust = smoothstep(0.35, 0.85, texture2D(tWater, p * 0.035 + uWind.xz * time * 0.03).b);
@@ -114,7 +129,7 @@ void main() {
   // Foam: dense lace at the impact; beyond it, soft rafts with lace inside,
   // all carried outward on the flow.
   float wf, wp;
-  vec4 foamTex = advect(tWater, p * 0.3, flow * 0.3, 1.7, 0.25, wf);
+  vec4 foamTex = advect(tWater, p * 0.52, flow * 0.52, 1.7, 0.25, wf);
   float raft = restore(advect(tWater, p * 0.075, flow * 0.075, 5.0, 0.6, wp).b, wp);
   float lace = restore(foamTex.r, wf);
   float dense = clamp(near * 1.5 + agit * 0.12, 0.0, 1.0);
@@ -123,6 +138,11 @@ void main() {
   float rafts = smoothstep(0.66, 0.95, raft) * exp(-d * 0.07) * (1.0 - smoothstep(9.0, 17.0, d));
   foam = max(foam, rafts * smoothstep(0.45, 0.9, lace) * 0.6);
   foam = max(foam, smoothstep(0.55, 0.95, near));
+  // Small laps wash the stones along the shore.
+  float edgeDepth = bedDepth(p);
+  float lap = 0.012 + 0.018 * sin(time * 0.9 + texture2D(tNoise, p * 0.06).r * 22.0);
+  float wash = smoothstep(lap + 0.05, lap, edgeDepth) * smoothstep(0.45, 0.9, lace) * (0.2 + 0.8 * smoothstep(0.03, 0.3, agit));
+  foam = max(foam, wash * 0.8);
   float bubbles = foamTex.g * smoothstep(0.08, 0.5, agit) * (1.0 - foam);
   // Foam smooths the surface it rides on.
   slope *= 1.0 - 0.6 * foam;
@@ -134,7 +154,7 @@ void main() {
 
   // Reflection: displaced by the slope, strongly and with a vertical smear near the fall.
   vec2 ruv = reflectionCoord.xy / reflectionCoord.w;
-  float disturb = 0.08 + 0.4 * agit;
+  float disturb = 0.12 + 0.4 * agit;
   vec2 offset = slope * disturb * vec2(1.0, 1.7);
   float smear = 0.0015 + 0.012 * agit;
   vec3 reflected = texture2D(tDiffuse, clamp(ruv + offset, vec2(0.002), vec2(0.998))).rgb * 0.5
@@ -142,40 +162,56 @@ void main() {
     + texture2D(tDiffuse, clamp(ruv + offset - vec2(0.0, smear * 1.6), vec2(0.002), vec2(0.998))).rgb * 0.25;
 
   // Clear water: refract to the bed, absorb along the path, add scattered light.
-  vec3 T = refract(-V, N, 0.75);
-  float depth = bedDepth(p);
-  float down = max(-T.y, 0.18);
+  vec3 T = refract(-V, normalize(vec3(-slope.x * 2.2, 1.0, -slope.y * 2.2)), 0.75);
+  float depth = max(bedDepth(p), 0.0);
+  float down = max(-T.y, 0.22);
+  // One refinement step lands the ray on the sloping bed rather than under the eye.
   float travel = depth / down;
+  travel = mix(travel, max(bedDepth(p + T.xz * travel), 0.02) / down, 0.6);
   vec2 bedP = p + T.xz * travel;
-  // Stones, with broad patches of darker and paler bed so the tile never repeats visibly.
-  vec3 bed = texture2D(tBed, bedP * 0.21).rgb * (0.55 + 0.75 * texture2D(tWater, bedP * 0.023 + 0.3).b);
-  float c1 = texture2D(tWater, bedP * 0.23 + vec2(time * 0.021, time * 0.013)).a;
-  float c2 = texture2D(tWater, bedP * 0.31 + vec2(-time * 0.017, time * 0.019) + 0.5).a;
-  float caustic = (c1 + c2) * 0.65 * exp(-depth * 0.5) * (1.0 - agit);
-  float sunDown = exp(-depth * 0.32);
-  vec3 bedLit = bed * (uSunColor * 0.5 * sunDown * (0.55 + caustic) * lightDirection.y + uSkyColor * 0.4);
-  vec3 absorb = vec3(0.7, 0.3, 0.38);
-  vec3 transmit = exp(-absorb * (travel + depth));
-  vec3 under = bedLit * transmit + deepColor * 1.5 * (1.0 - exp(-0.45 * travel));
+  vec2 patches = texture2D(tNoise, bedP * 0.045).rg;
+  vec3 stones = texture2D(tGravel, bedP / 1.45, 0.4).rgb;
+  vec4 stoneRelief = texture2D(tGravelDetail, bedP / 1.45, 0.4);
+  vec3 bed = stones * stones * (0.45 + 1.0 * patches.r) * (0.6 + 0.5 * stoneRelief.w);
+  // Sand and silt lie between the stones and bury whole stretches of them.
+  float silt = smoothstep(0.42, 0.62, patches.g + (0.5 - stoneRelief.w) * 0.35);
+  bed = mix(bed, vec3(0.155, 0.150, 0.095) * (0.75 + 0.5 * patches.r), silt * 0.8);
+  float bedLight = clamp(dot(normalize(vec3((stoneRelief.x - 0.5) * 4.0, 1.4, (stoneRelief.y - 0.5) * 4.0)), lightDirection) * 1.3, 0.15, 1.4);
+  float c1 = texture2D(tWater, bedP * 0.23 + slope * 0.25 + vec2(time * 0.021, time * 0.013)).a;
+  float c2 = texture2D(tWater, bedP * 0.31 + slope * 0.25 + vec2(-time * 0.017, time * 0.019) + 0.5).a;
+  float caustic = min(c1, c2) * 2.6 * exp(-depth * 0.35) * smoothstep(0.02, 0.4, depth) * (1.0 - agit);
+  vec3 bedLit = bed * (uSunColor * sunlit * bedLight * exp(-depth * 0.22) * (0.75 + caustic) + uSkyColor * 0.55);
+  vec3 absorb = vec3(0.62, 0.15, 0.17);
+  vec3 transmit = exp(-absorb * (travel + depth * 0.7));
+  // Suspended light: the blue-green of deep, aerated water, brighter in the sun.
+  float cloudy = 1.0 - exp(-0.34 * travel);
+  vec3 under = bedLit * transmit + deepColor * (0.55 + 0.9 * sunlit) * cloudy;
   // Air carried down by the fall makes the plunge water milky and bright.
-  under = mix(under, glowColor * 0.5 * (0.85 + 0.25 * uSurge), clamp(agit * 1.25 - 0.05, 0.0, 1.0) * 0.6);
+  under = mix(under, glowColor * (0.35 + 0.65 * sunlit) * (0.85 + 0.25 * uSurge), clamp(agit * 1.35 - 0.10, 0.0, 1.0) * 0.72);
 
   vec3 light = mix(under, reflected, fresnel);
-  vec3 foamColor = uSunColor * 0.58 * clamp(lightDirection.y + 0.15, 0.0, 1.0) + uSkyColor * 0.8;
+  vec3 foamColor = uSunColor * 0.72 * sunlit * clamp(lightDirection.y + 0.15, 0.0, 1.0) + uSkyColor * 0.8;
   light = mix(light, foamColor * (0.78 + 0.25 * lace), foam * 0.94);
   light += foamColor * bubbles * 0.6;
   light += ringLight * (color + glowColor * near);
   vec3 h = normalize(lightDirection + V);
-  light += uSunColor * glint * pow(max(dot(N, h), 0.0), 320.0) * (1.0 - foam);
-  gl_FragColor = vec4(light, 1.0);
+  light += uSunColor * glint * sunlit * pow(max(dot(N, h), 0.0), 320.0) * (1.0 - foam);
+  gl_FragColor = vec4(applyHaze(light, poolWorld), 1.0);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
-export function waterfallPoolUniforms(textures: WaterfallTextures, flow: FlowUniforms): Record<string, THREE.IUniform> {
+export function waterfallPoolUniforms(textures: WaterfallTextures, floor: ValleyFloor, flow: FlowUniforms): Record<string, THREE.IUniform> {
   return {
-    tWater: { value: textures.water }, tRipple: { value: textures.ripple }, tBed: { value: textures.bed },
+    tWater: { value: textures.water }, tRipple: { value: textures.ripple }, tBed: { value: floor.bed }, uBedBounds: { value: floor.bounds },
+    tGravel: { value: null }, tGravelDetail: { value: null }, tNoise: { value: null },
     uFoot: flow.foot, uSunColor: flow.sunColor, uSkyColor: flow.skyColor, uSurge: flow.surge, uWind: flow.wind,
+    uFogColor: flow.fogColor, uFogDensity: flow.fogDensity,
   };
+}
+
+/** The reflector copies its uniforms once and cannot copy rendered maps, so they are linked after it exists. */
+export function linkPoolMaps(uniforms: Record<string, THREE.IUniform>, maps: GorgeMaps) {
+  uniforms.tGravel.value = maps.gravel.albedo; uniforms.tGravelDetail.value = maps.gravel.detail; uniforms.tNoise.value = maps.noise;
 }

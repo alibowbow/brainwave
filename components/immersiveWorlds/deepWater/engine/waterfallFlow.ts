@@ -1,35 +1,36 @@
 import * as THREE from 'three';
+import type { GorgeMaps } from './waterfallBake';
+import type { GorgeWall } from './waterfallTerrain';
 import type { WaterfallTextures } from './waterfallTextures';
 
 /*
  * The moving water of the waterfall valley, animated entirely on the GPU from
  * one shared clock (no per-frame CPU work beyond uniforms):
- *  - layered fall curtains: a glassy tongue at the lip that breaks into
- *    aerated white water, streaks advected at the speed of free fall, frayed
- *    translucent edges and separate side jets;
- *  - motion-blurred spray droplets thrown up at the plunge, shed from the
- *    curtain edges and splashing at the side seep;
- *  - billowing, sunlit mist puffs that rise and drift with the valley breeze;
+ *  - fall curtains in several depths. Each column of water is flown once on the
+ *    CPU: it leaves the lip, accelerates, strikes any stone in its way, loses
+ *    speed there and is thrown outward again. The shader then carries packets
+ *    of water along those flight times, so they stretch and speed up as real
+ *    water does and break white where the stone breaks them;
+ *  - motion-blurred spray thrown up at the plunge, shed from the curtain edges
+ *    and splashing below the side falls;
+ *  - billowing, sunlit mist that rises and drifts with the valley breeze;
  *  - a churning white boil where the curtain meets the pool.
  */
 
 export interface FallShape {
-  /** Centre line x and nominal lip height, metres. */
-  x: number; top: number;
+  /** Arc length along the gorge wall and the height the water leaves from. */
+  arc: number; top: number | 'rim';
+  /** Water or ground height it lands on. */
+  base: number;
   /** Width at the lip; it spreads by `spread` (fraction) at the foot. */
   width: number; spread: number;
-  /** z of the lip and the horizontal speed (m/s) the water leaves it with. */
-  z: number; throw: number;
-  /** Water surface height the curtain falls into. */
-  base: number;
+  /** Speed (m/s) away from the wall at the lip, and extra clearance (m). */
+  throw: number; clear: number;
   seed: number; density: number;
-  /** 0 back veil, 1 main curtain, 2 front strands, 3 separate jet. */
+  /** 0 deep veil, 1 main body, 2 loose front water, 3 thin side fall. */
   kind: number;
   /** Sideways travel (m) of the whole sheet by the time it lands. */
   drift?: number;
-  /** Optional lip height and lip z per world x, to follow a notched rim. */
-  lip?: (x: number) => number;
-  face?: (x: number) => number;
 }
 
 /** Shared animation state: one object, referenced by every water material. */
@@ -37,26 +38,21 @@ export interface FlowUniforms {
   time: { value: number };
   surge: { value: number };
   toSun: { value: THREE.Vector3 };
+  /** Radiance of white water in full sun and in open shade. */
   sunColor: { value: THREE.Color };
   skyColor: { value: THREE.Color };
   fogColor: { value: THREE.Color };
   fogDensity: { value: number };
   foot: { value: THREE.Vector3 };
-  sideFoot: { value: THREE.Vector3 };
+  /** Landings of the left and right side falls. */
+  sideFeet: { value: THREE.Vector3[] };
   wind: { value: THREE.Vector3 };
   viewport: { value: THREE.Vector2 };
 }
 
-// Free fall used by both the curtains and the droplets shed from them. A gentler
-// gravity than 9.8 keeps the motion readable at this distance.
+// A gentler gravity than 9.8 keeps the motion readable, and calm, at this distance.
 export const FALL_GRAVITY = 7.5;
-export const FALL_LIP_SPEED = 1.3;
-
-/** Seconds since the water left the lip after dropping `s` metres. */
-export function timeOfFlight(s: number) {
-  const v = Math.sqrt(FALL_LIP_SPEED * FALL_LIP_SPEED + 2 * FALL_GRAVITY * Math.max(0, s));
-  return (v - FALL_LIP_SPEED) / FALL_GRAVITY;
-}
+export const FALL_LIP_SPEED = 1.5;
 
 const GLSL_FOG = /* glsl */ `
 uniform vec3 uFogColor;
@@ -70,18 +66,21 @@ vec3 applyHaze(vec3 color, vec3 world) {
 const FALL_VERTEX = /* glsl */ `
 attribute vec4 aSheet;
 attribute vec4 aEdge;
+attribute vec2 aFlight;
+attribute vec3 aOut;
 uniform float uTime;
-varying vec2 vUv;
 varying vec4 vSheet;
 varying vec4 vEdge;
+varying vec2 vFlight;
 varying vec3 vWorld;
+varying vec3 vOut;
 void main() {
-  vUv = uv; vSheet = aSheet; vEdge = aEdge;
+  vSheet = aSheet; vEdge = aEdge; vFlight = aFlight; vOut = aOut;
   vec3 p = position;
   // The lower curtain sways a little in the draught of its own fall.
-  float sway = uv.y * uv.y;
-  p.x += (sin(uTime * 0.83 + p.y * 0.31 + aSheet.x) * 0.05 + sin(uTime * 1.7 + p.y * 0.9 + aSheet.x * 2.0) * 0.015) * sway;
-  p.z += sin(uTime * 1.21 + p.y * 0.47 + aEdge.x * 2.1 + aSheet.x) * 0.06 * sway;
+  float sway = clamp(aEdge.z / 14.0, 0.0, 1.0); sway *= sway;
+  p.x += (sin(uTime * 0.83 + p.y * 0.31 + aSheet.x) * 0.07 + sin(uTime * 1.7 + p.y * 0.9 + aSheet.x * 2.0) * 0.02) * sway;
+  p.z += sin(uTime * 1.21 + p.y * 0.47 + aEdge.x * 2.1 + aSheet.x) * 0.08 * sway;
   vec4 world = modelMatrix * vec4(p, 1.0);
   vWorld = world.xyz;
   gl_Position = projectionMatrix * viewMatrix * world;
@@ -96,142 +95,140 @@ uniform vec3 uToSun;
 uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 ${GLSL_FOG}
-varying vec2 vUv;
-varying vec4 vSheet;
+varying vec4 vSheet;    // seed, density, kind, -
 varying vec4 vEdge;     // across (m), half width (m), drop below the lip (m), column height (m)
+varying vec2 vFlight;   // seconds in the air, break-up on stone 0..1
 varying vec3 vWorld;
-const float G = ${FALL_GRAVITY.toFixed(2)};
-const float V0 = ${FALL_LIP_SPEED.toFixed(2)};
+varying vec3 vOut;
 void main() {
   float seed = vSheet.x, kind = vSheet.z;
-  float s = vEdge.z, H = vEdge.w;
-  float sFrac = clamp(s / H, 0.0, 1.0);
-  // Texture time follows each parcel of water: features accelerate and stretch
-  // downward exactly as free fall does, and never pump or stretch over time.
-  float vel = sqrt(V0 * V0 + 2.0 * G * s);
-  float tof = (vel - V0) / G;
-  float rate = 0.9 + fract(seed * 7.31) * 0.22 + step(1.5, kind) * step(kind, 2.5) * 0.14;
-  float flowT = tof / rate - uTime;
-  float across = vEdge.x;
-  vec4 slow = texture2D(tFall, vec2(across * 0.16 + seed * 0.13, flowT * 0.2 + seed));
-  float warp = slow.a - 0.5;
-  // Broad cords (~0.7 m), fine streaks, and fast aerated clumps riding on them.
-  float cords = texture2D(tFall, vec2(across * 0.46 + warp * 0.25 + seed * 0.31, flowT * 0.1 + seed * 0.7)).a;
-  float streak = texture2D(tFall, vec2(across * 0.42 + warp * 0.35 + seed * 0.29, flowT * 0.55)).r;
-  float clump = texture2D(tFall, vec2(across * 0.55 + warp * 0.2 + seed * 0.71, flowT * 2.4 + seed * 0.37)).g;
-  float grain = texture2D(tFall, vec2(across * 0.9 + warp * 0.5 + seed * 0.53, flowT * 1.3)).b;
-  // Thickness opens into long vertical slits (cords, streaks); clumps mostly
-  // brighten the water rather than punching round holes in it.
-  float thick = clamp(0.5 + (cords - 0.5) * 1.6 + (streak - 0.5) * 0.9 + (clump - 0.5) * 0.35 * smoothstep(1.0, 4.0, s), 0.0, 1.0);
+  float s = vEdge.z, H = vEdge.w, across = vEdge.x, broken = vFlight.y;
+  float fallen = clamp(s / H, 0.0, 1.0), front = step(1.5, kind) * step(kind, 2.5), thin = step(2.5, kind), veil = step(kind, 0.5);
+  // Texture time follows each parcel of water, so packets accelerate and
+  // stretch exactly as the flight does and never pump or slide.
+  float flow = vFlight.x - uTime * (0.94 + fract(seed * 7.31) * 0.12);
+  vec4 swell = texture2D(tFall, vec2(across * 0.07 + seed * 0.13, flow * 0.16 + seed));
+  float bend = (swell.a - 0.5) * 1.1 * fallen;
+  // Loose water in front travels as larger, slower-turning packets.
+  float coarse = mix(1.0, 0.62, front);
+  vec2 uvA = vec2((across + bend) * 0.20 * coarse + seed * 0.31, flow * 0.50 * coarse + seed * 0.7);
+  vec2 uvB = vec2((across - bend * 0.6) * 0.46 * coarse + seed * 0.71, flow * 0.92 * coarse + seed * 0.37);
+  vec4 a = texture2D(tFall, uvA), b = texture2D(tFall, uvB);
+  // The same water a hand's breadth nearer the sun, for shading.
+  float towardSun = texture2D(tFall, uvA - vec2(0.022, 0.03)).r;
 
-  // The smooth tongue breaks into white water a metre or two below the lip,
-  // earlier where a clump or a strong cord disturbs it.
-  float aer = smoothstep(0.0, 1.3, s - 0.6 - (clump - 0.5) * 1.8 - (streak - 0.5) * 1.4);
-  float foot = smoothstep(H - 3.5, H, s);
+  // Glassy at the lip, white once it has fallen a metre or two or struck stone.
+  float white = clamp(smoothstep(0.0, 1.5, s - 0.35 - (a.r - 0.5) * 2.2 - (b.g - 0.4) * 1.1) + broken, 0.0, 1.0);
+  float packets = max(a.g, b.g * 0.85);
+  float body = a.r * 0.62 + b.r * 0.38;
+  float thick = body * 0.66 + packets * 0.80 + (b.b - 0.5) * 0.34 + (swell.a - 0.5) * 0.42 + broken * 0.22;
+  // Falling water keeps thinning: gaps open between cords, then between packets.
+  float open = mix(0.06, 0.27, smoothstep(0.05, 0.9, fallen)) - 0.05 * uSurge;
+  open += front * 0.26 + thin * 0.10 - veil * 0.10;
+  float cover = smoothstep(open, open + mix(0.34, 0.5, fallen), thick);
 
-  // Edges meander and fray into strands as the curtain falls and spreads.
-  float halfW = vEdge.y * (1.0 + warp * 0.35 * sFrac);
-  float edgeDist = halfW - abs(across);
-  float fray = (0.05 + 1.1 * smoothstep(0.0, 0.7, sFrac) + 0.6 * foot) * (kind > 2.5 ? 0.45 : 1.0) * clamp(vEdge.y, 0.2, 1.0);
-  float edge = smoothstep(0.0, fray, edgeDist - (grain - 0.5) * fray * 1.2 - (1.0 - streak) * fray * 0.6 - (1.0 - clump) * fray * 0.6 * sFrac);
+  // Edges meander, fray into threads and dissolve lower down.
+  float halfW = vEdge.y * (1.0 + (swell.a - 0.5) * 0.3 * fallen);
+  float ragged = (0.12 + 0.95 * smoothstep(0.0, 0.8, fallen)) * clamp(vEdge.y * 0.75, 0.10, 1.35);
+  float inside = halfW - abs(across) - (1.0 - packets) * ragged * 0.42 - (1.0 - body) * ragged * 0.42;
+  cover *= smoothstep(0.0, ragged * 0.8, inside + ragged * 0.30);
 
-  // Water spreads and thins as it falls; thin areas open into gaps.
-  float thin = sFrac * 0.3 * (1.0 - foot);
-  float body;
-  if (kind < 0.5) body = smoothstep(0.1 + thin, 0.6 + thin, thick) * smoothstep(0.6, 3.0, s);
-  else if (kind < 1.5) body = smoothstep(0.08 + thin, 0.55 + thin, thick) + 0.3 * foot;
-  else if (kind < 2.5) body = smoothstep(0.55, 0.85, thick + (clump - 0.5) * 0.4) * smoothstep(1.5, 4.5, s);
-  else body = smoothstep(0.35, 0.7, streak) * mix(1.0, smoothstep(0.4, 0.65, clump), smoothstep(0.3, 0.8, sFrac));
-  body = clamp(body, 0.0, 1.0);
+  // Volume: dense cords shade what lies behind them, seen from the sun's side.
+  float relief = clamp((body - towardSun) * 2.6, -0.5, 0.5);
+  float curve = clamp(across / max(halfW, 0.05), -1.0, 1.0);
+  vec3 side = normalize(cross(vec3(0.0, 1.0, 0.0), vOut));
+  vec3 n = normalize(vOut + side * (curve * 0.55 + relief * 0.7) + vec3(0.0, 0.35 * exp(-s * 1.1) + 0.12, 0.0));
+  float sun = clamp((dot(n, uToSun) + 0.35) / 1.35, 0.0, 1.0);
+  float depthShade = mix(0.16, 1.0, smoothstep(0.22, 0.95, thick + relief * 0.35)) * (0.66 + 0.62 * packets);
+  vec3 lit = uSunColor * sun * depthShade + uSkyColor * (0.45 + 0.5 * depthShade);
+  // The deep veil sits in the shade of the water in front of it.
+  lit *= mix(1.0, 0.5, veil) * (0.93 + 0.12 * uSurge);
 
-  // Curtain normal: rounded across its width, tipped up where the tongue bends
-  // over the lip, with relief from the cords themselves.
-  float bend = clamp(across / max(halfW, 0.05), -1.0, 1.0) * 0.9;
-  float relief = clamp(dFdx(cords * 1.4 + streak) * 3.0, -0.7, 0.7);
-  vec3 n = normalize(vec3(sin(bend) + relief, 0.8 * exp(-s * 1.2), cos(bend)));
-  float ndl = dot(n, uToSun);
-  float wrap = clamp((ndl + 0.3) / 1.3, 0.0, 1.0);
-  vec3 white = uSunColor * wrap * (0.6 + 0.6 * clump * aer + 0.25 * cords) + uSkyColor * (0.42 + 0.3 * n.y);
-  // Thin water scatters less: gaps between cords and frayed edges read greyer.
-  white *= 0.35 + 0.65 * body;
-  if (kind < 0.5) white *= 0.6;
-  white *= 0.9 + 0.15 * uSurge;
-
-  // Glassy tongue: dark transmitted water with the sky mirrored in its curve.
+  // The smooth tongue: dark clear water over stone, the sky bent in its curve.
   vec3 V = normalize(cameraPosition - vWorld);
-  float fres = 0.02 + 0.98 * pow(1.0 - abs(dot(n, V)), 5.0);
-  vec3 R = reflect(-V, n);
-  vec3 sky = mix(vec3(1.15, 1.25, 1.25), vec3(0.45, 0.7, 1.0), clamp(R.y, 0.0, 1.0)) * 1.2;
-  vec3 glass = vec3(0.045, 0.07, 0.05) * (0.5 + streak) + sky * (fres * 0.8 + 0.06 * streak * streak);
-  glass += uSunColor * pow(max(dot(R, uToSun), 0.0), 40.0) * 0.8 * streak;
-  // The rounded rim of the lip catches the sky.
-  glass += sky * 0.4 * exp(-s * 8.0);
-  // Only the main curtain and the jets pour over the rim as a glassy tongue;
-  // the veil and strands form below it.
-  float glassAlpha = (kind > 0.5 && kind < 1.5) || kind > 2.5 ? 0.45 + 0.35 * streak : 0.0;
+  float fres = 0.03 + 0.97 * pow(1.0 - abs(dot(n, V)), 5.0);
+  vec3 glass = vec3(0.045, 0.075, 0.062) * (0.6 + a.r) + uSkyColor * (0.34 * smoothstep(0.42, 0.9, a.r + b.b * 0.25) + fres * 0.9 + 0.55 * exp(-s * 5.0));
+  glass += uSunColor * 0.8 * pow(max(dot(reflect(-V, n), uToSun), 0.0), 26.0) * a.r;
+  float glassAlpha = (1.0 - front) * (1.0 - veil) * (0.62 + 0.3 * a.r) * smoothstep(0.0, 0.25, halfW - abs(across));
 
-  vec3 color = mix(glass, white, aer);
-  float alpha = mix(glassAlpha, body, aer) * edge * vSheet.y;
-  // Feather the lip line and the landing so neither ends in a hard edge.
-  alpha *= smoothstep(0.0, 0.1, s) * (1.0 - smoothstep(H - 0.5, H, s));
-  color = applyHaze(color, vWorld);
-  gl_FragColor = vec4(color, clamp(alpha, 0.0, 1.0));
+  vec3 color = mix(glass, lit, white);
+  float alpha = mix(glassAlpha, cover, white) * vSheet.y;
+  alpha *= smoothstep(-0.02, 0.10, s) * (1.0 - smoothstep(H - mix(0.9, 0.35, thin), H, s));
+  if (alpha < 0.004) discard;
+  gl_FragColor = vec4(applyHaze(color, vWorld), clamp(alpha, 0.0, 1.0));
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
 `;
 
-/** One merged mesh for every curtain, ordered back to front. Each column
- * starts at the lip above it and follows its own free-fall trajectory. */
-export function createFalls(sheets: FallShape[], textures: WaterfallTextures, uniforms: FlowUniforms) {
-  const positions: number[] = [], uvs: number[] = [], sheetData: number[] = [], edges: number[] = [], indices: number[] = [];
+/** One merged mesh for every curtain, ordered back to front, and where each sheet lands. */
+export function createFalls(sheets: FallShape[], wall: GorgeWall, maps: GorgeMaps, uniforms: FlowUniforms) {
+  const positions: number[] = [], sheetData: number[] = [], edges: number[] = [], flight: number[] = [], outs: number[] = [], indices: number[] = [];
+  const landings: THREE.Vector3[] = [];
+  const point = new THREE.Vector3(), normal = new THREE.Vector3();
   for (const sheet of sheets) {
-    const nominal = sheet.top - sheet.base;
-    const rows = Math.max(24, Math.min(120, Math.round(nominal * 5)));
-    const columns = sheet.kind === 3 ? 6 : sheet.kind === 0 ? 18 : 26;
-    const start = positions.length / 3;
+    const nominal = (sheet.top === 'rim' ? wall.rimAt(sheet.arc) : sheet.top) - sheet.base;
+    const rows = Math.max(28, Math.min(150, Math.round(nominal * 7))), columns = Math.max(6, Math.min(34, Math.round(sheet.width * 6)));
+    const start = positions.length / 3, landing = new THREE.Vector3();
+    // Fly every column first; then smooth across so the sheet never creases on a single stone.
+    const out: Float32Array[] = [], air: Float32Array[] = [], hit: Float32Array[] = [], tops: number[] = [];
+    for (let c = 0; c <= columns; c++) {
+      const u = c / columns - .5, lipArc = sheet.arc + u * sheet.width;
+      const top = sheet.top === 'rim' ? wall.rimAt(lipArc) + .05 : sheet.top, height = top - sheet.base, step = height / rows;
+      const o = new Float32Array(rows + 1), t = new Float32Array(rows + 1), h = new Float32Array(rows + 1);
+      let distance = wall.faceAt(lipArc, top - .05) + sheet.clear, away = sheet.throw, down = FALL_LIP_SPEED, clock = 0, broken = 0;
+      for (let r = 0; r <= rows; r++) {
+        const s = r * step, spread = 1 + sheet.spread * (r / rows);
+        o[r] = distance; t[r] = clock; h[r] = broken;
+        const dt = step / Math.max(.8, down);
+        clock += dt; down += FALL_GRAVITY * dt; distance += away * dt; away *= Math.exp(-dt * .35); broken *= Math.exp(-step * .55);
+        const rock = wall.faceAt(sheet.arc + u * sheet.width * spread + (sheet.drift ?? 0) * Math.pow(r / rows, 1.5), top - s - step) + sheet.clear;
+        if (rock > distance && s > .4) {
+          // Stone in the way: ride over it, lose speed, leave it thrown outward.
+          broken = Math.min(1, broken + (rock - distance) * 2.2 + .12); distance = rock;
+          away = Math.max(away, .55 + .25 * Math.min(4, down * .2)); down *= .9;
+        }
+      }
+      out.push(o); air.push(t); hit.push(h); tops.push(top);
+    }
+    const blur = (set: Float32Array[], c: number, r: number) => {
+      let sum = 0, weight = 0;
+      for (let i = -2; i <= 2; i++) { const k = c + i; if (k < 0 || k > columns) continue; const w = 3 - Math.abs(i); sum += set[k][r] * w; weight += w; }
+      return sum / weight;
+    };
     for (let r = 0; r <= rows; r++) {
       const v = r / rows;
       for (let c = 0; c <= columns; c++) {
-        const u = c / columns;
-        // Columns are laid out by their lip position, then spread as they fall.
-        const lipHalf = sheet.width * .5;
-        const lipX = sheet.x + (u - .5) * 2 * lipHalf;
-        const top = sheet.lip ? Math.min(sheet.top, sheet.lip(lipX)) : sheet.top;
-        const height = top - sheet.base;
-        const s = v * height;
-        const halfWidth = lipHalf * (1 + sheet.spread * v + .035 * Math.sin(v * 8.4 + sheet.seed));
-        const centre = sheet.x + Math.sin(v * 3.1 + sheet.seed) * .12 * v + (sheet.drift ?? 0) * Math.pow(v, 1.5);
-        const across = (u - .5) * 2 * halfWidth;
-        const lipZ = sheet.face ? sheet.face(lipX) : sheet.z;
-        // Parabolic throw off the lip, a rounded bulge across, slight ripples.
-        const bulge = Math.sin(Math.PI * u) * (.06 + .16 * v) * Math.min(1, sheet.width / 1.5);
-        positions.push(
-          centre + across + Math.sin(v * 43 + u * 19 + sheet.seed) * .02,
-          top - s,
-          lipZ + sheet.throw * timeOfFlight(s) + bulge + Math.sin(u * 11 + v * 3.5 + sheet.seed) * .07 * Math.sin(v * Math.PI),
-        );
-        uvs.push(u, v);
+        const u = c / columns - .5, height = tops[c] - sheet.base, s = v * height;
+        const width = sheet.width * (1 + sheet.spread * v), across = u * width;
+        const arc = sheet.arc + across + (sheet.drift ?? 0) * Math.pow(v, 1.5) + Math.sin(v * 3.1 + sheet.seed) * .14 * v;
+        // Smoothing never pulls the water back into the stone.
+        const distance = Math.max(blur(out, c, r), s > .4 ? wall.faceAt(arc, tops[c] - s) + .05 : -9);
+        wall.pointAt(arc, tops[c] - s, distance + Math.cos(Math.PI * u) * (.05 + .3 * v) * Math.min(1, sheet.width / 3), point);
+        wall.normalAt(arc, normal);
+        positions.push(point.x, point.y, point.z);
+        outs.push(normal.x, normal.y, normal.z);
         sheetData.push(sheet.seed, sheet.density, sheet.kind, nominal);
-        edges.push(across, halfWidth, s, height);
-        if (r < rows && c < columns) {
-          const a = start + r * (columns + 1) + c, b = a + columns + 1;
-          indices.push(a, a + 1, b, a + 1, b + 1, b);
-        }
+        edges.push(across, width / 2, s, height);
+        flight.push(blur(air, c, r), blur(hit, c, r));
+        if (r === rows) landing.add(point);
+        if (r < rows && c < columns) { const a = start + r * (columns + 1) + c, b = a + columns + 1; indices.push(a, a + 1, b, a + 1, b + 1, b); }
       }
     }
+    landings.push(landing.multiplyScalar(1 / (columns + 1)));
   }
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
-  geometry.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+  geometry.setAttribute('aOut', new THREE.Float32BufferAttribute(outs, 3));
   geometry.setAttribute('aSheet', new THREE.Float32BufferAttribute(sheetData, 4));
   geometry.setAttribute('aEdge', new THREE.Float32BufferAttribute(edges, 4));
+  geometry.setAttribute('aFlight', new THREE.Float32BufferAttribute(flight, 2));
   geometry.setIndex(indices);
   geometry.computeBoundingSphere();
   const material = new THREE.ShaderMaterial({
     name: 'WaterfallCurtain',
     uniforms: {
-      uTime: uniforms.time, uSurge: uniforms.surge, tFall: { value: textures.fall },
+      uTime: uniforms.time, uSurge: uniforms.surge, tFall: { value: maps.fall },
       uToSun: uniforms.toSun, uSunColor: uniforms.sunColor, uSkyColor: uniforms.skyColor,
       uFogColor: uniforms.fogColor, uFogDensity: uniforms.fogDensity,
     },
@@ -242,7 +239,16 @@ export function createFalls(sheets: FallShape[], textures: WaterfallTextures, un
   mesh.name = 'waterfall-curtains';
   mesh.renderOrder = 2;
   mesh.frustumCulled = false;
-  return mesh;
+  // Screen-space occlusion and mist read depth. Without this the ledges behind
+  // the main body would print their shade across the water in front of them.
+  const core = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+    name: 'WaterfallCore', colorWrite: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 8,
+    vertexShader: 'attribute vec4 aSheet, aEdge; varying vec4 vS, vE; void main(){vS=aSheet;vE=aEdge;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader: 'varying vec4 vS, vE; void main(){if(vS.z>.5||abs(vE.x)>vE.y*.86||vE.z<.4||vE.w-vE.z<.3)discard;gl_FragColor=vec4(0.);}',
+  }));
+  core.name = 'waterfall-core'; core.renderOrder = 1; core.frustumCulled = false; core.raycast = () => {};
+  mesh.add(core);
+  return { mesh, landings };
 }
 
 const SPRAY_VERTEX = /* glsl */ `
@@ -254,7 +260,7 @@ uniform float uSurge;
 uniform vec2 uViewport;
 uniform float uPixelScale;
 uniform vec3 uFoot;
-uniform vec3 uSideFoot;
+uniform vec3 uSideFeet[2];
 uniform vec3 uWind;
 uniform vec4 uFall;      // centre x, lip y, half width at the lip, drop height
 uniform vec2 uFallZ;     // z at the lip, horizontal speed off the lip
@@ -282,7 +288,7 @@ void main() {
     cyc = uTime / life + aSeed.y; k = floor(cyc); a = fract(cyc);
     float r1 = rnd(aSeed.z * 91.7 + k * 1.37), r2 = rnd(aSeed.w * 47.3 + k * 2.11);
     float r3 = rnd(aSeed.z * 13.1 + aSeed.w * 71.9 + k * 0.73), r4 = rnd(aSeed.x * 29.3 + k * 3.07), r5 = rnd(r1 * 7.7 + k * 0.31);
-    p0 = uFoot + vec3((r1 - 0.5) * 3.2, -0.2, (r2 - 0.5) * 0.7 + 0.15);
+    p0 = uFoot + vec3((r1 - 0.5) * uFall.z * 2.9, -0.2, (r2 - 0.5) * 1.1 + 0.25);
     float az = (r3 - 0.5) * 3.4;
     float speed = (1.0 + r4 * r4 * 5.0) * (0.8 + 0.35 * uSurge);
     float up = (2.5 + r5 * 7.0) * (0.78 + 0.4 * uSurge);
@@ -306,7 +312,7 @@ void main() {
     life = 0.5 + aSeed.x * 0.5;
     cyc = uTime / life + aSeed.y; k = floor(cyc); a = fract(cyc);
     float r1 = rnd(aSeed.z * 17.9 + k * 1.3), r2 = rnd(aSeed.w * 23.3 + k * 0.9), r3 = rnd(aSeed.x * 11.1 + k * 2.2);
-    p0 = uSideFoot + vec3((r1 - 0.5) * 0.4, 0.0, (r2 - 0.5) * 0.3);
+    p0 = (aSeed.y < 0.5 ? uSideFeet[0] : uSideFeet[1]) + vec3((r1 - 0.5) * 1.1, 0.05, (r2 - 0.5) * 0.5);
     float az = (r3 - 0.5) * 3.6;
     float speed = 0.4 + r2 * 1.3;
     v0 = vec3(sin(az) * speed, 1.0 + r1 * 1.8, cos(az) * speed * 0.6 + 0.2);
@@ -316,7 +322,7 @@ void main() {
     life = 4.5 + aSeed.x * 3.5;
     cyc = uTime / life + aSeed.y; k = floor(cyc); a = fract(cyc);
     float r1 = rnd(aSeed.z * 41.7 + k * 1.7), r2 = rnd(aSeed.w * 29.1 + k * 0.41), r3 = rnd(aSeed.x * 7.3 + k * 1.9);
-    p0 = uFoot + vec3((r1 - 0.5) * 5.0, 0.3 + r2 * 1.5, (r3 - 0.5) * 2.4 + 0.8);
+    p0 = uFoot + vec3((r1 - 0.5) * 8.0, 0.3 + r2 * 2.2, (r3 - 0.5) * 3.4 + 1.2);
     v0 = vec3(uWind.x + (r2 - 0.5) * 0.5, 0.55 + r1 * 0.6, uWind.z + 0.2);
     drag = 0.35; g = -0.15; size = 0.9 + aSeed.w * 0.7; bright = 0.55;
   }
@@ -364,10 +370,12 @@ void main() {
 }
 `;
 
+/** The main fall as the droplets see it: lip centre, half width, drop and outward speed. */
+export interface SprayFall { x: number; top: number; z: number; half: number; height: number; throw: number }
 export interface SprayCounts { plunge: number; edge: number; side: number; floating: number }
 
 /** Instanced, velocity-aligned droplet streaks; every position comes from the clock. */
-export function createSpray(counts: SprayCounts, fall: FallShape, uniforms: FlowUniforms, random: () => number) {
+export function createSpray(counts: SprayCounts, fall: SprayFall, uniforms: FlowUniforms, random: () => number) {
   const total = counts.plunge + counts.edge + counts.side + counts.floating;
   const geometry = new THREE.InstancedBufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
@@ -388,8 +396,8 @@ export function createSpray(counts: SprayCounts, fall: FallShape, uniforms: Flow
     name: 'WaterfallSpray',
     uniforms: {
       uTime: uniforms.time, uSurge: uniforms.surge, uViewport: uniforms.viewport, uPixelScale: { value: 1 },
-      uFoot: uniforms.foot, uSideFoot: uniforms.sideFoot, uWind: uniforms.wind,
-      uFall: { value: new THREE.Vector4(fall.x, fall.top, fall.width / 2, fall.top - fall.base) },
+      uFoot: uniforms.foot, uSideFeet: uniforms.sideFeet, uWind: uniforms.wind,
+      uFall: { value: new THREE.Vector4(fall.x, fall.top, fall.half, fall.height) },
       uFallZ: { value: new THREE.Vector2(fall.z, fall.throw) },
       uSunColor: uniforms.sunColor, uSkyColor: uniforms.skyColor,
     },
@@ -411,7 +419,7 @@ attribute float aKind;
 uniform float uTime;
 uniform float uSurge;
 uniform vec3 uFoot;
-uniform vec3 uSideFoot;
+uniform vec3 uSideFeet[2];
 uniform vec3 uWind;
 varying vec2 vQuad;
 varying vec2 vRot;
@@ -427,7 +435,7 @@ void main() {
   float k = floor(cyc), a = fract(cyc);
   float r1 = rnd(aSeed.z * 31.1 + k * 1.9), r2 = rnd(aSeed.w * 17.3 + k * 0.7), r3 = rnd(aSeed.x * 53.7 + k * 2.3);
   float t = a * life;
-  vec3 foot = mix(uFoot, uSideFoot, side);
+  vec3 foot = mix(uFoot, aSeed.y < 0.5 ? uSideFeet[0] : uSideFeet[1], side);
   vec3 c = foot + vec3((r1 - 0.5) * 8.0, 0.1 + r2 * 0.5, r3 * 2.2 + 0.2) * vec3(scale, 1.0, scale);
   // Buoyant billows: a quick rise that slows, spreading and leaning downwind.
   c.y += (0.55 + r3 * 0.85) * (1.0 - exp(-t * 0.45)) / 0.45 * mix(1.0, 0.5, side);
@@ -500,9 +508,9 @@ export function createMist(counts: { plunge: number; side: number }, textures: W
   const material = new THREE.ShaderMaterial({
     name: 'WaterfallMist',
     uniforms: {
-      uTime: uniforms.time, uSurge: uniforms.surge, uFoot: uniforms.foot, uSideFoot: uniforms.sideFoot, uWind: uniforms.wind,
+      uTime: uniforms.time, uSurge: uniforms.surge, uFoot: uniforms.foot, uSideFeet: uniforms.sideFeet, uWind: uniforms.wind,
       tPuff: { value: textures.puff }, uToSun: uniforms.toSun, uSunColor: uniforms.sunColor, uSkyColor: uniforms.skyColor,
-      uWaterY: { value: waterY }, uOpacity: { value: .035 }, uFogColor: uniforms.fogColor, uFogDensity: uniforms.fogDensity,
+      uWaterY: { value: waterY }, uOpacity: { value: .05 }, uFogColor: uniforms.fogColor, uFogDensity: uniforms.fogDensity,
     },
     vertexShader: MIST_VERTEX, fragmentShader: MIST_FRAGMENT,
     transparent: true, depthWrite: false,

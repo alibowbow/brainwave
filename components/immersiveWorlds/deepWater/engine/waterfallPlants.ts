@@ -13,6 +13,8 @@ import { groundHeight, LIP, type GorgeWall } from './waterfallTerrain';
 
 const CELL = { shrub: 0, vine: 1, fern: 2, grass: 3 } as const;
 const ATLAS = 1024;
+/** Where the viewer sits; looking around turns the head but never moves the seat far. */
+const SEAT = new THREE.Vector3(0, 2.1, 8.5);
 
 /** Collects folded blades: two strips either side of a raised midrib. */
 class Blades {
@@ -90,11 +92,14 @@ function frond(blades: Blades, base: THREE.Vector3, heading: THREE.Vector3, faci
 function atlasGeometry() {
   const random = seeded(7717), view = new THREE.Vector3(0, 0, 1), blades = new Blades();
   const cell = (index: number, x: number, y: number, z = 0) => new THREE.Vector3((index % 2) * 2 - 1 + x, (index >> 1) * 2 - 1 + y, z);
-  // Broadleaf spray: leaves radiate from a few twigs, nearer ones brighter.
+  // Broadleaf spray: twigs of uneven reach, so its outline is ragged with sky
+  // between the tips instead of a disc; nearer leaves are brighter.
+  const twigs = Array.from({ length: 11 }, (_, i) => ({ angle: (i + (random() - .5) * .8) / 11 * 6.283, reach: .46 + random() * .38 }));
   for (let i = 0; i < 460; i++) {
-    const angle = random() * 6.283, r = Math.pow(random(), .62) * .74, z = -.5 + i / 460;
-    const at = cell(CELL.shrub, Math.cos(angle) * r, Math.sin(angle) * r * .92, z);
-    const direction = new THREE.Vector3(Math.cos(angle) + (random() - .5) * 1.5, Math.sin(angle) + (random() - .5) * 1.5 + .15, 0);
+    const twig = twigs[i % twigs.length], along = Math.pow(random(), .7) * twig.reach, off = (random() - .5) * (.40 - .30 * along / twig.reach), z = -.5 + i / 460;
+    const dx = Math.cos(twig.angle), dy = Math.sin(twig.angle);
+    const at = cell(CELL.shrub, dx * along - dy * off, dy * along + dx * off, z);
+    const direction = new THREE.Vector3(dx + (random() - .5) * 1.5, dy + (random() - .5) * 1.5 + .15, 0);
     const facing = new THREE.Vector3((random() - .5) * 1.3, .35 + random() * .5, 1);
     const size = .095 + random() * .075;
     blades.blade(at, direction, facing, size, size * .58, .12, leafColor(random, random() < .1 ? 1 : 0, 0.25 * (.42 + .75 * (z + .5))), 4, 0, .74);
@@ -200,11 +205,14 @@ export function createPlants(wall: GorgeWall, maps: PlantMaps, time: { value: nu
       const outward = new THREE.Vector3(Math.cos(a) * r, y, Math.sin(a) * r);
       const reach = (.62 + .38 * Math.sqrt(random())) * (1 + noise3(outward.x * 1.7 + centre.x, outward.y * 1.7, outward.z * 1.7 + centre.z) * .34);
       const at = centre.clone().add(outward.clone().multiply(radius).multiplyScalar(reach));
-      const n = outward.clone().add(new THREE.Vector3(range(-.5, .5), range(-.1, .5), range(-.2, .8))).normalize();
+      // Sprays lean toward the seat: one seen edge-on at the skyline would read as a floating plate.
+      const n = SEAT.clone().sub(at).normalize().addScaledVector(outward, .42).add(new THREE.Vector3(range(-.3, .3), range(-.3, .3), range(-.3, .3))).normalize();
       const right = new THREE.Vector3().crossVectors(up, n).normalize().applyAxisAngle(n, random() * 6.283), size = card * range(.75, 1.25);
       cards.push({ at, right, up: new THREE.Vector3().crossVectors(n, right), size: [size, size], cell: CELL.shrub, outward: outward.clone().addScaledVector(up, .25).normalize(), shade: (.5 + .5 * THREE.MathUtils.smoothstep(y + reach * .35, -.9, .95)) * range(.85, 1.12), warm: warm + random() * .25, sway: .05 });
     }
   }
+  /** A low bush: a small dome of sprays resting on the ground. */
+  const bush = (at: THREE.Vector3, width: number, height: number, count = 9) => crown(at.clone().addScaledVector(up, height * .40), new THREE.Vector3(width * .42, height * .42, width * .42), count, Math.min(width, height) * .74, random() * .4);
 
   const trunks: { base: THREE.Vector3; top: THREE.Vector3; radius: number }[] = [];
   let sinceTree = 0;
@@ -213,8 +221,9 @@ export function createPlants(wall: GorgeWall, maps: PlantMaps, time: { value: nu
     if (near < .5) return;
     const back = (distance: number, lift: number) => edge.position.clone().addScaledVector(edge.normal, -distance).addScaledVector(up, lift);
     // Undergrowth spills over the edge; creepers hang from it.
-    clump(back(.1, -.25), edge.normal, range(1.3, 2.2), range(1.0, 1.9), random() < .7 ? CELL.shrub : CELL.fern, .95, 2, .03);
-    if (i % 2) clump(back(1.1, .55), edge.normal, range(1.6, 2.6), range(1.5, 2.5), CELL.shrub, .9, 2, .03);
+    if (random() < .7) bush(back(.1, -.35), range(1.3, 2.2), range(1.0, 1.9));
+    else clump(back(.1, -.25), edge.normal, range(1.3, 2.2), range(1.0, 1.9), CELL.fern, .95, 2, .03);
+    if (i % 2) bush(back(1.1, .45), range(1.6, 2.6), range(1.5, 2.5), 11);
     if (random() < .42) {
       const width = range(1.1, 2.3), length = range(2.0, 4.9);
       cards.push({ at: back(-.32, .1 - length / 2), right: new THREE.Vector3().crossVectors(up, edge.normal).normalize(), up: up.clone(), size: [width, length], cell: CELL.vine, outward: edge.normal.clone().addScaledVector(up, .5).normalize(), shade: range(.75, 1.05), warm: random() * .5, sway: -.05 });
@@ -242,7 +251,8 @@ export function createPlants(wall: GorgeWall, maps: PlantMaps, time: { value: nu
     const away = ledge.position.distanceTo(new THREE.Vector3(LIP.x, ledge.position.y, -24.5));
     if (away < 3.7 || random() > .85) continue;
     const pick = random(), size = Math.min(1.7, .5 + ledge.depth * .85) * range(.75, 1.25);
-    clump(ledge.position, ledge.normal, size * 1.35, size, pick < .4 ? CELL.fern : pick < .7 ? CELL.shrub : CELL.grass, range(.7, 1), 2);
+    if (pick >= .4 && pick < .7) bush(ledge.position, size * 1.2, size, 7);
+    else clump(ledge.position, ledge.normal, size * 1.35, size, pick < .4 ? CELL.fern : CELL.grass, range(.7, 1), 2);
     if (ledge.depth > .55 && random() < .3) { const length = range(1.0, 2.6); cards.push({ at: ledge.position.clone().addScaledVector(ledge.normal, .16).addScaledVector(up, -length / 2 + .1), right: new THREE.Vector3().crossVectors(up, ledge.normal).normalize(), up: up.clone(), size: [range(.7, 1.5), length], cell: CELL.vine, outward: ledge.normal.clone().addScaledVector(up, .4).normalize(), shade: range(.65, .95), warm: random() * .4, sway: -.03 }); }
   }
   // Banks: denser away from the wash, never across the viewer's seat.
@@ -250,7 +260,9 @@ export function createPlants(wall: GorgeWall, maps: PlantMaps, time: { value: nu
     const x = range(-14.5, 15), z = range(-24, 8), y = groundHeight(x, z);
     if (y < .3 || Math.hypot(x, z - 8.4) < 4.4 || random() > THREE.MathUtils.smoothstep(y, .25, 1.2) * .62) continue;
     const pick = random(), size = pick < .45 ? range(.7, 1.45) : pick < .75 ? range(.5, 1.0) : range(.8, 1.7);
-    clump(new THREE.Vector3(x, y - .06, z), up, size * 1.3, size, pick < .45 ? CELL.fern : pick < .75 ? CELL.grass : CELL.shrub, range(.72, 1.02), 3);
+    const at = new THREE.Vector3(x, y - .06, z);
+    if (pick >= .75) bush(at, size * 1.35, size, 10);
+    else clump(at, up, size * 1.3, size, pick < .45 ? CELL.fern : CELL.grass, range(.72, 1.02), 3);
   }
 
   const geometry = new THREE.PlaneGeometry(1, 1, 1, 2);
@@ -300,7 +312,7 @@ reflectedLight.directDiffuse *= vShade;
 // Thin leaves pass sunlight on: yellow-green, strongest looking toward the light.
 reflectedLight.directDiffuse += reflectedLight.directDiffuse * vec3(0.55, 0.5, 0.1) * (1.0 - leaf.b);`);
   };
-  material.customProgramCacheKey = () => 'gorge-plants-v1';
+  material.customProgramCacheKey = () => 'gorge-plants-v2';
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, alphaTest: .42 });
   depth.onBeforeCompile = shader => {
     wind(shader);
@@ -315,7 +327,7 @@ reflectedLight.directDiffuse += reflectedLight.directDiffuse * vec3(0.55, 0.5, 0
   mesh.name = 'gorge-plants'; mesh.frustumCulled = false; mesh.raycast = () => {};
 
   // Trunks: plain tapered posts, seen only between crowns.
-  const wood = new THREE.InstancedMesh(new THREE.CylinderGeometry(.55, 1, 1, 7, 1), new THREE.MeshStandardMaterial({ color: '#4a4236', roughness: .95 }), trunks.length);
+  const wood = new THREE.InstancedMesh(new THREE.CylinderGeometry(.55, 1, 1, 7, 1), new THREE.MeshStandardMaterial({ color: '#332d24', roughness: .95 }), trunks.length);
   trunks.forEach(({ base, top, radius }, i) => {
     const axis = top.clone().sub(base), length = axis.length();
     wood.setMatrixAt(i, matrix.compose(base.clone().lerp(top, .5), new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()), new THREE.Vector3(radius, length, radius)));

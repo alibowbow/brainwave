@@ -193,6 +193,9 @@ export interface GlazeOptions {
   glow?: string;
   /** Extra GLSL after the material is set up, scaling `material.diffuseContribution` where no shadow map reaches. */
   shade?: string;
+  /** Uniforms that `shade` or `glow` read, and their GLSL declarations. */
+  uniforms?: Record<string, { value: unknown }>;
+  header?: string;
 }
 
 /** Fired stoneware glaze: speckles, pooled depth and a glassy clearcoat. */
@@ -202,6 +205,7 @@ export function createGlazeMaterial(color: THREE.ColorRepresentation, options: G
   return patchSurface(material, {
     key: `glaze|${o.key}`,
     objectSpace: true,
+    uniforms: o.uniforms, fragmentHeader: o.header,
     color: `
 vec3 glP = vSurface * ${glslFloat(o.scale)};
 float glFlow = bwFbm3(vec3(glP.x * 9.0, glP.y * 3.0, glP.z * 9.0));

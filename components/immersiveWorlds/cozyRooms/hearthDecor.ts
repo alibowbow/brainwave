@@ -263,7 +263,7 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
           a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
-        a *= 0.58 * smoothstep(0.5, 0.36, abs(p.x));
+        a *= 0.80 * smoothstep(0.5, 0.36, abs(p.x));
         gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

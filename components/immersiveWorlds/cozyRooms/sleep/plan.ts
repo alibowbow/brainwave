@@ -3,7 +3,7 @@ import * as THREE from 'three';
 /*
  * 수면 준비: measurements every part of the bedroom shares, and the window's
  * own shadow. The viewer leans against the headboard and looks down the bed
- * at a window over a lake. Metres; the window wall is at negative z.
+ * at a window over rice fields. Metres; the window wall is at negative z.
  */
 
 export const ROOM = { x0: -2.9, x1: 1.98, z0: -2.9, z1: 3.5, height: 3.02 } as const;

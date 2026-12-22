@@ -6,10 +6,12 @@ import { MOON_GATE, SHEER_Z, WIN, type GateUniforms } from './plan';
  * The sheer curtains. They hang in soft folds from the rod, breathe with the
  * night air, and part when asked. Drawn live: the window's bars and the
  * branch outside fall across them as moving shadow, and the thread count
- * along the line of sight decides how much of the lake still shows through.
+ * along the line of sight decides how much of the night still shows through.
  */
 
 const HEM = .03, TOP = 2.834, SIDE = { left: -1.27, right: .98 };
+/** Where the heavy curtains in front end. Behind them the sheers keep to themselves. */
+const DRAPE = { left: -1.12, right: .82 };
 
 const HANG = /* glsl */ `
 uniform vec2 uGap;
@@ -25,9 +27,14 @@ vec3 hang(float u, float v, float side) {
   float along = u + 0.02 * loose * sin(u * 9.0 + t * 0.7) ;
   float x = wall + span * along + sign(span) * loose * u * uBreeze * (0.1 * breath + 0.034 * ripple);
   float phase = u * 52.0 + 1.9 * sin(u * 7.0 + side) + 0.8 * sin(u * 17.0 + v * 1.8) * v + 0.22 * uBreeze * sin(t * 0.8 + u * 8.0) * v;
-  float deep = clamp(0.034 / (0.35 + abs(span)), 0.02, 0.042) * mix(0.3, 1.0, smoothstep(0.03, 0.22, v)) * (1.0 + 0.35 * sin(u * 23.0 + side * 3.0));
-  float z = ${SHEER_Z.toFixed(4)} + deep * sin(phase) + 0.25 * deep * sin(phase * 2.0 + v * 2.0) * v;
-  z += uBreeze * loose * (0.19 * breath * (0.25 + 0.75 * u) + 0.045 * ripple * (0.4 + u));
+  // Nothing swells into the heavy curtain hanging in front.
+  float clear = smoothstep(0.0, 0.32, side < 0.0 ? wall + span * u - ${DRAPE.left.toFixed(3)} : ${DRAPE.right.toFixed(3)} - wall - span * u);
+  float deep = clamp(0.028 / (0.35 + abs(span)), 0.018, 0.036) * mix(0.3, 1.0, smoothstep(0.03, 0.22, v)) * (1.0 + 0.35 * sin(u * 23.0 + side * 3.0)) * mix(0.7, 1.0, clear);
+  // Hanging loose, a fold stays shallow enough to be seen whole: one tucked behind another is a hard line that crawls. Gathered, they do tuck.
+  float quick = 52.0 + 13.3 * cos(u * 7.0 + side) + 13.6 * cos(u * 17.0 + v * 1.8) * v;
+  deep = min(deep, mix(9.0, 2.6, smoothstep(0.2, 0.42, abs(span))) * abs(span) / quick);
+  float z = ${SHEER_Z.toFixed(4)} + deep * sin(phase) + 0.18 * deep * sin(phase * 2.0 + v * 2.0) * v;
+  z += uBreeze * loose * clear * (0.19 * breath * (0.25 + 0.75 * u) + 0.045 * ripple * (0.4 + u));
   return vec3(x, mix(${TOP.toFixed(3)}, ${HEM.toFixed(3)}, v) + 0.018 * uBreeze * loose * breath * u, z);
 }`;
 
@@ -41,16 +48,25 @@ uniform vec3 uLampAt;
 varying vec3 vWorld;
 varying vec3 vN;
 varying vec2 vCloth;
+/** How much of a pattern survives once a pixel spans this many of its repeats. */
+float kept(float cycles) { return 1.0 - smoothstep(0.2, 0.55, cycles); }
+float thread(vec3 at, float cycles) { float k = kept(cycles); return k > 0.0 ? bwNoise(at) * k : 0.0; }
 void main() {
   vec3 n = vN / max(length(vN), 1e-4), v = normalize(cameraPosition - vWorld);
-  float facing = max(abs(dot(n, v)), 0.14);
+  float turned = dot(n, v), facing = sqrt(turned * turned + 0.075) * 0.965;
+  vec2 pixel = max(fwidth(vCloth), vec2(1e-5));
+  // Cloth ends over a pixel or two rather than in steps.
+  float rim = smoothstep(0.0, 1.6, min((1.0 - vCloth.x) / pixel.x, (1.0 - vCloth.y) / pixel.y));
   // Doubled where it is turned back and stitched.
-  float hem = max(smoothstep(0.968, 0.972, vCloth.y), smoothstep(0.978, 0.982, vCloth.x)) + smoothstep(0.024, 0.02, vCloth.y);
-  vec2 yarn = vCloth * vec2(900.0, 1500.0); float seen = 1.0 - smoothstep(0.3, 0.8, max(length(fwidth(yarn)), 1e-4));
-  float slub = bwNoise(vec3(vCloth.x * 700.0, vCloth.y * 9.0, 1.0)) * 0.5 + bwNoise(vec3(vCloth.x * 9.0, vCloth.y * 420.0, 2.0));
+  vec2 seam = max(pixel, vec2(0.002));
+  float hem = max(smoothstep(0.97 - seam.y, 0.97 + seam.y, vCloth.y), smoothstep(0.98 - seam.x, 0.98 + seam.x, vCloth.x)) + smoothstep(0.022 + seam.y, 0.022 - seam.y, vCloth.y);
+  // Threads finer than a pixel are left out: half seen, they would crawl as the cloth moves.
+  vec2 yarn = vCloth * vec2(900.0, 1500.0); float seen = kept(length(fwidth(yarn)));
+  float slub = 0.5 * thread(vec3(vCloth.x * 700.0, vCloth.y * 9.0, 1.0), pixel.x * 700.0) + thread(vec3(vCloth.x * 9.0, vCloth.y * 420.0, 2.0), pixel.y * 420.0)
+    + 0.9 * thread(vec3(vCloth.x * 150.0, vCloth.y * 5.0, 3.0), pixel.x * 150.0) + 0.7 * thread(vec3(vCloth.x * 5.0, vCloth.y * 130.0, 4.0), pixel.y * 130.0);
   float weave = mix(0.0, (abs(fract(yarn.x) - 0.5) + abs(fract(yarn.y) - 0.5) - 0.5) * 0.5, seen);
   float bare = clamp(0.6 - 0.26 * clamp(hem, 0.0, 1.0) - 0.035 * slub + 0.2 * weave, 0.05, 0.95);
-  float through = exp(log(bare) / facing), cover = 1.0 - through;
+  float through = exp(log(bare) / facing), cover = (1.0 - through) * rim;
   // The moon stands behind the cloth; the lamp in front of it.
   float gate = moonGate(vec3(vWorld.xy, ${(SHEER_Z - .012).toFixed(4)}));
   vec3 l = -MOON_TRAVEL; float glow = 0.35 + 0.65 * abs(dot(n, l));

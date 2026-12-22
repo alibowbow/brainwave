@@ -4,7 +4,7 @@ import type { WorldBuild } from './contracts';
 import { moonBeam, motes } from './sleep/air';
 import { makeBed } from './sleep/bedding';
 import { buildBedFrame, buildChair, buildRoom, buildTable, growPlant, hangCurtains, hangPicture, layRug, type Add } from './sleep/furnish';
-import { createLakeView } from './sleep/lakeView';
+import { createFieldView } from './sleep/fieldView';
 import { BED, MOON_GATE, MOON_SEEN, MOON_TRAVEL, ROOM, SHEER_Z, type GateUniforms } from './sleep/plan';
 import { LAMP_COLOUR, MOON_COLOUR, planLights, type Block } from './sleep/roomLights';
 import { GAP, hangSheers } from './sleep/sheers';
@@ -14,10 +14,10 @@ import { lampShade, lampShape, LAMP, setTable, steam } from './sleep/tabletop';
 /*
  * 수면 준비: the last quiet minutes before sleep. Seen from the pillow: a
  * quilt someone has just climbed under, a lamp and a cup of tea at the
- * bedside, moonlight through sheer curtains, and a lake beyond the window.
+ * bedside, moonlight through sheer curtains, and rice fields beyond the window.
  *
  * The room's light is worked out once on the way in (sleep/stillRoom.ts); the
- * curtains, moonbeam, steam, clouds, water and branch move every frame.
+ * curtains, moonbeam, steam, clouds, wind, fireflies and branch move every frame.
  * Tap the lamp to dim it, the curtains to part them.
  */
 
@@ -53,9 +53,9 @@ export function createSleepRoomWorld(): WorldBuild {
   const gate: GateUniforms = { uGap: { value: GAP.rest.clone() }, tBranch: { value: null }, uSway: { value: new THREE.Vector2() } };
   const moonLight = { value: new THREE.Color() }, nightLight = { value: new THREE.Color() }, lampLight = { value: new THREE.Color() }, lampAt = { value: new THREE.Vector3() };
   const moonAt = { value: new THREE.Vector2(MOON_SEEN.x, MOON_SEEN.y) }, pixel = { value: 900 };
-  const lake = createLakeView({ uTime: time, uMoon: moonLight, uMoonAt: moonAt, uLamp: level });
-  gate.tBranch.value = lake.shadow;
-  scene.add(lake.group);
+  const fields = createFieldView({ uTime: time, uMoon: moonLight, uMoonAt: moonAt, uLamp: level, uPixel: pixel });
+  gate.tBranch.value = fields.shadow;
+  scene.add(fields.group);
   scene.add(hangSheers({ ...gate, uTime: time, uBreeze: { value: 1 }, uMoon: moonLight, uNight: nightLight, uLamp: lampLight, uLampAt: lampAt }));
   const bedside = new THREE.Group(), lamp = lampShade(level);
   lamp.group.position.set(LAMP.x, LAMP.bottom, LAMP.z);
@@ -87,7 +87,7 @@ export function createSleepRoomWorld(): WorldBuild {
     const canvas = renderer.getDrawingBufferSize(new THREE.Vector2()), width = target?.width ?? canvas.x, height = target?.height ?? canvas.y;
     still.face(eye, width, height);
     pixel.value = height * camera.projectionMatrix.elements[5] * .5;
-    lake.castShadow(renderer);
+    fields.castShadow(renderer);
   };
 
   // Without float pictures the room keeps ordinary lights.
@@ -129,7 +129,7 @@ export function createSleepRoomWorld(): WorldBuild {
     createVolume: () => moonBeam(beamUniforms),
     prepare(renderer) {
       if (!supportsHdrTargets(renderer)) lightPlainly();
-      lake.prepare(renderer);
+      fields.prepare(renderer);
     },
     setPostActive(active) { thinner = !active; },
     settle(renderer, width, height) {
@@ -156,7 +156,7 @@ export function createSleepRoomWorld(): WorldBuild {
       return null;
     },
     dispose() {
-      still.dispose(); lake.dispose(); unseen.dispose();
+      still.dispose(); fields.dispose(); unseen.dispose();
       const materials = new Set<THREE.Material>();
       room.traverse(object => { const mesh = object as THREE.Mesh; if (mesh.isMesh) { mesh.geometry.dispose(); materials.add(mesh.material as THREE.Material); } });
       materials.forEach(material => {

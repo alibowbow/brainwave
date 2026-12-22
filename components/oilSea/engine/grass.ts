@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { CLOUD_SHADOW_GLSL } from './clouds';
 import { bleed, Raster } from './raster';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
+import { inFront, STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
 import { CAMERA, coastDistance, fbm2, headlandFall, terrainHeight } from './world';
 
@@ -22,7 +23,7 @@ const TUFT_KINDS = 3;
  * from blade, even blurred at a distance, and blue over green tells a
  * centre from its petals).
  */
-function drawTufts(size: number) {
+export function drawTufts(size: number) {
   const tiles = TUFT_KINDS * 2;
   const canvas = document.createElement('canvas');
   canvas.width = size * tiles;
@@ -156,19 +157,13 @@ function drawTufts(size: number) {
   return texture;
 }
 
-/**
- * Gusts sweeping over the headland: bands of stronger wind, broad across
- * the wind and narrow along it, travelling with it (the way the grass is
- * blown, to the left of the view). 0 in the steady breeze, up to 1 in the
- * heart of a gust. Needs NOISE_GLSL and uTime; right is the view's right.
- */
-const GUST_GLSL = /* glsl */ `
-float gustAt(vec2 p, vec3 right) {
-  vec2 wind = -normalize(right.xz);
-  vec2 at = p - wind * uTime * 7.0;
-  return smoothstep(0.5, 0.82, vnoise(vec2(dot(at, wind) * 0.07, dot(at, vec2(-wind.y, wind.x)) * 0.03)));
+export interface GrassOptions {
+  count: number;
+  /** Drawn every frame and bent by the wind, near the viewer; otherwise drawn once into the kept picture. */
+  live?: boolean;
+  /** Edges smoothed by the screen's own multisampling. */
+  smooth?: boolean;
 }
-`;
 
 /**
  * Long grass on the headland, in clumps: each clump a few cards of the drawn
@@ -176,15 +171,16 @@ float gustAt(vec2 p, vec3 right) {
  * or deep or sunny green from one clump to the next, shaded in pockets, with
  * drifts of wild flowers. The sun shines through the tips.
  */
-export function createGrass(sunDirection: THREE.Vector3, count: number) {
-  const texture = drawTufts(512);
+export function createGrass(sunDirection: THREE.Vector3, noise: THREE.Texture, texture: THREE.Texture, { count, live = false, smooth = false }: GrassOptions) {
   const card = new THREE.PlaneGeometry(1, 1, 1, 3);
   card.translate(0, 0.5, 0);
   const material = new THREE.ShaderMaterial({
     uniforms: {
       tTuft: { value: texture },
+      tNoise: { value: noise },
       uSunDir: { value: sunDirection },
       uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
     },
     vertexShader: /* glsl */ `
@@ -193,16 +189,15 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
       varying vec2 vUv;
       varying vec4 vTint;
       varying float vKind;
-      varying float vSunlit;
       varying float vSweep;
       varying vec3 vLight;
       varying float vThrough;
       varying vec4 vHaze;
+      varying vec3 vWorld;
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
       ${CLOUD_SHADOW_GLSL}
-      ${GUST_GLSL}
       void main() {
         vUv = vec2((aBloom.y + uv.x) / ${(TUFT_KINDS * 2).toFixed(1)}, uv.y);
         vKind = aBloom.x;
@@ -211,18 +206,24 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
         float bend = uv.y * uv.y;
         float gust = sin(uTime * 1.3 + world.x * 0.15 + world.z * 0.11) * 0.6 + sin(uTime * 2.7 + world.x * 0.4) * 0.25;
         // Now and then a gust sweeps over, bending the blades further and flatter.
-        float sweep = gustAt(world.xz, right);
+        #ifdef LIVE
+        float sweep = gustAt(world.xz);
+        float sunlit = 1.0 - 0.18 * cloudShadow(world.xz);
+        #else
+        float sweep = 0.0;
+        float sunlit = 1.0;
+        #endif
         world.xyz -= right * (0.1 + 0.12 * gust + 0.3 * sweep) * bend * aTint.w;
         world.y -= 0.12 * sweep * bend * aTint.w;
         vSweep = sweep;
         // Light, air and the swathes of sun hardly change across a card, so
         // they are worked out here rather than for every pixel of it.
-        vSunlit = cloudSun(world.xyz);
-        vLight = lightGround(vec3(1.0), vec3(0.0, 1.0, 0.0), 0.85 * vSunlit);
-        vThrough = pow(max(dot(normalize(cameraPosition - world.xyz), -uSunDir) * 0.5 + 0.5, 0.0), 3.0) * vSunlit;
+        vWorld = world.xyz;
+        vLight = lightGround(vec3(1.0), vec3(0.0, 1.0, 0.0), 0.9 * sunlit);
+        vThrough = pow(max(dot(normalize(cameraPosition - world.xyz), -uSunDir) * 0.5 + 0.5, 0.0), 3.0) * sunlit;
         vHaze = hazeAt(world.xyz, cameraPosition);
         // Swathes where the sun comes through, and where it does not.
-        vTint = vec4(aTint.rgb * mix(0.8, 1.22, smoothstep(0.32, 0.6, fbm3(world.xz * 0.03 + 9.0))), aTint.w);
+        vTint = vec4(aTint.rgb * mix(vec3(0.76, 0.9, 0.84), vec3(1.2, 1.08, 0.88), smoothstep(0.38, 0.5, fbm3(world.xz * 0.03 + 9.0))), aTint.w);
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
@@ -231,18 +232,19 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
       varying vec2 vUv;
       varying vec4 vTint;
       varying float vKind;
-      varying float vSunlit;
       varying float vSweep;
       varying vec3 vLight;
       varying float vThrough;
       varying vec4 vHaze;
+      varying vec3 vWorld;
+      ${STYLE_GLSL}
       // Petals and centre of each kind: daisy, buttercup, poppy, cornflower, thrift.
       vec3 petalColour(float kind) {
-        if (kind < 0.5) return vec3(0.97, 0.97, 0.92);
-        if (kind < 1.5) return vec3(1.0, 0.82, 0.12);
-        if (kind < 2.5) return vec3(0.88, 0.14, 0.07);
-        if (kind < 3.5) return vec3(0.36, 0.48, 0.95);
-        return vec3(0.95, 0.56, 0.72);
+        if (kind < 0.5) return vec3(1.0, 1.0, 0.98);
+        if (kind < 1.5) return vec3(1.0, 0.86, 0.16);
+        if (kind < 2.5) return vec3(1.0, 0.3, 0.26);
+        if (kind < 3.5) return vec3(0.36, 0.56, 1.0);
+        return vec3(1.0, 0.56, 0.76);
       }
       vec3 centreColour(float kind) {
         if (kind < 0.5) return vec3(1.0, 0.76, 0.1);
@@ -253,30 +255,51 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
       }
       void main() {
         vec4 tuft = texture2D(tTuft, vUv);
+        // Its foot ends blade by blade, not in a straight cut, and so runs into the meadow behind it.
+        float jag = abs(fract(vUv.x * 211.0) - 0.5) + 0.5 * abs(fract(vUv.x * 83.0) - 0.5);
+        if (vUv.y < 0.42 * jag) discard;
+        #ifdef ALPHA_TO_COVERAGE
+        float cover = clamp((tuft.a - 0.45) / max(fwidth(tuft.a), 1e-3) + 0.5, 0.0, 1.0);
+        cover *= smoothstep(0.02, 0.24, vUv.y);
+        if (cover < 0.02) discard;
+        #else
+        const float cover = 1.0;
         if (tuft.a < 0.45) discard;
+        #endif
         // Where the blades only partly cover a texel (their edges, and the
         // whole tuft seen from afar) the gaps between them are in shadow.
-        vec3 albedo = tuft.rgb * vTint.rgb * mix(0.68, 1.0, smoothstep(0.45, 0.95, tuft.a));
+        vec3 albedo = tuft.rgb * vec3(0.98, 0.98, 1.0) * vTint.rgb * mix(0.78, 1.0, smoothstep(0.45, 0.95, tuft.a)) + vec3(0.0, 0.03, 0.02);
+        #ifdef LIVE
+        // Its foot takes the meadow's own green, so it grows out of what lies behind it.
+        albedo = mix(vec3(0.3, 0.54, 0.2) * vTint.rgb, albedo, smoothstep(0.1, 0.62, vUv.y));
+        #endif
         // The sun shines through the tips.
-        vec3 col = albedo * vLight + albedo * vec3(0.8, 1.0, 0.5) * vThrough * vUv.y * 0.9;
+        vec3 col = albedo * vLight + albedo * vec3(1.15, 0.9, 0.4) * vThrough * vUv.y * 0.8;
         col *= 0.72 + 0.28 * vUv.y;
         // Laid over by a gust, the blades turn their paler, glossier side up.
-        col = mix(col, col * 1.2 + vec3(0.035, 0.045, 0.03) * vSunlit, vSweep * smoothstep(0.15, 0.9, vUv.y));
+        col = mix(col, col * 1.18 + vec3(0.05, 0.07, 0.02), vSweep * smoothstep(0.15, 0.9, vUv.y));
         // How much of this texel is flower head (the blades have little blue),
         // and how much of that is its centre (blue over green). The flowers
         // catch the sun like the grass, their petals glowing where it shines through.
         float petal = clamp((tuft.b - 0.46) / 0.4, 0.0, 1.0);
         if (petal > 0.0) {
           vec3 flower = mix(petalColour(vKind), centreColour(vKind), smoothstep(0.25, 0.75, tuft.b - tuft.g));
-          // The petals take the light but not the blue of the shade, so a daisy stays white.
-          vec3 petalLight = mix(vec3(dot(vLight, vec3(0.3333))), vLight, 0.55);
-          col = mix(col, flower * (petalLight * 0.8 + vThrough * 0.25), petal);
+          col = mix(col, flower * (vLight * 0.8 + vThrough * 0.25), petal);
         }
-        gl_FragColor = vec4(mix(col, vHaze.rgb, vHaze.a), 1.0);
+        #ifdef LIVE
+        gl_FragColor = vec4(anime(mix(col, vHaze.rgb, vHaze.a)), cover);
+        #else
+        gl_FragColor = still(mix(col, vHaze.rgb, vHaze.a), vWorld, GRASS);
+        #endif
       }
     `,
     side: THREE.DoubleSide,
   });
+  if (live) {
+    material.defines = smooth ? { LIVE: '', ALPHA_TO_COVERAGE: '' } : { LIVE: '' };
+    material.alphaToCoverage = smooth;
+    inFront(material);
+  }
   const mesh = new THREE.InstancedMesh(card, material, count);
   const tints = new Float32Array(count * 4);
   const blooms = new Float32Array(count * 2);
@@ -297,16 +320,17 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
     [0.84, 1.0, 0.92], // deep green
     [0.78, 0.9, 0.9], // in shadow: cool blue-green, not dark olive
   ];
-  let s = 12345;
+  let s = live ? 98765 : 12345;
   const rand = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+  const cardsPlaced: { far: number; matrix: THREE.Matrix4; tint: number[]; bloom: number[] }[] = [];
   let placed = 0;
   for (let tries = 0; placed < count && tries < count * 4; tries++) {
     // A clump somewhere on the part of the headland in view, however far a
     // drag turns it (narrow screens also see more of the slope below).
-    const distance = 5 + Math.pow(rand(), 0.8) * 175;
+    const distance = live ? 8 + Math.pow(rand(), 0.75) * 56 : 5 + Math.pow(rand(), 0.8) * 175;
     const bearing = -0.36 + rand() * 1.36;
     const cx = Math.sin(bearing) * distance;
     const cz = -Math.cos(bearing) * distance;
@@ -328,7 +352,7 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
     const kindOfTuft = roll < 0.45 ? 0 : roll < 0.8 ? 1 : 2;
     // Drifts of wild flowers, one kind to a drift.
     const bloom = fbm2(cx * 0.09 + 21.0, cz * 0.09, 3);
-    const flowering = rand() < (bloom - 0.36) * 3.5;
+    const flowering = rand() < (bloom - (live ? 0.32 : 0.35)) * 4;
     const drift = fbm2(cx * 0.012 + 5.0, cz * 0.012, 2);
     // Pink cushions of thrift along the cliff's edge and down its face.
     const edge = fall > 0.08 && fall < 0.75 && fbm2(cx * 0.05 + 2.0, cz * 0.05 + 8.0, 2) > 0.5;
@@ -344,13 +368,23 @@ export function createGrass(sunDirection: THREE.Vector3, count: number) {
       const height = clumpHeight * (0.7 + 0.5 * rand());
       scale.set(height * (1.1 + 0.5 * rand()), height, 1);
       matrix.compose(position, quaternion, scale);
-      mesh.setMatrixAt(placed, matrix);
       const shade = (pocket ? 0.74 : 0.86) + 0.3 * rand();
-      tints.set([tint[0] * shade, tint[1] * shade, tint[2] * shade, height], placed * 4);
-      blooms.set([flower, kindOfTuft * 2 + ((flowering || edge) && rand() < (edge ? 0.85 : 0.6) ? 1 : 0)], placed * 2);
+      cardsPlaced.push({
+        far: Math.hypot(x - CAMERA.x, z - CAMERA.z),
+        matrix: matrix.clone(),
+        tint: [tint[0] * shade, tint[1] * shade, tint[2] * shade, height],
+        bloom: [flower, kindOfTuft * 2 + ((flowering || edge) && rand() < (edge ? 0.85 : 0.6) ? 1 : 0)],
+      });
       placed++;
     }
   }
+  // Nearest first, so that what it hides behind it is not shaded.
+  if (live) cardsPlaced.sort((a, b) => a.far - b.far);
+  cardsPlaced.forEach((one, i) => {
+    mesh.setMatrixAt(i, one.matrix);
+    tints.set(one.tint, i * 4);
+    blooms.set(one.bloom, i * 2);
+  });
   card.setAttribute('aTint', new THREE.InstancedBufferAttribute(tints, 4));
   card.setAttribute('aBloom', new THREE.InstancedBufferAttribute(blooms, 2));
   mesh.count = placed;
@@ -390,25 +424,16 @@ export function createShrubs(sunDirection: THREE.Vector3, count: number) {
     uniforms: {
       tBush: { value: texture },
       uSunDir: { value: sunDirection },
-      uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
     },
     vertexShader: /* glsl */ `
-      uniform float uTime;
       varying vec2 vUv;
       varying vec3 vWorld;
-      varying float vSunlit;
-      ${NOISE_GLSL}
-      ${CLOUD_SHADOW_GLSL}
-      ${GUST_GLSL}
       void main() {
         vUv = uv;
         vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
-        float gust = sin(uTime * 1.1 + world.x * 0.12 + world.z * 0.09);
-        vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
-        world.xyz -= right * (0.06 * gust + 0.1 * gustAt(world.xz, right)) * uv.y;
         vWorld = world.xyz;
-        vSunlit = cloudSun(world.xyz);
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
@@ -416,18 +441,18 @@ export function createShrubs(sunDirection: THREE.Vector3, count: number) {
       uniform sampler2D tBush;
       varying vec2 vUv;
       varying vec3 vWorld;
-      varying float vSunlit;
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
+      ${STYLE_GLSL}
       void main() {
         vec4 bush = texture2D(tBush, vUv);
         if (bush.a < 0.5) discard;
-        vec3 albedo = bush.rgb * mix(vec3(0.85, 0.95, 0.85), vec3(1.08, 1.04, 0.86), vnoise(vWorld.xz * 0.2));
+        vec3 albedo = bush.rgb * mix(vec3(0.9, 1.18, 1.05), vec3(1.3, 1.36, 0.95), vnoise(vWorld.xz * 0.2)) + vec3(0.0, 0.03, 0.03);
         float through = pow(max(dot(normalize(cameraPosition - vWorld), -uSunDir) * 0.5 + 0.5, 0.0), 3.0);
-        vec3 col = lightGround(albedo, normalize(vec3(0.0, 1.0, 0.0) + (vUv.x - 0.5) * vec3(1.0, 0.0, 0.0)), (0.5 + 0.5 * vUv.y) * vSunlit);
-        col += albedo * vec3(0.8, 1.0, 0.5) * through * vUv.y * 0.6 * vSunlit;
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        vec3 col = lightGround(albedo, normalize(vec3(0.0, 1.0, 0.0) + (vUv.x - 0.5) * vec3(1.0, 0.0, 0.0)), 0.5 + 0.5 * vUv.y);
+        col += albedo * vec3(0.8, 1.0, 0.5) * through * vUv.y * 0.6;
+        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, GRASS);
       }
     `,
     side: THREE.DoubleSide,

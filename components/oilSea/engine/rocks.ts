@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CLOUD_SHADOW_GLSL } from './clouds';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
+import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
 import { CAMERA, headlandPoint, noise2, SLOPE_RUN, terrainHeight } from './world';
 
@@ -60,22 +60,17 @@ export function createRocks(sunDirection: THREE.Vector3, count: number) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: sunDirection },
-      uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
     },
     vertexShader: /* glsl */ `
-      uniform float uTime;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying vec3 vLocal;
       varying float vSeed;
-      varying float vSunlit;
-      ${NOISE_GLSL}
-      ${CLOUD_SHADOW_GLSL}
       void main() {
         vec4 world = modelMatrix * instanceMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
-        vSunlit = cloudSun(world.xyz);
         vLocal = position;
         vSeed = fract(instanceMatrix[3].x * 0.137 + instanceMatrix[3].z * 0.071);
         vNormal = normalize(mat3(modelMatrix) * mat3(instanceMatrix) * normal);
@@ -87,15 +82,16 @@ export function createRocks(sunDirection: THREE.Vector3, count: number) {
       varying vec3 vNormal;
       varying vec3 vLocal;
       varying float vSeed;
-      varying float vSunlit;
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
+      ${STYLE_GLSL}
       // The stone's relief, for the light to pick out: knobs and hollows, and finer pitting.
       float relief(vec2 q, float y) {
         return vnoise(q * 3.0 + y) * 0.6 + vnoise(q * 0.9 - y * 0.5) * 0.4 + 0.25 * vnoise(q * 11.0 + y * 4.0);
       }
       void main() {
+        if (vWorld.y < 0.0) discard;
         vec3 n = normalize(vNormal);
         // Patterns laid out in metres, whatever the rock's size.
         vec3 w = vWorld + vSeed * 31.0;
@@ -105,7 +101,7 @@ export function createRocks(sunDirection: THREE.Vector3, count: number) {
         float e = 0.04;
         vec2 slope = vec2(relief(w.xz + vec2(e, 0.0), w.y) - grain, relief(w.xz + vec2(0.0, e), w.y) - grain) / e;
         n = normalize(n - vec3(slope.x, 0.0, slope.y) * 0.12);
-        vec3 stone = mix(vec3(0.43, 0.42, 0.41), vec3(0.54, 0.5, 0.45), vSeed);
+        vec3 stone = mix(vec3(0.62, 0.6, 0.56), vec3(0.74, 0.68, 0.58), vSeed);
         vec3 albedo = stone * (0.78 + 0.3 * grain);
         // Its beds: faint bands across the rock, and a few cracks.
         float bed = vLocal.y * 14.0 + vLocal.x * 3.0 + vnoise(w.xz * 0.6) * 1.5;
@@ -116,8 +112,8 @@ export function createRocks(sunDirection: THREE.Vector3, count: number) {
         float top = smoothstep(0.4, 0.85, n.y);
         float green = smoothstep(0.52, 0.66, fbm3(w.xz * 1.1 + 9.0)) * top;
         float orange = smoothstep(0.6, 0.68, fbm3(w.xz * 2.2 + 3.0)) * top;
-        albedo = mix(albedo, vec3(0.58, 0.63, 0.5), green * 0.6);
-        albedo = mix(albedo, vec3(0.8, 0.57, 0.22), orange * 0.7);
+        albedo = mix(albedo, vec3(0.5, 0.74, 0.42), green * 0.7);
+        albedo = mix(albedo, vec3(0.95, 0.72, 0.36), orange * 0.45);
         // The splash zone: barnacles speckle the stone, and below them weed
         // hangs in dark olive strands; where the sea reaches it is wet and dark.
         float height = vWorld.y;
@@ -126,17 +122,17 @@ export function createRocks(sunDirection: THREE.Vector3, count: number) {
         albedo = mix(albedo, vec3(0.74, 0.72, 0.66), barnacle * 0.8);
         float strands = vnoise(vec2(w.x * 9.0 + w.z * 7.0, w.y * 1.6)) * 0.6 + vnoise(vec2(w.x * 21.0 - w.z * 5.0, w.y * 3.0)) * 0.4;
         float weed = smoothstep(1.1, 0.5, height) * smoothstep(0.35, 0.7, strands + 0.3 * vnoise(vWorld.xz * 2.0));
-        albedo = mix(albedo, vec3(0.15, 0.17, 0.08), weed * 0.85);
+        albedo = mix(albedo, vec3(0.1, 0.3, 0.2), weed * 0.7);
         float wet = smoothstep(2.0, 0.7, height);
         albedo *= 1.0 - 0.38 * wet;
-        vec3 col = lightGround(albedo, n, vSunlit);
+        vec3 col = lightGround(albedo, n, 1.0);
         // Wet stone gives back the sky and a glint of the sun.
         vec3 v = normalize(cameraPosition - vWorld);
         vec3 r = reflect(-v, n);
         float fresnel = 0.04 + 0.5 * pow(1.0 - max(dot(n, v), 0.0), 4.0);
         col = mix(col, skyLight(vec3(r.x, abs(r.y), r.z), 0.3), fresnel * wet * 0.6);
-        col += vec3(1.0, 0.97, 0.9) * pow(max(dot(r, uSunDir), 0.0), 60.0) * wet * vSunlit * 0.8;
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        col += vec3(1.0, 0.97, 0.9) * pow(max(dot(r, uSunDir), 0.0), 60.0) * wet * 0.8;
+        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, 40.0);
       }
     `,
   });

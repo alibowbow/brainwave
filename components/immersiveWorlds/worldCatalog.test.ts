@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { HOME_CATALOG } from '../app/HomeDashboard';
 import { AMBIENCE_PRESETS, NATURE_MIXES, PRESETS } from '../../types';
 import { sessionBackdropFor } from '../session/sessionBackdrop';
-import { isProtectedWorldId, isWorldId, PILOT_DIRECTORIES, WORLD_IDS, worldIdForCard, worldIdForSession } from './worldCatalog';
+import { isProtectedWorldId, isWorldId, PILOT_DIRECTORIES, WORLD_IDS, worldIdForCard, worldIdForSession, worldPreview } from './worldCatalog';
 
 describe('canonical immersive world mapping', () => {
   it('matches the exact 30 canonical IDs in the supplied implementation brief', () => {
@@ -30,6 +30,19 @@ describe('canonical immersive world mapping', () => {
     expect([...mapped].sort()).toEqual([...WORLD_IDS].sort());
     expect(WORLD_IDS.filter(isProtectedWorldId)).toEqual(['focus', 'amb:ocean_shore']);
     expect(WORLD_IDS.filter(id => !isProtectedWorldId(id))).toHaveLength(30);
+  });
+
+  it('ships a distinct compact frame for every card and never builds paths from custom IDs', () => {
+    const frames = WORLD_IDS.flatMap(id => [false, true].map(portrait => {
+      const bytes = readFileSync(new URL('../../public/' + worldPreview(id, portrait), import.meta.url));
+      expect(bytes.toString('ascii', 8, 12)).toBe('WEBP');
+      expect(bytes.length).toBeLessThan(150 * 1024);
+      expect(bytes.length).toBeGreaterThan(4000);
+      return bytes.toString('base64');
+    }));
+    expect(new Set(frames).size).toBe(WORLD_IDS.length * 2);
+    expect(worldPreview('user:../unknown')).toBeUndefined();
+    expect(worldPreview(undefined)).toBeUndefined();
   });
 
   it('keeps ordinary window/pebble/campfire cards distinct from the protected worlds', () => {

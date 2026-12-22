@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 export const pressSceneControl = (page, name, options) => sceneControlInput(page, name, { ...options, action: 'click' });
 export const hoverSceneControl = (page, name, options) => sceneControlInput(page, name, { ...options, action: 'hover' });
 
-async function sceneControlInput(page, name, { record = () => {}, action }) {
+async function sceneControlInput(page, name, { record = () => {}, action, waitForPanel }) {
   const started = Date.now(), deadline = started + 120_000; // Original action budget, never reset.
   const evidence = { name, action, input: `native Tab focus then native mouse ${action === 'hover' ? 'move only' : 'click'}`, focusTrace: [], status: 'running', actionBudgetMs: 120_000 };
   let cdp, primaryError;
@@ -111,6 +111,10 @@ async function sceneControlInput(page, name, { record = () => {}, action }) {
     } else {
       await bounded(() => page.mouse.click(target.point.x, target.point.y), remaining(), 'Native control click acknowledgement');
       evidence.clickAcknowledgedAfterMs = Date.now() - started;
+      // Opening a panel may resize and redraw a software WebGL canvas. Keep
+      // the event probe armed until the expected UI is ready, within the
+      // original action deadline, before the short CDP evidence read.
+      if (waitForPanel) await waitForPanel.locator.waitFor({ state: waitForPanel.state, timeout: remaining() });
     }
     remaining();
     evidence.events = await read(`window.__qaSceneControlClick?.events ?? []`);

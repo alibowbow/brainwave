@@ -1,0 +1,611 @@
+{
+  "verificationId": "f9bb22c4-24f0-4d99-a8e2-46659e96399a",
+  "startedAt": "2026-11-28T06:51:24.304Z",
+  "sourceCommit": "f9f2c43b4c49f1ac4d2b62145518bf7a5ec0fe8a",
+  "sourceTree": "70a7f1c89af80f94a47ba89745c6a73bf59655fe",
+  "uncommitted": false,
+  "targetPreference": "auto",
+  "bundle": "cafe-pilot-DGwiC4cN.mjs",
+  "bundleSha256": "8db99bdd1096b36481d253f8bb8461c29d64842710c3ffb50dd9de17e7fd803d",
+  "environmentSha256": "43bb5410f1ede07802bf3371ee2a9c3054abeaba1fb87eefb7bc992b1cac5d92",
+  "status": "passed",
+  "checks": [
+    "real WebGL scene (not fallback)",
+    "supported HalfFloat reflection, refraction and bokeh",
+    "all scene and shadow framebuffers complete before drawing",
+    "HDR path uses the generated cafe probe",
+    "HDR pipeline active (half-float, AO, depth volume, bloom)",
+    "actual GL target, cube face 4 and mip 1 restored",
+    "desktop: native canvas dimensions",
+    "fold-portrait: native canvas dimensions",
+    "fold-inner-portrait: native canvas dimensions",
+    "fold-landscape: native canvas dimensions",
+    "active=false freezes simulation",
+    "active=true advances actual rendered frames",
+    "rain/steam change real pixels",
+    "look drag turns the camera",
+    "release eases camera back",
+    "fullscreen moves same canvas",
+    "exit fullscreen returns same canvas",
+    "prefers-reduced-motion freezes simulation",
+    "application reduced-motion class freezes simulation",
+    "hidden visibility signal stops RAF",
+    "visible signal resumes",
+    "cup tap reaches optional callback",
+    "lamp tap reaches optional callback",
+    "window tap reaches optional callback",
+    "paused tap causes no scene reaction",
+    "last release disposes renderer after host grace period",
+    "remount creates a fresh working canvas",
+    "remount retains selected target policy and complete framebuffers",
+    "zero runtime or shader errors"
+  ],
+  "screenshots": [
+    {
+      "name": "desktop",
+      "width": 1280,
+      "height": 850,
+      "bytes": 1437093,
+      "sha256": "3942b29545df988f06a042f7190e566bad636ee9b20bd92e60d21e49f9721e3d",
+      "targets": [
+        {
+          "label": "refraction",
+          "width": 1280,
+          "height": 850,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "bokeh",
+          "width": 640,
+          "height": 425,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "reflection",
+          "width": 832,
+          "height": 553,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow",
+          "width": 2048,
+          "height": 2048,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-1",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-2",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        }
+      ]
+    },
+    {
+      "name": "fold-portrait",
+      "width": 412,
+      "height": 915,
+      "bytes": 498376,
+      "sha256": "07f06780390dfd4299b643878fb200a8ac2698564f9883555e987bbb90b1b9ab",
+      "targets": [
+        {
+          "label": "refraction",
+          "width": 412,
+          "height": 915,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "bokeh",
+          "width": 206,
+          "height": 458,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "reflection",
+          "width": 268,
+          "height": 595,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow",
+          "width": 2048,
+          "height": 2048,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-1",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-2",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        }
+      ]
+    },
+    {
+      "name": "fold-inner-portrait",
+      "width": 673,
+      "height": 841,
+      "bytes": 753274,
+      "sha256": "9129e5eaf46ccf196b9f187448a0831b3e1329d54a1e6554ec789206d78f4de4",
+      "targets": [
+        {
+          "label": "refraction",
+          "width": 673,
+          "height": 841,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "bokeh",
+          "width": 337,
+          "height": 421,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "reflection",
+          "width": 437,
+          "height": 547,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow",
+          "width": 2048,
+          "height": 2048,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-1",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-2",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        }
+      ]
+    },
+    {
+      "name": "fold-landscape",
+      "width": 915,
+      "height": 412,
+      "bytes": 530438,
+      "sha256": "648a48caac4fa283775f859d0d7df355c9535067e003ff4e1ea958d720804cb6",
+      "targets": [
+        {
+          "label": "refraction",
+          "width": 915,
+          "height": 412,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "bokeh",
+          "width": 458,
+          "height": 206,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "reflection",
+          "width": 595,
+          "height": 268,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow",
+          "width": 2048,
+          "height": 2048,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-1",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        },
+        {
+          "label": "pcf-shadow-2",
+          "width": 1024,
+          "height": 1024,
+          "type": 1009,
+          "format": 1023,
+          "internalFormat": "RGBA8",
+          "samples": 0,
+          "depthTextureType": 1014,
+          "status": 36053,
+          "complete": true
+        }
+      ]
+    }
+  ],
+  "errors": [],
+  "targetAudit": {
+    "capability": {
+      "type": 1016,
+      "preference": "auto",
+      "extensions": {
+        "colorBufferFloat": true,
+        "colorBufferHalfFloat": true
+      },
+      "probes": [
+        {
+          "label": "capability-probe",
+          "width": 4,
+          "height": 4,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        }
+      ]
+    },
+    "fallbackReason": null,
+    "targets": [
+      {
+        "label": "refraction",
+        "width": 1280,
+        "height": 850,
+        "type": 1016,
+        "format": 1023,
+        "internalFormat": "RGBA16F",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "bokeh",
+        "width": 640,
+        "height": 425,
+        "type": 1016,
+        "format": 1023,
+        "internalFormat": "RGBA16F",
+        "samples": 0,
+        "depthTextureType": null,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "reflection",
+        "width": 832,
+        "height": 553,
+        "type": 1016,
+        "format": 1023,
+        "internalFormat": "RGBA16F",
+        "samples": 0,
+        "depthTextureType": null,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "pcf-shadow",
+        "width": 2048,
+        "height": 2048,
+        "type": 1009,
+        "format": 1023,
+        "internalFormat": "RGBA8",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "pcf-shadow-1",
+        "width": 1024,
+        "height": 1024,
+        "type": 1009,
+        "format": 1023,
+        "internalFormat": "RGBA8",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "pcf-shadow-2",
+        "width": 1024,
+        "height": 1024,
+        "type": 1009,
+        "format": 1023,
+        "internalFormat": "RGBA8",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      }
+    ],
+    "environment": {
+      "kind": "cafe-probe",
+      "type": 1016,
+      "internalFormat": null,
+      "mapping": 306,
+      "width": 384,
+      "height": 512,
+      "runtimePmrem": true
+    }
+  },
+  "post": "{\"type\":\"half-float\",\"msaa\":4,\"ao\":true,\"volume\":true,\"bloomLevels\":6}",
+  "targetState": {
+    "face": 4,
+    "mip": 1,
+    "probeRestored": true,
+    "reflectorRestored": true,
+    "frameRestored": true,
+    "glError": 0
+  },
+  "tapPoints": {
+    "cup": {
+      "x": 0.35629031751074997,
+      "y": 0.8370673757574103
+    },
+    "lamp": {
+      "x": 0.2867403970526021,
+      "y": 0.5818511565751572
+    },
+    "window": {
+      "x": 0.48697914983533847,
+      "y": 0.5893333094832054
+    }
+  },
+  "remountAudit": {
+    "capability": {
+      "type": 1016,
+      "preference": "auto",
+      "extensions": {
+        "colorBufferFloat": true,
+        "colorBufferHalfFloat": true
+      },
+      "probes": [
+        {
+          "label": "capability-probe",
+          "width": 4,
+          "height": 4,
+          "type": 1016,
+          "format": 1023,
+          "internalFormat": "RGBA16F",
+          "samples": 0,
+          "depthTextureType": null,
+          "status": 36053,
+          "complete": true
+        }
+      ]
+    },
+    "fallbackReason": null,
+    "targets": [
+      {
+        "label": "refraction",
+        "width": 800,
+        "height": 600,
+        "type": 1016,
+        "format": 1023,
+        "internalFormat": "RGBA16F",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "bokeh",
+        "width": 400,
+        "height": 300,
+        "type": 1016,
+        "format": 1023,
+        "internalFormat": "RGBA16F",
+        "samples": 0,
+        "depthTextureType": null,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "reflection",
+        "width": 520,
+        "height": 390,
+        "type": 1016,
+        "format": 1023,
+        "internalFormat": "RGBA16F",
+        "samples": 0,
+        "depthTextureType": null,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "pcf-shadow",
+        "width": 2048,
+        "height": 2048,
+        "type": 1009,
+        "format": 1023,
+        "internalFormat": "RGBA8",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "pcf-shadow-1",
+        "width": 1024,
+        "height": 1024,
+        "type": 1009,
+        "format": 1023,
+        "internalFormat": "RGBA8",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      },
+      {
+        "label": "pcf-shadow-2",
+        "width": 1024,
+        "height": 1024,
+        "type": 1009,
+        "format": 1023,
+        "internalFormat": "RGBA8",
+        "samples": 0,
+        "depthTextureType": 1014,
+        "status": 36053,
+        "complete": true
+      }
+    ],
+    "environment": {
+      "kind": "cafe-probe",
+      "type": 1016,
+      "internalFormat": null,
+      "mapping": 306,
+      "width": 384,
+      "height": 512,
+      "runtimePmrem": true
+    }
+  },
+  "note": "Chromium 153, SwiftShader software WebGL2, DPR 1; Fold-like viewport emulation, not physical Fold. Hidden signal injected; native tab background behavior not independently exercised.",
+  "finishedAt": "2026-11-28T07:09:35.042Z"
+}

@@ -46,19 +46,25 @@ export async function beginVerificationProvenance({ repoRoot = process.cwd(), ba
     buildCausality: 'Matching source/dist hashes bind the observed files. The CI build step or separately retained build log must establish that these source bytes built this dist.',
     standaloneScope: 'Public owner bundles are hashed as their own served surface. Development-harness transforms are recorded without claiming byte equality to production dist.' };
   const origin = new URL(baseUrl).origin, pending = new Set();
-  const attach = (page, surface) => {
+  const attach = (page, surface, routedScripts) => {
     page.on('response', response => {
       const resourceType = response.request().resourceType();
       if (!['document', 'script', 'stylesheet'].includes(resourceType) || response.status() !== 200) return;
       const url = new URL(response.url());
       if (!['http:', 'https:'].includes(url.protocol)) return;
       const task = bounded(async () => {
-        const body = await response.body();
+        // In a routed fixture the exact script bytes can already be available
+        // from the response passed to fulfill. Still require the browser's
+        // matching request and 200 response before binding them to dist.
+        const routed = routedScripts?.get(response.request());
+        const body = routed ?? await response.body();
+        routedScripts?.delete(response.request());
         const file = decodeURIComponent(url.pathname).replace(/^\//, '') || 'index.html';
         const distFile = file.endsWith('/') ? file + 'index.html' : file;
         const sameOrigin = url.origin === origin;
         const expectedSha256 = sameOrigin ? data.before.distFiles[distFile] ?? null : null;
         data.served.push({ surface, url: response.url(), resourceType, bytes: body.length, sha256: sha(body),
+          ...(routed ? { capture: 'fulfilled-response-body' } : {}),
           distFile: sameOrigin ? distFile : null, expectedSha256,
           matchesDist: expectedSha256 ? sha(body) === expectedSha256 : null,
           binding: expectedSha256 ? 'exact-dist-bytes' : 'served-bytes-only; no source-transform equivalence claimed' });

@@ -143,10 +143,12 @@ function allocateRefraction(renderer: THREE.WebGLRenderer, width: number, height
     ? ['half-float', 'unsigned-byte'] : ['unsigned-byte'];
   const errors: string[] = [];
   for (const storage of candidates) {
+    // Mipmapped: the glass prefilters its out-of-focus garden from the mip chain
+    // (three regenerates it after each refraction render).
     const target = new THREE.WebGLRenderTarget(width, height, {
-      minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true,
+      minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, depthBuffer: true,
       type: storage === 'half-float' ? THREE.HalfFloatType : THREE.UnsignedByteType,
-      format: THREE.RGBAFormat, generateMipmaps: false, samples: 0,
+      format: THREE.RGBAFormat, generateMipmaps: true, samples: 0,
     });
     target.texture.internalFormat = storage === 'half-float' ? 'RGBA16F' : 'RGBA8';
     target.texture.name = 'rainShelters.windowRefraction';
@@ -187,10 +189,13 @@ export function createRainRefractionTarget(renderer: THREE.WebGLRenderer) {
 }
 
 /**
- * Rain has no environment/PMREM or transmission targets. The only implicit
- * targets are GardenWindow/MonsoonPorch directional PCF shadows. Precreate the
- * exact r186 RGBA8 + DEPTH_COMPONENT24 target so the real 1024² FBO is checked
- * before shadow rendering. r186 normalizes PCFSoftShadowMap to PCFShadowMap.
+ * Directional PCF shadows are the implicit targets every rain world uses.
+ * Precreate the exact r186 RGBA8 + DEPTH_COMPONENT24 target so the real 1024²
+ * FBO is checked before shadow rendering. r186 normalizes PCFSoftShadowMap to
+ * PCFShadowMap. Static point/spot shadows (lantern, window light) are allocated
+ * by three itself. Radiance probes (PMREM) and the HDR image pipeline are created
+ * only after `supportsHdrTargets` confirms renderable float colour buffers;
+ * without them the worlds keep the direct path.
  */
 export function prepareRainShadowTargets(renderer: THREE.WebGLRenderer, scene: THREE.Scene) {
   if (THREE.REVISION !== '186') throw new Error('Rain shadow allocation must be reverified after upgrading Three r186.');

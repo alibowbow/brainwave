@@ -207,7 +207,8 @@ export const RoutineLibrary: React.FC<Props> = ({
                   const favorite = favoriteIds.has(favoriteKey);
                   return (
                     <article key={preset.id} className={`content-auto relative min-h-[210px] overflow-hidden rounded-3xl bg-gradient-to-br ${visual.gradient} p-5 text-white shadow-sm transition-all hover:-translate-y-1 hover:shadow-xl`}>
-                      <div className="absolute -right-7 -top-8 text-[128px] opacity-[0.14]" aria-hidden="true">{preset.emoji}</div>
+                      {visual.artwork && <img className="absolute inset-0 h-full w-full object-cover" src={artworkUrl(visual.artwork)} alt="" loading="lazy" decoding="async" />}
+                      <div className="absolute inset-0 bg-gradient-to-t from-slate-950 via-slate-950/65 to-transparent" aria-hidden="true" />
                       <div className="relative flex min-h-[170px] flex-col">
                         <div className="flex items-start justify-between">
                           <span className="grid h-11 w-11 place-items-center rounded-2xl bg-white/13 text-2xl backdrop-blur-md" aria-hidden="true">{preset.emoji}</span>

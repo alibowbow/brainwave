@@ -1,7 +1,7 @@
 import * as THREE from 'three';
-import { CLOUD_SHADOW_GLSL } from './clouds';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
 import { Raster } from './raster';
+import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
 import { CAMERA, coastDistance, farmland, fieldAt, headlandFall, noise2, terrainHeight, woodsDensity } from './world';
 
@@ -189,8 +189,8 @@ interface Tree {
 
 /**
  * The trees on the hills: woods in the folds, copses, hedgerow trees along
- * the fields and a few standing alone, as camera-facing images of trees
- * swaying a little. Near ones are single trees; far off, where each would
+ * the fields and a few standing alone, as images of trees turned to
+ * the viewer. Near ones are single trees; far off, where each would
  * be a speck, clumps stand in for several.
  */
 export function createTrees(sunDirection: THREE.Vector3, count: number) {
@@ -214,7 +214,7 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
     if (rand() >= chance) {
       // Hedgerows along the field borders, and now and then a tree on its own.
       const onBorder = fieldAt(x, z).border < 3.5;
-      const alone = rand() < 0.004;
+      const alone = rand() < (distance < 1100 ? 0.02 : 0.004);
       if (!onBorder && !alone) continue;
       const h = terrainHeight(x, z);
       const slope = Math.hypot(terrainHeight(x + 4, z) - h, terrainHeight(x, z + 4) - h) / 4;
@@ -252,30 +252,22 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
     uniforms: {
       tTrees: { value: texture },
       uSunDir: { value: sunDirection },
-      uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
     },
     vertexShader: /* glsl */ `
-      uniform float uTime;
       attribute vec4 aPlace;
       attribute vec4 aShape;
       varying vec2 vUv;
       varying vec3 vWorld;
       varying float vTint;
-      varying float vShadow;
-      ${NOISE_GLSL}
-      ${CLOUD_SHADOW_GLSL}
       void main() {
         vec3 base = aPlace.xyz;
-        vShadow = cloudShadow(base);
         vec3 toCamera = cameraPosition - base;
         toCamera.y = 0.0;
         toCamera = normalize(toCamera);
         vec3 right = vec3(toCamera.z, 0.0, -toCamera.x);
         vec3 p = base + right * position.x * aShape.x + vec3(0.0, position.y * aShape.y, 0.0);
-        // The crowns sway a little in the wind.
-        float sway = sin(uTime * 0.9 + base.x * 0.05 + base.z * 0.07 + aShape.w * 6.0) * 0.012 * aShape.y * position.y * position.y;
-        p += right * sway;
         vUv = vec2((aShape.z + uv.x) / ${KINDS.toFixed(1)}, uv.y);
         vWorld = p;
         vTint = aPlace.w;
@@ -287,10 +279,10 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
       varying vec2 vUv;
       varying vec3 vWorld;
       varying float vTint;
-      varying float vShadow;
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
+      ${STYLE_GLSL}
       void main() {
         vec4 tree = texture2D(tTrees, vUv);
         if (tree.a < 0.5) discard;
@@ -298,10 +290,8 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
         vec3 tint = mix(vec3(0.82, 0.95, 0.9), vec3(1.1, 1.06, 0.84), vTint);
         vec3 col = tree.rgb * tint;
         // The image carries its own light; the day adds the sky's blue in the shade.
-        col = col * vec3(1.18, 1.14, 1.02) + vec3(0.02, 0.03, 0.07) * (1.0 - tree.g);
-        // Under a cloud's shadow only the sky's cooler light is left.
-        col *= mix(vec3(1.0), vec3(0.6, 0.66, 0.8), vShadow);
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        col = col * vec3(1.32, 1.36, 1.1) + vec3(0.04, 0.12, 0.1) * (1.0 - tree.g);
+        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, 40.0);
       }
     `,
     side: THREE.DoubleSide,

@@ -1,3 +1,4 @@
+import { worldPreview } from '../immersiveWorlds/worldCatalog';
 import { AMBIENCE_PRESETS, PRESETS, type AmbiencePreset, type SessionLog, type SessionPreset } from '../../types';
 
 export type RoutineCategory = 'focus' | 'calm' | 'sleep' | 'restore';
@@ -15,7 +16,7 @@ export const ROUTINE_VISUALS: Record<string, RoutineVisual> = {
   focus: {
     category: 'focus',
     eyebrow: '집중 · 알파',
-    artwork: 'images/presets/focus.webp',
+    artwork: worldPreview('focus'),
     gradient: 'from-[#071d3b] via-[#0d4b80] to-[#6756df]',
     accent: '#7c8cff',
     text: '맑은 집중',
@@ -23,7 +24,7 @@ export const ROUTINE_VISUALS: Record<string, RoutineVisual> = {
   relax: {
     category: 'calm',
     eyebrow: '휴식 · 세타',
-    artwork: 'images/presets/relax.webp',
+    artwork: worldPreview('relax'),
     gradient: 'from-[#21132f] via-[#773956] to-[#e47846]',
     accent: '#ff9a68',
     text: '느린 회복',
@@ -31,7 +32,7 @@ export const ROUTINE_VISUALS: Record<string, RoutineVisual> = {
   country_morning: {
     category: 'restore',
     eyebrow: '아침 · 알파',
-    artwork: 'images/presets/morning.webp',
+    artwork: worldPreview('country_morning'),
     gradient: 'from-[#226c75] via-[#67a66c] to-[#f4ca6d]',
     accent: '#f2c45f',
     text: '가벼운 시작',
@@ -39,7 +40,7 @@ export const ROUTINE_VISUALS: Record<string, RoutineVisual> = {
   sleep_prep: {
     category: 'sleep',
     eyebrow: '수면 · 델타',
-    artwork: 'images/presets/sleep.webp',
+    artwork: worldPreview('sleep_prep'),
     gradient: 'from-[#080f29] via-[#243067] to-[#7763bd]',
     accent: '#8795ff',
     text: '깊은 밤',
@@ -47,7 +48,7 @@ export const ROUTINE_VISUALS: Record<string, RoutineVisual> = {
   power_nap: {
     category: 'restore',
     eyebrow: '회복 · 세타',
-    artwork: 'images/presets/nap.webp',
+    artwork: worldPreview('power_nap'),
     gradient: 'from-[#255b62] via-[#75a78b] to-[#d7c899]',
     accent: '#79d7bf',
     text: '짧은 충전',
@@ -55,7 +56,7 @@ export const ROUTINE_VISUALS: Record<string, RoutineVisual> = {
   meditation: {
     category: 'calm',
     eyebrow: '명상 · 알파',
-    artwork: 'images/presets/meditation.webp',
+    artwork: worldPreview('meditation'),
     gradient: 'from-[#181136] via-[#604b9d] to-[#d894ce]',
     accent: '#cf9dff',
     text: '마음 정돈',
@@ -82,6 +83,7 @@ export const getAmbienceVisual = (preset: AmbiencePreset): RoutineVisual => {
   const meta = AMBIENCE_META[preset.id] ?? AMBIENCE_META.rainy_forest;
   return {
     ...meta,
+    artwork: worldPreview(`amb:${preset.id}`),
     eyebrow: `${preset.layers.length}개 레이어 · ${preset.durationMinutes}분`,
     gradient: meta.gradient,
     text: preset.name,

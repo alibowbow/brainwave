@@ -388,7 +388,11 @@ try {
     await press(pilot.page, 'Mount');
     const remounted = await ready(pilot.page);
     assert.ok(await pilot.page.evaluate(() => document.querySelector('.cafe-world-canvas') !== window.__savedCafeVerificationCanvas));
-    return { disposed, remounted };
+    // Retire the second renderer too, before Chromium tears down SwiftShader.
+    await remember(pilot.page);
+    await press(pilot.page, 'Unmount');
+    const retired = await finalDisposal(pilot.page);
+    return { disposed, remounted, retired };
   });
   await check('cafe has no uncaught runtime or renderer errors', () => { assert.deepEqual(report.errors, []); return { errors: [] }; });
   await bounded(() => pilot.context.close(), 10_000, 'close cafe standalone');

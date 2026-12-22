@@ -45,6 +45,24 @@ vi.mock('./scenes/scops', async () => {
   };
 });
 
+const materials = vi.hoisted(() => ({ finish: () => {}, fail: (_error: Error) => {} }));
+vi.mock('./scenes/rural', async () => {
+  const THREE = await import('three');
+  return {
+    createRuralScene: () => ({
+      scene: new THREE.Scene(),
+      camera: new THREE.PerspectiveCamera(),
+      ready: new Promise<void>((resolve, reject) => {
+        materials.finish = resolve;
+        materials.fail = reject;
+      }),
+      resize() {},
+      update() {},
+      interact: () => null,
+    }),
+  };
+});
+
 import { WorldEngine, WorldHost } from './WorldEngine';
 
 class TestCanvas extends EventTarget {
@@ -98,6 +116,31 @@ afterEach(() => {
 });
 
 describe('Korean world asynchronous retirement', () => {
+  it('waits for both rural materials before compiling the first visible frame', async () => {
+    const engine = new WorldEngine(canvas(), 'rural', vi.fn());
+    const initialization = engine.init();
+    await vi.dynamicImportSettled();
+    expect(rendererControls[0].compileAsync).not.toHaveBeenCalled();
+    materials.finish();
+    await vi.dynamicImportSettled();
+    expect(rendererControls[0].compileAsync).toHaveBeenCalledOnce();
+    rendererControls[0].finish();
+    await initialization;
+    engine.dispose();
+  });
+
+  it.each(['completion', 'error'])('ignores a late image %s after leaving the valley', async result => {
+    const engine = new WorldEngine(canvas(), 'rural', vi.fn());
+    const initialization = engine.init();
+    await vi.dynamicImportSettled();
+    engine.dispose();
+    if (result === 'completion') materials.finish();
+    else materials.fail(new Error('retired image failed'));
+    await expect(initialization).resolves.toBeUndefined();
+    expect(rendererControls[0].compileAsync).not.toHaveBeenCalled();
+    expect(rendererControls[0].dispose).toHaveBeenCalledOnce();
+  });
+
   it('reports initialization failures while the world is still live', async () => {
     const engine = new WorldEngine(canvas(), 'scops', vi.fn());
     const initialization = engine.init();

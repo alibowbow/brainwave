@@ -7,6 +7,7 @@ import type { DeepWaterInteraction, WorldKind } from '../engine/types';
 import './harness.css';
 import { deepWaterHosts } from '../host';
 import { preferBytePoolTargets } from '../engine/poolTarget';
+import { preferDirectRendering } from '../engine/DeepWaterEngine';
 import type { WebGLRenderer } from 'three';
 
 declare global {
@@ -44,6 +45,18 @@ sceneHost.releaseDrag = (...args) => { inputCounters.releaseDrag++; return relea
 if (params.get('reflection') === 'byte') {
   const configure = host.configure.bind(host);
   host.configure = engine => { configure(engine); preferBytePoolTargets(engine.renderer); };
+}
+// Before/after comparisons: `post=off` keeps the previous direct renderer path.
+if (params.get('post') === 'off') {
+  const configure = host.configure.bind(host);
+  host.configure = engine => { configure(engine); preferDirectRendering(engine.renderer); };
+}
+// Exact motion comparisons: `t=<seconds>` starts the scene clock there, so the
+// first static frame shows that moment. Only this QA harness reads the value.
+const startTime = Number(params.get('t'));
+if (params.has('t') && Number.isFinite(startTime) && startTime >= 0) {
+  const configure = host.configure.bind(host);
+  host.configure = engine => { configure(engine); (engine as unknown as { time: number }).time = startTime; };
 }
 const waitGPUIdle = async () => {
   if (!host.engine) throw new Error('Cannot verify GPU completion without a live scene engine');

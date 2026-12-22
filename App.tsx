@@ -21,6 +21,7 @@ import {
 } from './types';
 import { AppShell, type AppView } from './components/app/AppShell';
 import { sessionBackdropFor } from './components/session/sessionBackdrop';
+import { WorldPoster } from './components/immersiveWorlds/WorldPoster';
 import { isProtectedWorldId, isWorldId, worldIdForSession } from './components/immersiveWorlds/worldCatalog';
 import { useImmersiveAudioBridge } from './components/immersiveWorlds/useImmersiveAudioBridge';
 import { loadImmersiveSessionBridge } from './services/immersiveBridgeLoader';
@@ -92,6 +93,12 @@ const readArray = <T,>(key: string): T[] => {
   } catch {
     return [];
   }
+};
+
+const WorldOpening = ({ id }: { id?: string }) => {
+  return <div className="world-opening" role="status" aria-label="공간을 준비하고 있어요">
+    <WorldPoster id={id} />
+  </div>;
 };
 
 const LoadingPanel = () => (
@@ -1162,6 +1169,12 @@ export default function App() {
   const initialRouteRef = useRef<AppRoute | null | undefined>(undefined);
   if (initialRouteRef.current === undefined) initialRouteRef.current = readAppRoute(window.location.href);
   const routePendingRef = useRef(initialRouteRef.current !== null);
+  // An initial deep link can wait for the audio bridge as well as the player
+  // chunk. Keep the catalog (and its unrelated images) out of those paints.
+  const [openingRoute, setOpeningRoute] = useState(initialRouteRef.current);
+  useEffect(() => {
+    if (!initialRouteRef.current && !selectionPending) setOpeningRoute(null);
+  }, [selectionPending, selectionError, activeView, viewMode]);
 
   useEffect(() => {
     // Defer past StrictMode's setup/cleanup probe so it cannot consume the
@@ -1178,7 +1191,10 @@ export default function App() {
       }
       // Keep home underneath a linked routine so Back returns to the app.
       window.history.replaceState(window.history.state, '', withAppRoute(window.location.href, null));
-      if (!applyRouteRef.current(route, 'push')) routePendingRef.current = false;
+      if (!applyRouteRef.current(route, 'push')) {
+        routePendingRef.current = false;
+        setOpeningRoute(null);
+      }
     });
     return () => { cancelled = true; };
   }, []);
@@ -1370,6 +1386,11 @@ export default function App() {
       )
       : null;
 
+  if (openingRoute && viewMode === 'list' && activeView === 'home' && !selectionError) {
+    if (openingRoute.kind === 'play') return <WorldOpening id={openingRoute.sessionId} />;
+    if (openingRoute.view === 'nature') return <WorldOpening id={`nature:${natureSceneId}`} />;
+  }
+
   return (
     <>
       <AppShell
@@ -1506,7 +1527,7 @@ export default function App() {
         )}
 
         {viewMode === 'player' && selectedPreset && (
-          <Suspense fallback={<LoadingPanel />}>
+          <Suspense fallback={<WorldOpening id={sessionWorldId} />}>
             <Player
               playbackHint={linkedPlaybackHint}
               playbackStates={soundPlayback}
@@ -1560,7 +1581,7 @@ export default function App() {
 
         {viewMode === 'list' && activeView === 'nature' && (
           <div className="nature-route">
-            <Suspense fallback={<LoadingPanel />}>
+            <Suspense fallback={<WorldOpening id={`nature:${natureSceneId}`} />}>
               <NatureMode
                 key={natureLaunchMode}
                 layers={natureLayers}

@@ -2,13 +2,13 @@ import React, { Component, Suspense, lazy, useMemo, type ReactNode } from 'react
 import type { BackgroundSoundType } from '../types';
 import type { SoundLayer } from '../services/audioEngine';
 import { NatureScene } from './NatureScene';
-import { OilSeaFallback, OilSeaPaper } from './oilSea/OilSeaPoster';
+import { OilSeaFallback } from './oilSea/OilSeaPoster';
 import { RainyWindowFallback } from './rainyWindow/RainyWindowPoster';
 import { rainIntensityFor, waveEnergyFor, type SessionBackdropVariant } from './session/sessionBackdrop';
 import { ImmersiveWorldSlot } from './immersiveWorlds/ImmersiveWorldSlot';
 import type { WorldInteractionHandler } from './immersiveWorlds/contract';
 
-// three.js stays out of every other session: only this routine loads it.
+// Keep both dedicated engines lazy alongside the world registry.
 const RainyWindowScene = lazy(() => import('./rainyWindow/RainyWindowScene'));
 // Likewise the painted seaside (three.js too) loads only for the ocean shore.
 const OilSeaScene = lazy(() => import('./oilSea/OilSeaScene'));
@@ -50,7 +50,7 @@ export const SessionBackdrop: React.FC<Props> = ({ variant, worldId, layers, act
   if (variant === 'oil-sea') {
     return (
       <SceneBoundary key={variant} fallback={<OilSeaFallback />}>
-        <Suspense fallback={<OilSeaPaper />}>
+        <Suspense fallback={<OilSeaFallback />}>
           <OilSeaScene active={active} waveEnergy={waveEnergyFor(layers)} />
         </Suspense>
       </SceneBoundary>

@@ -49,7 +49,7 @@ export default defineConfig(({ mode }) => {
             // Nature plates and cutouts are loaded per scene. Keeping them out
             // of the initial precache prevents the first visit from downloading
             // the entire illustration library.
-            globIgnores: ['**/images/nature/**', '**/immersive-worlds/**', '**/assets/world-*', '**/assets/immersiveSessionBridge-*.js', '**/assets/RainyWindowScene-*.js', '**/assets/OilSeaScene-*.js', '**/assets/three-*.js'],
+            globIgnores: ['**/images/nature/**', '**/images/presets/**', '**/immersive-worlds/**', '**/assets/world-*', '**/assets/immersiveSessionBridge-*.js', '**/assets/RainyWindowScene-*.js', '**/assets/OilSeaScene-*.js', '**/assets/three-*.js'],
             // CSS chunk names can come from a shared material/view module.
             // Use the emitted manifest, not guessed names, to keep all owned
             // world styles on demand along with their actual renderer chunks.
@@ -59,6 +59,16 @@ export default defineConfig(({ mode }) => {
               return { manifest: entries.filter(entry => !deferred.has(entry.url)), warnings: [] };
             }],
             runtimeCaching: [
+              {
+                // Scrolling the gallery must not evict offline world code or models.
+                urlPattern: /\/immersive-worlds\/previews\/v\d+\/(?:portrait\/)?[\w-]+\.webp$/i,
+                handler: 'CacheFirst',
+                options: {
+                  cacheName: 'world-previews',
+                  expiration: { maxEntries: 64, maxAgeSeconds: 60 * 60 * 24 * 90 },
+                  cacheableResponse: { statuses: [200] },
+                },
+              },
               {
                 // Approved world chunks/assets are fetched on entry, never
                 // all thirty worlds at PWA installation time.
@@ -104,7 +114,7 @@ export default defineConfig(({ mode }) => {
                 },
               },
               {
-                urlPattern: /\/images\/nature\/.*\.(?:webp|png)$/i,
+                urlPattern: /\/images\/(?:nature|presets)\/.*\.(?:webp|png)$/i,
                 handler: 'StaleWhileRevalidate',
                 options: {
                   cacheName: 'nature-assets-v3',

@@ -6,6 +6,9 @@ import type { WorldBuild } from '../immersiveWorlds/cozyRooms/contracts';
 interface RendererDouble {
   render: Mock<(scene: THREE.Scene, camera: THREE.Camera) => void>;
   dispose: Mock<() => void>;
+  properties: { get: Mock<(texture: THREE.Texture) => { __webglTexture?: WebGLTexture }> };
+  isTexture: Mock<(handle: WebGLTexture) => boolean>;
+  deleteTexture: Mock<(handle: WebGLTexture) => void>;
 }
 const rendererState = vi.hoisted(() => ({ instances: [] as RendererDouble[] }));
 
@@ -16,10 +19,14 @@ vi.mock('three', async importOriginal => {
   const actual = await importOriginal<typeof import('three')>();
   class Renderer {
     shadowMap = { enabled: false, type: 0 };
+    properties = { get: vi.fn((_texture: THREE.Texture): { __webglTexture?: WebGLTexture } => ({})) };
+    isTexture = vi.fn((_handle: WebGLTexture) => false);
+    deleteTexture = vi.fn((_handle: WebGLTexture) => {});
     info = { render: { calls: 0, triangles: 0 }, memory: { geometries: 0, textures: 0 } };
     // A signaled fence double lets the real engine's retirement path run;
     // it is not a measurement of GPU completion.
     getContext = () => ({
+      isTexture: this.isTexture, deleteTexture: this.deleteTexture,
       isContextLost: () => false,
       SYNC_GPU_COMMANDS_COMPLETE: 0x9117, ALREADY_SIGNALED: 0x911a,
       CONDITION_SATISFIED: 0x911c, TIMEOUT_EXPIRED: 0x911b, WAIT_FAILED: 0x911d,
@@ -112,6 +119,32 @@ afterEach(() => {
 });
 
 describe('CozyEngine resource retirement at the renderer boundary', () => {
+  it.each([true, false])('only deletes a cube depth handle still live after shadow disposal (live=%s)', async live => {
+    const { world } = resourceWorld();
+    const fire = new THREE.PointLight();
+    const depth = new THREE.CubeDepthTexture(4);
+    const target = new THREE.WebGLCubeRenderTarget(4);
+    // Three's JS shadow renderer assigns a cube depth texture here.
+    Object.assign(target, { depthTexture: depth });
+    fire.shadow.map = target;
+    world.scene.add(fire);
+    const { engine, renderer } = fixture(world);
+    await engine.init();
+    const handle = {} as WebGLTexture;
+    renderer.properties.get.mockReturnValue({ __webglTexture: handle });
+    target.addEventListener('dispose', () => {
+      renderer.properties.get.mockReturnValue({});
+      renderer.isTexture.mockReturnValue(live);
+    });
+    engine.dispose();
+    engine.dispose();
+    expect(renderer.properties.get).toHaveBeenCalledExactlyOnceWith(depth);
+    expect(renderer.isTexture).toHaveBeenCalledExactlyOnceWith(handle);
+    if (live) expect(renderer.deleteTexture).toHaveBeenCalledExactlyOnceWith(handle);
+    else expect(renderer.deleteTexture).not.toHaveBeenCalled();
+    expect(engine.diagnostics().gpu.cleanupErrors).toEqual([]);
+  });
+
   it('disposes each reachable resource once, runs world cleanup, and retires only its own RAF/listener', async () => {
     const resources = resourceWorld();
     const f = fixture(resources.world);

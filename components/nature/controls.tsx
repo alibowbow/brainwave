@@ -1,4 +1,4 @@
-import { NATURE_SCENES, type NatureSceneId } from '../../sceneCatalog';
+import { worldPreview } from '../immersiveWorlds/worldCatalog';
 import React from 'react';
 import { Play, Pause, Timer, Volume2, VolumeX, X, Plus, RotateCcw } from 'lucide-react';
 import { BackgroundSoundType, NatureMix, NATURE_MIXES } from '../../types';
@@ -70,9 +70,7 @@ export const RecommendChips: React.FC<{ recommendations: BackgroundSoundType[]; 
 
 export const MixRail: React.FC<{ activeMixId: string | null; onSelectMix: (mix: NatureMix) => void }> = ({ activeMixId, onSelectMix }) => (
   <div className="sound-mix-grid">{NATURE_MIXES.map((mix) => <button type="button" key={mix.id} onClick={() => onSelectMix(mix)} aria-pressed={activeMixId === mix.id}>
-    {NATURE_SCENES[mix.id as NatureSceneId]?.image
-      ? <img src={`${import.meta.env.BASE_URL}${NATURE_SCENES[mix.id as NatureSceneId].image}`} alt="" width="320" height="160" loading="lazy" />
-      : <div className="sound-mix-symbol" aria-hidden="true">{getSoundIcon(mix.layers[0].type)}</div>}
+    <img src={import.meta.env.BASE_URL + worldPreview(`nature:${mix.id}`)} alt="" width="320" height="160" loading="lazy" decoding="async" />
     <span><strong>{mix.name}</strong><small>{mix.layers.length}개 소리</small></span>
   </button>)}</div>
 );

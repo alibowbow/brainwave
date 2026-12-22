@@ -73,6 +73,32 @@ afterEach(() => {
 });
 
 describe('shared live scene lifecycle', () => {
+  it('ignores duplicate resize notifications for one paused holder but honours DPR and size changes', async () => {
+    let notify!: () => void;
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { notify = callback; }
+      observe() {}
+      disconnect() {}
+    });
+    const { host, engines } = setup();
+    const player = holder(false);
+    const release = host.acquire(player);
+    const engine = engines[0];
+    engine.resolveInit();
+    await Promise.resolve();
+    notify(); notify();
+    expect(engine.setSize).toHaveBeenCalledTimes(1);
+    expect(engine.renderFrame).toHaveBeenCalledTimes(1);
+    Object.defineProperty(player.mount, 'clientWidth', { value: 320 });
+    notify();
+    expect(engine.setSize).toHaveBeenLastCalledWith(320, 480, 2);
+    Object.defineProperty(window, 'devicePixelRatio', { value: 1 });
+    notify();
+    expect(engine.setSize).toHaveBeenLastCalledWith(320, 480, 1);
+    expect(engine.renderFrame).toHaveBeenCalledTimes(3);
+    release();
+  });
+
   it('keeps first-render synchronous failure failed instead of publishing ready without a canvas', async () => {
     const { host, engines } = setup(0, engine => {
       engine.renderFrame.mockImplementation(() => engine.loseContext());

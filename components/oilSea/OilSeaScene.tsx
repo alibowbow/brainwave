@@ -6,13 +6,13 @@ import { OilSeaPoster } from './OilSeaPoster';
 import './oil-sea.css';
 
 interface Props {
-  /** The session is playing; the painting moves only while this is true. */
+  /** The session is playing; the scene moves only while this is true. */
   active: boolean;
   /** How hard the surf breaks (follows the wave sound's level). */
   waveEnergy: number;
 }
 
-/** The ocean-shore routine's sea, painted in oils as it plays; a drag moves the view across a little. */
+/** The ocean-shore routine's sea, a bright animated-film summer drawn as it plays; a drag moves the view across a little. */
 export default function OilSeaScene({ active, waveEnergy }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);
@@ -44,7 +44,7 @@ export default function OilSeaScene({ active, waveEnergy }: Props) {
 
   return (
     <div ref={rootRef} className="oil-sea" data-state={status} data-motion={motion ? 'running' : 'paused'}>
-      {status === 'failed' ? <OilSeaPoster /> : null}
+      <OilSeaPoster />
       <div ref={mountRef} className="oil-sea-mount" />
       {status === 'loading' ? <span className="sr-only" role="status">바다 그림을 준비하고 있어요</span> : null}
     </div>

@@ -89,7 +89,7 @@ float wdR = length(wdQ.xy - wdPith) + wdWarp * ${glslFloat(o.warp)} + bwNoise(ve
 float wdRings = wdR * ${glslFloat(o.rings)};${o.uneven ? `\nfloat wdYear = wdRings;\nwdRings += ${glslFloat(o.uneven)} * (1.5 * bwNoise(vec3(wdYear * 0.21, wdBoard * 9.0, wdQ.z * 0.12)) + 0.45 * bwNoise(vec3(wdYear * 0.6, wdBoard * 5.0, wdQ.z * 0.2)));` : ''}
 float wdF = fract(wdRings);
 float wdLate = smoothstep(0.42, 0.8, wdF) * (1.0 - smoothstep(0.88, 1.0, wdF));
-${o.uneven ? `wdLate *= mix(1.0, 0.30 + 1.1 * smoothstep(-0.45, 0.5, bwNoise(vec3(wdYear * 0.37 + 5.0, wdBoard * 7.0, wdQ.z * 0.35))), ${glslFloat(o.uneven)});\n` : ''}wdLate = mix(0.32, wdLate, bwResolve(${planks?.filtered ? `length(wdStep) * ${glslFloat(o.rings)}` : 'fwidth(wdRings)'} * 1.6));
+${o.uneven ? `wdLate *= mix(1.0, 0.30 + 1.1 * smoothstep(-0.45, 0.5, bwNoise(vec3(wdYear * 0.37 + 5.0, wdBoard * 7.0, wdQ.z * 0.35))) * (0.35 + 1.1 * fract(wdBoard * 7.31)), ${glslFloat(o.uneven)});\n` : ''}wdLate = mix(0.32, wdLate, bwResolve(${planks?.filtered ? `length(wdStep) * ${glslFloat(o.rings)}` : 'fwidth(wdRings)'} * 1.6));
 float wdStreak = bwNoise(vec3(wdQ.xy * 150.0, wdQ.z * 2.2)) * bwResolve(length(fwidth(wdQ.xy)) * 150.0);
 float wdPore = smoothstep(0.62, 0.95, bwValue(vec3(wdQ.xy * 380.0, wdQ.z * 12.0))) * bwResolve(length(fwidth(wdQ)) * 380.0) * ${glslFloat(o.pores)};
 float wdTone = 0.9 + ${glslFloat(planks?.tone ?? 0.28)} * (${planks?.filtered ? 'wdShade' : 'wdBoard'} - 0.5) + 0.12 * bwFbm3(vec3(wdQ.xy * 0.9, wdQ.z * 0.15) + 1.3);

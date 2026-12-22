@@ -206,7 +206,7 @@ void main() {
   // Drawn in at the foot, where the draught feeds it, so no flame starts from a straight edge.
   s *= 1.0 + 0.20 * (1.0 - smoothstep(0.10, 0.50, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.42 * smoothstep(0.10, 0.60, h);
   float lick = 1.0 - step(0.8, tall); // the small flames in front of the billets
-  float fold = mix(1.0, 1.14, lick); // small flames carry smaller folds
+  float fold = mix(1.0, 0.98, lick); // small flames carry smaller folds
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
@@ -218,7 +218,7 @@ void main() {
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)); // the outermost tongues stay low, never a lone thread
   // Small flames neither match in height nor keep in step.
-  top *= mix(1.0, 0.40 + 1.05 * smoothstep(-0.40, 0.50, broad(vec3(x * 1.7 + seed * 7.0, t * 0.055, seed + 0.52))), lick);
+  top *= mix(1.0, 0.40 + 1.05 * smoothstep(-0.40, 0.50, broad(vec3(x * 1.7 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
@@ -239,7 +239,7 @@ void main() {
   float core = clamp(body / (0.55 * max(top, 0.12)), 0.0, 1.0);
   float heat = 0.12 + 0.72 * max(depth, 0.60 * core * core) + 0.38 * threads + 0.13 * wisps - mix(0.36, 0.62, lick) * h;
   heat = clamp(heat, 0.0, 1.0) * mix(0.10, 1.0, smoothstep(mix(0.02, -0.04, lick), mix(0.46, 0.13, lick), p.y + 0.10 * threads)) * mix(0.86, 1.0, smoothstep(0.55, 0.9, vSheet.w));
-  heat = clamp(heat + lick * (0.17 * smoothstep(0.34, 0.80, depth) - 0.22 * (1.0 - smoothstep(0.05, 0.48, depth)) - 0.24 * smoothstep(0.30, 0.95, h)), 0.0, 1.0);
+  heat = clamp(heat + lick * (0.17 * smoothstep(0.34, 0.80, depth) - 0.22 * (1.0 - smoothstep(0.05, 0.48, depth)) - 0.24 * smoothstep(0.30, 0.95, h)), 0.0, 1.0) * mix(1.0, 0.94, lick);
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.180, 0.014), smoothstep(0.03, 0.34, heat));
   color = mix(color, vec3(1.0, 0.375, 0.050), smoothstep(0.32, 0.68, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.66, 1.0, heat));
@@ -268,6 +268,7 @@ void main() {
   color = mix(vec3(1.0, 0.200, 0.018), color, mix(1.0, smoothstep(0.30, 0.85, opacity), lick));
   // Between two small flames the wood shows: the coolest gas there is all but clear.
   opacity *= mix(1.0, smoothstep(0.02, 0.34, heat), 0.85 * lick);
+  color *= mix(vec3(1.0), vec3(1.0, 0.80, 0.56), lick); // close to the embers it burns a deeper orange
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
   gl_FragColor = vec4(light * vSheet.w * uIntensity, opacity * mix(0.62, 0.985, smoothstep(0.0, 0.34, depth)));
@@ -499,7 +500,7 @@ diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.34, 0.33, 0.32) * (0.85
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
 float clPx = length(fwidth(clP)), clCrumb = bwNoise(clP * 120.0) * bwResolve(clPx * 120.0) + 0.8 * bwNoise(clP * 48.0) * bwResolve(clPx * 48.0);
 float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(clPx * 85.0);
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.050, 0.062, 0.080), vec3(0.176, 0.238, 0.318), smoothstep(-0.42, 0.46, clPatch + 0.62 * clCrumb)) * (1.0 - 0.55 * clSpeck) * (1.0 - 0.72 * clShade), clBed);
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.050, 0.062, 0.080), vec3(0.168, 0.208, 0.256), smoothstep(-0.42, 0.46, clPatch + 0.62 * clCrumb)) * (1.0 - 0.55 * clSpeck) * (1.0 - 0.72 * clShade), clBed);
 // Draught passing over the bed: slow bright patches crossing from lump to lump.
 float clDraught = 0.5 + 0.8 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.19, uFireTime * 0.17, clP.z * 5.0));
 float clHeat = (1.0 - smoothstep(0.62, 1.20 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught) * uFireHeat;
@@ -518,7 +519,7 @@ clHeat *= 1.0 - 0.72 * clSunk;
 clHeat *= mix(mix(1.0, 0.34, clAsh) * (1.0 - 0.42 * smoothstep(0.35, 0.95, clUp)) * mix(1.42, 0.66, smoothstep(0.05, 0.60, clLump.y)), mix(1.12, 0.30, smoothstep(-0.10, 0.62, clUp + 0.35 * clPatch)), 0.80 * clCaught) * (0.94 + 0.34 * clPatch);`,
     relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0012, clInBed) + bwNoise(p * 31.0) * 0.0015 - crust * crust * crust * 0.0012 * (1.0 - clInBed);',
     // Ash round the bed takes the colour of the coals beside it.
-    emissive: 'totalEmissiveRadiance = emberGlow(clHeat * 1.16) * 1.8 + vec3(0.52, 0.128, 0.010) * clBed * (1.0 - 0.55 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.74, 0.0) * 9.0) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
+    emissive: 'totalEmissiveRadiance = emberGlow(clHeat * 1.16) * 1.8 + vec3(0.52, 0.128, 0.010) * clBed * (1.0 - 0.55 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.76, 0.0) * 5.4) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
     lights: FLAME_FACING.replace('SHEEN', '0.16').replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),
   });
   const coals = new THREE.Mesh(mergeGeometries(pieces, false)!, coalMaterial);

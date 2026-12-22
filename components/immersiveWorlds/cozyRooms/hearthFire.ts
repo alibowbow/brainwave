@@ -448,7 +448,7 @@ float fwCrack = (1.0 - smoothstep(0.02, 0.17 + fwBlur, fwBlock.x)) * fwCrackSeen
 float fwTone = bwNoise(BW_ROT * fwP * 19.0);
 vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone) * mix(1.0, 0.45 + 2.6 * fwYears, fwSawn * bwResolve(length(fwidth(fwP)) * 78.0));
 float fwAsh = smoothstep(0.05, 0.55, bwFbm3(vSurfaceWorld * 15.0) + 0.34 * vSurfaceNormal.y) * fwChar;
-fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.07 + mix(0.12, 0.78, step(5.4, fwP.x)) * smoothstep(0.10, 0.90, vSurfaceNormal.y) * smoothstep(0.08, 0.42, dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld))) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
+fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.10 + mix(0.30, 0.95, step(5.4, fwP.x)) * smoothstep(0.10, 0.90, vSurfaceNormal.y) * smoothstep(0.08, 0.42, dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld))) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
 fwColor = mix(fwColor, fwCoal * (1.0 - 0.6 * fwCrack), fwChar);
 // A crust of ash rings the sawn face just inside the bark.
 fwColor = mix(fwColor, vec3(0.250, 0.238, 0.228), 0.80 * fwSawn * smoothstep(0.58, 0.80, fwRim) * smoothstep(-0.30, 0.35, fwTone + 0.5 * bwNoise(fwP * 47.0)));

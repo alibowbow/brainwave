@@ -47,7 +47,10 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
     const even = (i + random() * 0.8) / sprigs, t = even - 0.056 * Math.sin(even * Math.PI * 2), root = path.getPointAt(Math.min(1, t)), along = path.getTangentAt(Math.min(1, t));
     const lay = random() < 0.5 ? 1 : -1;
     const direction = along.clone().multiplyScalar(lay * (0.6 + random() * 0.5)).add(new THREE.Vector3((random() - 0.5) * 0.5, (random() - 0.44) * 0.72, 0.15 + random() * 0.55)).normalize();
-    const length = (0.11 + random() * 0.10) * fullness, twig = 22;
+    // Here and there a tuft of them trails over the edge.
+    const trails = Math.floor(i / 6) % 5 === 2 && Math.abs(along.y) < 0.4;
+    if (trails) { root.z += 0.080 + 0.03 * random(); direction.set(along.x * lay * (0.2 + 0.7 * random()), -0.75, 0.16 + 0.16 * random()).normalize(); }
+    const length = (trails ? 0.075 + random() * 0.085 : 0.11 + random() * 0.10) * fullness, twig = 22;
     const c = greens[Math.floor(random() * greens.length)].clone().multiplyScalar(0.8 + random() * 0.45);
     const tip = root.clone().addScaledVector(direction, length); tip.y -= length * 0.16;
     needle(root, tip, 0.0022, bark);
@@ -167,11 +170,13 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float fray = mix(0.5, n2(vec2(dx * 19.0, q.y * 19.0) + seed), (1.0 - smoothstep(0.02, 0.10, w - soft)));
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
-          if (tree > cover) snow = smoothstep(0.02, 0.34, whorl) * (1.0 - smoothstep(0.34, 0.86, whorl + 0.34 * (fray - 0.5))) * (0.30 + 0.70 * smoothstep(0.22, 0.80, fray + 0.30 * (lot - 0.5))) * smoothstep(0.02, 0.60, far / max(spread, 0.02)) * 0.86;
+          if (tree > cover) snow = smoothstep(0.02, 0.34, whorl) * (1.0 - smoothstep(0.34, 0.86, whorl + 0.34 * (fray - 0.5))) * (0.30 + 0.70 * smoothstep(0.22, 0.80, fray + 0.30 * (lot - 0.5))) * smoothstep(0.02, 0.60, far / max(spread, 0.02)) * (dx < 0.0 ? 0.95 : 0.46); // the moon stands to the left
           cover = max(cover, tree);
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
       }
+      float slope(float x) { return 0.064 + (n1((x + 0.405) * 3.4 + 21.0) - 0.5) * 0.08; }
+      float brow(float x) { return slope(x) - 0.0170 - 0.0035 * n1(x * 17.0); }
       void main() {
         vec3 d = normalize(vRay);
         vec2 p = d.xy / -d.z;
@@ -206,17 +211,19 @@ export function createEveningPane(width: number, height: number, time: { value: 
           stand = pines(q + vec2(0.405, 0.0), 20.0, 0.064, 21.0, 0.014);
           c = mix(c, mix(vec3(0.028, 0.049, 0.092), vec3(0.190, 0.248, 0.362), stand.y), stand.x * 0.95);
           // The near slope: wind-laid drifts, bluer toward its foot.
-          float crest = 0.064 + (n1((q.x + 0.405) * 3.4 + 21.0) - 0.5) * 0.08, down = clamp((crest - q.y) / 0.052, 0.0, 1.0);
+          float crest = slope(q.x), down = clamp((crest - q.y) / 0.052, 0.0, 1.0);
           float drift = n1(q.x * 31.0 + 5.0 * down + 2.0) * 0.6 + n1((q.x * 0.5 + q.y) * 74.0) * 0.4;
-          c = mix(c, mix(vec3(0.235, 0.295, 0.410), vec3(0.122, 0.166, 0.262), smoothstep(0.0, 1.0, down)) * (0.84 + 0.32 * drift), stand.z);
-          // A pasture fence half buried in it.
+          c = mix(c, mix(vec3(0.235, 0.295, 0.410), vec3(0.122, 0.166, 0.262), smoothstep(0.0, 1.0, down)) * (0.74 + 0.52 * drift), stand.z);
+          // A pasture fence half buried in it: posts not quite plumb, straight rails nailed from one to the next.
           float bay = (q.x + 0.4) / 0.0205, post = floor(bay + 0.5), off = (bay - post) * 0.0205, lean = 0.10 * (h1(post) - 0.5);
-          float foot = crest - 0.0170 - 0.0035 * n1(q.x * 17.0), up = q.y - foot, tall = 0.0128 + 0.0022 * h1(post + 4.0);
-          float wood = step(abs(off - lean * up), 0.00105) * step(0.0, up) * step(up, tall);
-          float sag = 0.0010 * cos((bay - post) * 6.2831853);
-          wood = max(wood, max(step(abs(up - 0.0050 - sag), 0.00062), step(abs(up - 0.0096 - sag), 0.00062)));
+          float up = q.y - brow(post * 0.0205 - 0.4), tall = 0.0132 + 0.0022 * h1(post + 4.0);
+          float span = floor(bay), rail = q.y - mix(brow(span * 0.0205 - 0.4), brow((span + 1.0) * 0.0205 - 0.4), bay - span), tilt = (bay - span - 0.5) * 0.0016;
+          float low = rail - 0.0048 - tilt * (h1(span) - 0.5), high = rail - 0.0096 - tilt * (h1(span + 7.0) - 0.5);
+          float wood = max(max(step(abs(low), 0.00082), step(abs(high), 0.00082)), step(abs(off - lean * up), 0.00125) * step(-0.004, up) * step(up, tall));
           c = mix(c, vec3(0.050, 0.072, 0.120), wood * 0.90);
-          c = mix(c, vec3(0.270, 0.330, 0.440), step(abs(off - lean * up), 0.0014) * step(tall, up) * step(up, tall + 0.0013));
+          // Snow lies along every top edge.
+          float cap = max(max(step(abs(low - 0.0012), 0.0004), step(abs(high - 0.0012), 0.0004)), step(abs(off - lean * up), 0.0017) * step(tall, up) * step(up, tall + 0.0014));
+          c = mix(c, vec3(0.270, 0.330, 0.440), cap);
           color += 0.25 * c;
         }
         // A few flakes drifting down, near and far.

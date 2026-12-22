@@ -793,12 +793,16 @@ diffuseColor.rgb *= mix(1.0, 0.48, smoothstep(2.490, 2.545, bkP.y)); // close up
   const book = (x: number, y: number, z: number, w: number, h: number, d: number, ry: number, rz = 0) => {
     const c = new THREE.Color(bookColors[Math.floor(draw() * bookColors.length)]), worn = 0.30 + draw() * 0.22, grey = (c.r + c.g + c.b) / 3;
     c.lerp(new THREE.Color(grey * 1.16, grey, grey * 0.80), worn).multiplyScalar(1.75 + draw() * 0.65); // cloth faded by years of lamplight
-    const part = (g: THREE.BufferGeometry, dx: number, dy: number, dz: number, color?: THREE.Color) => {
+    const part = (g: THREE.BufferGeometry, dx: number, dy: number, dz: number, color?: THREE.Color, deep = 1) => {
       // Offsets are in the book's own frame.
       const at = new THREE.Vector3(dx, dy, dz).applyEuler(new THREE.Euler(0, ry, rz));
       if (!shelved) { if (color) colorize(g, color); return; }
       const placed = place(g, x + at.x, y + at.y, z + at.z, 0, ry, rz);
-      if (color) bookGeometries.push(colorize(placed, color)); else pageGeometries.push(placed);
+      if (color) {
+        bookGeometries.push(colorize(placed, color));
+        // Light thins out toward the back of the shelf.
+        if (deep < 1) { const at = placed.attributes.position, dye = placed.attributes.color; for (let i = 0; i < at.count; i++) { const k = THREE.MathUtils.lerp(deep, 0.80, THREE.MathUtils.smoothstep(at.getZ(i) - z, -d * 0.35, d * 0.52)); dye.setXYZ(i, dye.getX(i) * k, dye.getY(i) * k, dye.getZ(i) * k); } }
+      } else pageGeometries.push(placed);
     };
     const seed = Math.floor(draw() * 999);
     if (h < 0.08) {
@@ -808,7 +812,7 @@ diffuseColor.rgb *= mix(1.0, 0.48, smoothstep(2.490, 2.545, bkP.y)); // close up
       part(new THREE.BoxGeometry(w * 0.97, h - 0.01, d * 0.95), 0, 0, 0);
     } else {
       // Standing, spine out: boards either side of a rounded back, pages set in from the top.
-      for (const side of [-1, 1]) part(new RoundedBoxGeometry(0.004, h, d - 0.006, 2, 0.0016), side * (w / 2 - 0.002), 0, -0.003, c);
+      for (const side of [-1, 1]) part(new RoundedBoxGeometry(0.004, h, d - 0.006, 2, 0.0016), side * (w / 2 - 0.002), 0, -0.003, c, 0.16);
       const back = new THREE.CylinderGeometry(w / 2, w / 2, h, 14, 14, false, -Math.PI / 2, Math.PI); back.scale(1, 1, 0.55);
       const heights = Array.from({ length: back.attributes.position.count }, (_, i) => back.attributes.position.getY(i) / h), backX = Array.from({ length: heights.length }, (_, i) => Math.abs(back.attributes.position.getX(i)) / (w / 2));
       part(back, 0, 0, d / 2 - 0.006, c);
@@ -1013,7 +1017,7 @@ float ptBank = 0.19 + 0.17 * (1.0 - smoothstep(0.04, 0.46, ptQ.x)) + 0.16 * smoo
 float ptBlade = bwNoise(vec3(ptP.x * 85.0 + 5.0 * ptP.y, ptP.y * 11.0, 5.0));
 vec3 ptGrass = mix(vec3(0.115, 0.120, 0.065), vec3(0.40, 0.27, 0.105), smoothstep(0.0, 0.30, ptBank - ptQ.y) * 0.45 + 0.35 * exp(-pow((ptQ.x - 0.6) * 3.0, 2.0))) * (1.0 + 0.32 * ptBlade);
 ptGrass *= 1.0 - 0.42 * smoothstep(0.05, 0.40, bwNoise(vec3(ptP * vec2(8.0, 17.0), 14.0)));
-ptGrass = mix(ptGrass, mix(vec3(0.66, 0.42, 0.16), vec3(0.52, 0.24, 0.17), step(0.0, bwNoise(vec3(ptP * 19.0, 33.0)))), 0.72 * smoothstep(0.26, 0.42, bwNoise(vec3(ptP * vec2(44.0, 32.0), 12.0))) * smoothstep(0.01, 0.07, ptBank - ptQ.y));
+ptGrass = mix(ptGrass, mix(vec3(0.66, 0.42, 0.16), vec3(0.52, 0.24, 0.17), step(0.0, bwNoise(vec3(ptP * 19.0, 33.0)))), 0.62 * smoothstep(0.10, 0.30, bwNoise(vec3(ptP * vec2(74.0, 58.0), 12.0))) * smoothstep(0.02, 0.30, bwNoise(vec3(ptP * vec2(8.0, 15.0), 41.0))) * smoothstep(0.01, 0.07, ptBank - ptQ.y));
 ptC = mix(ptC, ptGrass, 1.0 - smoothstep(0.0, 0.012, ptQ.y - ptBank));
 float ptLip = min(min(ptP.x, 1.0 - ptP.x) * 1.39, min(ptP.y, 1.0 - ptP.y));
 diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.96 + 0.58 * ptBrush + 0.34 * ptWash) * (1.80 - 0.44 * ptP.x), smoothstep(0.018, 0.024, ptLip)) * mix(0.35, 1.0, smoothstep(0.0, 0.006, abs(ptLip - 0.022)));`,
@@ -1038,8 +1042,8 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     add(place(stoneBlock(0.065, win.h + 0.17, 0.09, 620 + side, 0, 0.01), win.x + side * (win.w / 2 + 0.025), win.y, -3.955), painted);
     add(place(stoneBlock(win.w + 0.115, 0.085, 0.09, 622 + side, 0, 0.01), win.x, win.y + side * (win.h / 2 + 0.035), -3.955), painted);
   }
-  add(place(stoneBlock(0.05, win.h, 0.05, 624, -0.42, 0.010), win.x, win.y, -3.965), painted);
-  for (const f of [-1 / 6, 1 / 6]) add(place(stoneBlock(win.w, 0.028, 0.035, 625 + f, -0.42, 0.008), win.x, win.y + win.h * f, -3.97), painted);
+  add(place(stoneBlock(0.044, win.h, 0.05, 624, -0.60, 0.005), win.x, win.y, -3.965), painted);
+  for (const f of [-1 / 6, 1 / 6]) add(place(stoneBlock(win.w, 0.024, 0.035, 625 + f, -0.60, 0.004), win.x, win.y + win.h * f, -3.97), painted);
   add(place(stoneBlock(win.w + 0.03, 0.045, 0.14, 627, 0, 0.012), win.x - 0.035, win.y - win.h / 2 - 0.085, -3.93), painted);
   const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97 }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });

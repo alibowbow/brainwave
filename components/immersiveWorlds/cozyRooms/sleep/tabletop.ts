@@ -89,7 +89,7 @@ void main() {
     // Thick places pass less light and redden what they pass.
     colour = pow(cloth, vec3(1.0 + 0.55 * hem + 0.5 * seam)) * glow * (1.0 - 0.62 * hem) * (1.0 - 0.35 * seam);
     vec3 v = normalize(cameraPosition - vWorld); float edge = 1.0 - clamp(dot(n, v), 0.0, 1.0);
-    colour *= 1.0 - 0.3 * edge * edge;
+    colour *= 1.0 - 0.5 * edge * edge;
   } else colour = vec3(1.0, 0.72, 0.42) * (lit * 2.6 + round_ * 1.3) * (0.92 + 0.12 * weave);
   // Dimmed filaments burn redder.
   colour *= mix(vec3(1.0, 0.72, 0.5), vec3(1.0), uLevel) * uLevel * 0.56;

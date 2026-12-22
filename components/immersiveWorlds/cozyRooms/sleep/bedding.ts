@@ -63,7 +63,7 @@ export function makeBed(add: (geometry: THREE.BufferGeometry, material: THREE.Ma
   // Boxes sewn through the filling: it swells between the seams and puckers along them.
   const swell = (x: number, z: number) => { const a = Math.abs(((x / BOX) % 1) - .5) * BOX, b = Math.abs(((z / BOX) % 1) - .5) * BOX, d = Math.min(a, b); return .0115 * (1 - Math.exp(-d / .04)); };
   const quilt = add(clothSurface(points, COLS, ROWS, WIDTH, LENGTH, 2, swell), linen('#cfc6b8', {
-    key: 'quilt', crumple: .0022, creases: 6.5, slub: .7,
+    key: 'quilt', crumple: .0042, creases: 8, slub: .7,
     pattern: `vec2 qtIn = abs(fract(lnUv / ${BOX.toFixed(4)}) - 0.5) * ${BOX.toFixed(4)}; float qtD = min(qtIn.x, qtIn.y), qtAlong = qtIn.x < qtIn.y ? lnUv.y : lnUv.x;
 float qtPucker = bwNoise(vec3(qtAlong * 34.0, floor(lnUv / ${BOX.toFixed(4)}) * 3.0)) * exp(-qtD / 0.03);
 lnColour *= 1.0 - 0.14 * smoothstep(0.004, 0.0, qtD);`,

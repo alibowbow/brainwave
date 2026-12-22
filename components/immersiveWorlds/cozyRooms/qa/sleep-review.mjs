@@ -75,9 +75,9 @@ const pixels = page => page.evaluate(() => {
   const canvas = document.querySelector('canvas'), small = document.createElement('canvas'); small.width = canvas.width; small.height = canvas.height;
   const context = small.getContext('2d', { willReadFrequently: true }); context.drawImage(canvas, 0, 0);
   window.__before = window.__last; const data = window.__last = context.getImageData(0, 0, small.width, small.height).data, light = [];
-  let blown = 0, sum = 0; const linear = v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; };
+  let blown = 0, sum = 0;
   for (let i = 0; i < data.length; i += 4) { const y = (.2126 * data[i] + .7152 * data[i + 1] + .0722 * data[i + 2]) / 255; light.push(y); sum += y; if (Math.min(data[i], data[i + 1], data[i + 2]) >= 250) blown++; }
-  void linear; light.sort((a, b) => a - b);
+  light.sort((a, b) => a - b);
   let moved = 0, difference = 0;
   if (window.__before?.length === data.length) for (let i = 0; i < data.length; i += 4) { const d = Math.max(Math.abs(data[i] - window.__before[i]), Math.abs(data[i + 1] - window.__before[i + 1]), Math.abs(data[i + 2] - window.__before[i + 2])); if (d >= 4) moved++; difference += d; }
   const n = light.length, at = q => +light[Math.floor(q * (n - 1))].toFixed(3);

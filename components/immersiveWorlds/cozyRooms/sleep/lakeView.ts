@@ -53,13 +53,13 @@ void main() {
     float top = mix(0.046, -0.004, k * 0.5) + ridge(p.x + k * 0.31, 11.0 + k * 9.0, 1.0 - 0.25 * k) * (0.05 - 0.012 * k) + (k == 0.0 ? 0.03 * exp(-pow2(p.x * 7.0 + 0.9)) : 0.0) + (k == 2.0 ? 0.022 * smoothstep(-0.02, -0.2, p.x) : 0.0);
     float rise = k > 0.5 ? firs(p.x, 0.0021 + 0.0016 * k, 0.0042 + 0.0035 * k, 5.0 + k, p.y - top + 0.002) : top - p.y;
     float inside = max(top - p.y, rise), cover = smoothstep(-px, px, inside);
-    vec3 rock = mix(vec3(0.034, 0.053, 0.094), vec3(0.006, 0.011, 0.019), k * 0.5);
+    vec3 rock = mix(vec3(0.022, 0.036, 0.068), vec3(0.006, 0.011, 0.019), k * 0.5);
     // Gullies catch a little of the sky.
     float gully = bwFbm3(vec3(p.x * 70.0 + p.y * 55.0, p.y * 60.0 - p.x * 20.0, 7.0 + k));
     rock *= 1.0 + (0.34 - 0.1 * k) * gully;
     float edge = exp(-max(top - p.y, 0.0) * 240.0) * (1.0 - k * 0.35);
     rock += vec3(0.024, 0.036, 0.058) * edge * (0.8 + 0.6 * gully);
-    float pool = smoothstep(mix(shore, top, 0.72 - 0.1 * k), shore, p.y) * (0.92 - 0.3 * k) * clamp(0.75 + veil * 1.1, 0.0, 1.0);
+    float pool = smoothstep(mix(shore, top, 0.72 - 0.1 * k), shore, p.y) * (0.8 - 0.22 * k) * clamp(0.75 + veil * 1.1, 0.0, 1.0);
     c = over(c, mix(rock, MIST * (1.12 - 0.2 * k), pool), cover);
   }
   // The far bank with its wood, and a handful of houses still awake.

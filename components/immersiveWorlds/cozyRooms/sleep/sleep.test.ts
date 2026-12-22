@@ -52,7 +52,7 @@ describe('light paths', () => {
 });
 
 describe('the bed', () => {
-  it('is covered by a quilt that rests on the mattress and hangs over its edges', () => {
+  it('is made flat: the quilt rests on the mattress without humps and hangs over its edges', () => {
     const { quilt, throwOver } = makeBed((geometry, material) => new THREE.Mesh(geometry, material), { lit: true });
     for (const mesh of [quilt, throwOver]) {
       const at = mesh.geometry.attributes.position; let sunk = 0, over = 0;
@@ -64,7 +64,7 @@ describe('the bed', () => {
       expect(over).toBeGreaterThan(1000); expect(sunk).toBe(0);
     }
     quilt.geometry.computeBoundingBox(); const box = quilt.geometry.boundingBox!;
-    expect(box.min.y).toBeLessThan(BED.top - .15); expect(box.min.y).toBeGreaterThan(-.03); expect(box.max.y).toBeLessThan(BED.top + .5);
+    expect(box.min.y).toBeLessThan(BED.top - .15); expect(box.min.y).toBeGreaterThan(-.03); expect(box.max.y).toBeLessThan(BED.top + .07);
   }, 30_000);
 });
 

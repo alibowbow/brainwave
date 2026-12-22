@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 import { NOISE_GLSL, SKY_GLSL } from './sky';
 import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
-import { CAMERA, coastDistance, farmland, fieldAt, headlandFall, shoreX, terrainHeight } from './world';
+import { islandHeight } from './islands';
+import { HUB, millFacing } from './windmills';
+import { CAMERA, CASTLE, cleared, coastDistance, farmland, fieldAt, HAMLETS, headlandFall, ISLANDS, shoreX, terrainHeight, WINDMILLS } from './world';
 
 type Colour = [number, number, number];
 
@@ -42,9 +44,10 @@ export function roofGeometry() {
 }
 
 /**
- * The buildings of the coast, far and small: a village on the slope above
- * the far end of the beach with its church, farmhouses and barns among the
- * fields on the hills, parasols on the beach, and a lighthouse on the bay's
+ * The buildings of the coast, far and small: a harbour village on the slope
+ * above the far end of the beach with its church, a castle on its own hill,
+ * windmills and hamlets, farmhouses and barns among the fields, a village
+ * out on the island, parasols on the beach, and a lighthouse on the bay's
  * northern headland. One mesh, coloured per vertex, lit like the land.
  */
 export function createBuildings(sunDirection: THREE.Vector3) {
@@ -99,9 +102,9 @@ export function createBuildings(sunDirection: THREE.Vector3) {
   // The village on the slope above the far end of the beach.
   const village = { x: 250, z: -2720 };
   let houses = 0;
-  for (let tries = 0; houses < 34 && tries < 600; tries++) {
+  for (let tries = 0; houses < 58 && tries < 900; tries++) {
     const a = rand() * Math.PI * 2;
-    const r = Math.sqrt(rand()) * 190;
+    const r = Math.sqrt(rand()) * 230;
     const x = village.x + Math.cos(a) * r * 0.8;
     const z = village.z + Math.sin(a) * r * 1.3;
     if (-coastDistance(x, z) < 55) continue;
@@ -110,10 +113,8 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     house(x, z, width, width * (1.2 + 0.5 * rand()), 5 + rand() * 4, WALLS[Math.floor(rand() * WALLS.length)], ROOFS[Math.floor(rand() * ROOFS.length)]);
     houses++;
   }
-  // Its church: a nave, and a tower with a spire.
-  {
-    const x = village.x + 30;
-    const z = village.z - 20;
+  /** A church: a nave, and a tower with a spire. */
+  const church = (x: number, z: number) => {
     const ground = slopeAt(x, z);
     const yaw = Math.atan2(ground.gx, ground.gz);
     house(x, z, 11, 24, 10, [0.95, 0.93, 0.88], [0.5, 0.46, 0.44], 0.55);
@@ -122,6 +123,127 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     const th = terrainHeight(tx, tz);
     add(box, tx, th - 3, tz, yaw, 6, 27, 6, [0.94, 0.92, 0.87]);
     add(pyramid, tx, th + 24, tz, yaw, 6.2, 13, 6.2, [0.44, 0.42, 0.42]);
+  };
+  church(village.x + 30, village.z - 20);
+
+  // Its harbour: a stone mole reaching out from the beach with a beacon at its end, and boats moored in its lee.
+  {
+    const z = village.z + 130;
+    const shore = shoreX(z);
+    add(box, shore - 55, -2, z + 14, -0.24, 150, 6.5, 9, [0.86, 0.82, 0.74]);
+    add(box, shore - 55, 4, z + 18, -0.24, 150, 2, 2.5, [0.95, 0.92, 0.85]);
+    const end = { x: shore - 126, z: z - 3 };
+    add(cylinder, end.x, 3, end.z, 0, 3, 13, 3, [0.97, 0.97, 0.95]);
+    add(cylinder, end.x, 9, end.z, 0, 2.9, 3, 2.9, [0.86, 0.22, 0.16]);
+    add(cone, end.x, 16, end.z, 0, 3, 3.5, 3, [0.86, 0.22, 0.16]);
+    const HULLS: Colour[] = [[0.97, 0.97, 0.95], [0.2, 0.5, 0.78], [0.95, 0.4, 0.3], [1, 0.82, 0.4]];
+    for (let i = 0; i < 14; i++) {
+      const bx = shore - 14 - rand() * 95;
+      const bz = z - 28 - rand() * 95;
+      if (coastDistance(bx, bz) < 5) continue;
+      const yaw = rand() * 0.8 - 0.4;
+      add(box, bx, -0.2, bz, yaw, 9, 2, 3.2, HULLS[i % HULLS.length]);
+      add(box, bx, 1.5, bz, yaw, 3.4, 1.9, 2.3, [0.97, 0.96, 0.92]);
+      add(box, bx + 1.4, 1.5, bz, yaw, 0.35, 11, 0.35, [0.5, 0.4, 0.32]);
+    }
+  }
+
+  // The castle on its hill: a ring of walls with round towers, and inside it the keep, its turrets and a chapel.
+  {
+    const stone: Colour = [1.0, 0.96, 0.87];
+    const slate: Colour = [0.24, 0.42, 0.66];
+    const ground = terrainHeight(CASTLE.x, CASTLE.z);
+    const tower = (dx: number, dz: number, radius: number, height: number, point: number, colour = slate) => {
+      const x = CASTLE.x + dx;
+      const z = CASTLE.z + dz;
+      const base = Math.min(ground, terrainHeight(x, z)) - 4;
+      const top = ground + height;
+      add(cylinder, x, base, z, 0, radius * 1.12, top - base, radius * 1.12, stone);
+      // A wider gallery under the roof, and a dark band of openings below it.
+      add(cylinder, x, top - radius * 1.5, z, 0, radius * 1.02, radius * 0.5, radius * 1.02, [0.5, 0.48, 0.5]);
+      add(cylinder, x, top - radius, z, 0, radius * 1.42, radius, radius * 1.42, [0.98, 0.93, 0.83]);
+      add(cone, x, top, z, 0, radius * 1.3, point, radius * 1.3, colour);
+    };
+    const CORNERS = 7;
+    const ring = Array.from({ length: CORNERS }, (_, i) => {
+      const a = (i / CORNERS) * Math.PI * 2 + 0.3;
+      return { x: Math.cos(a) * 52, z: Math.sin(a) * 40 };
+    });
+    ring.forEach((from, i) => {
+      const to = ring[(i + 1) % CORNERS];
+      const length = Math.hypot(to.x - from.x, to.z - from.z);
+      const x = CASTLE.x + (from.x + to.x) / 2;
+      const z = CASTLE.z + (from.z + to.z) / 2;
+      const base = Math.min(ground, terrainHeight(CASTLE.x + from.x, CASTLE.z + from.z), terrainHeight(CASTLE.x + to.x, CASTLE.z + to.z)) - 6;
+      const yaw = -Math.atan2(to.z - from.z, to.x - from.x);
+      add(box, x, base, z, yaw, length, ground + 9 - base, 4, stone);
+      // Battlements.
+      for (let k = 0.5; k < length / 5; k++) {
+        const t = (k * 5) / length;
+        add(box, CASTLE.x + from.x + (to.x - from.x) * t, ground + 9, CASTLE.z + from.z + (to.z - from.z) * t, yaw, 2.6, 2.4, 4, stone);
+      }
+      tower(from.x, from.z, 6, 17 + 4 * (i % 2), 12);
+    });
+    const block = (dx: number, dz: number, w: number, h: number, d: number, pitch: number) => {
+      add(box, CASTLE.x + dx, ground - 4, CASTLE.z + dz, 0.2, w, h + 4, d, stone, 4);
+      add(roof, CASTLE.x + dx, ground + h, CASTLE.z + dz, 0.2, w * 1.08, pitch, d * 1.06, slate);
+    };
+    block(0, -4, 27, 38, 24, 18);
+    block(-24, 6, 18, 22, 26, 12);
+    block(25, 8, 17, 18, 24, 11);
+    tower(-15, 9, 5.4, 58, 22);
+    tower(14, 7, 4.6, 48, 18);
+    tower(3, -17, 6.6, 72, 27);
+    tower(-31, -8, 4.2, 36, 15);
+    tower(33, -4, 4.4, 33, 15);
+    for (const [dx, dz, top] of [[3, -17, 99], [-15, 9, 80]]) {
+      add(box, CASTLE.x + dx, ground + top - 1, CASTLE.z + dz, 0, 0.6, 9, 0.6, [0.4, 0.36, 0.34]);
+      add(box, CASTLE.x + dx + 4, ground + top + 4, CASTLE.z + dz, 0, 8, 3.6, 0.4, [0.98, 0.36, 0.3]);
+    }
+  }
+
+  // The windmills' towers (the sails turn in every frame), and hamlets each round a church.
+  WINDMILLS.forEach((mill, i) => {
+    const h = terrainHeight(mill.x, mill.z);
+    const s = mill.size;
+    add(cylinder, mill.x, h - 3, mill.z, 0, 6 * s, 3 + 19 * s, 6 * s, [1.0, 0.98, 0.93]);
+    add(cylinder, mill.x, h + 5 * s, mill.z, 0, 6.3 * s, 0.9 * s, 6.3 * s, [0.6, 0.46, 0.36]);
+    add(cone, mill.x, h + 19 * s, mill.z, 0, 5.6 * s, 7 * s, 5.6 * s, [0.86, 0.4, 0.28]);
+    const facing = millFacing(i);
+    add(box, mill.x + Math.sin(facing) * 3 * s, h + (HUB.up - 0.7) * s, mill.z + Math.cos(facing) * 3 * s, facing, 1.4 * s, 1.4 * s, HUB.out * 1.1 * s, [0.5, 0.36, 0.26]);
+  });
+  for (const hamlet of HAMLETS) {
+    church(hamlet.x, hamlet.z);
+    for (let n = 0, tries = 0; n < hamlet.houses && tries < 200; tries++) {
+      const a = rand() * Math.PI * 2;
+      const r = (0.2 + 0.8 * Math.sqrt(rand())) * hamlet.radius;
+      const x = hamlet.x + Math.cos(a) * r;
+      const z = hamlet.z + Math.sin(a) * r;
+      if (cleared(x, z) || slopeAt(x, z).slope > 0.45) continue;
+      const width = 8 + rand() * 5;
+      house(x, z, width, width * (1.2 + 0.5 * rand()), 5.5 + rand() * 4, WALLS[Math.floor(rand() * WALLS.length)], ROOFS[Math.floor(rand() * ROOFS.length)]);
+      n++;
+    }
+  }
+
+  // White houses climbing the island, towards a watchtower on its top.
+  {
+    const island = ISLANDS[0];
+    for (let n = 0, tries = 0; n < 34 && tries < 400; tries++) {
+      const a = 0.35 + rand() * 1.9;
+      const r = island.radius * (0.42 + 0.42 * rand());
+      const dx = Math.cos(a) * r;
+      const dz = Math.sin(a) * r;
+      const h = islandHeight(0, dx, dz);
+      if (h < 30) continue;
+      const width = 16 + rand() * 9;
+      add(box, island.x + dx, h - 12, island.z + dz, rand(), width, 26, width, WALLS[n % 2 ? 0 : 3]);
+      add(roof, island.x + dx, h + 14, island.z + dz, rand(), width * 1.1, 8, width * 1.1, ROOFS[n % 2]);
+      n++;
+    }
+    const top = islandHeight(0, 0.18 * island.radius, 0);
+    add(cylinder, island.x + 0.18 * island.radius, top - 10, island.z, 0, 13, 66, 13, [1.0, 0.97, 0.9]);
+    add(cone, island.x + 0.18 * island.radius, top + 56, island.z, 0, 15, 26, 15, [0.24, 0.42, 0.66]);
   }
 
   // Farmhouses and barns among the fields on the hills.

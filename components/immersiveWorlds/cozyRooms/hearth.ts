@@ -106,14 +106,15 @@ diffuseColor.rgb *= (1.0 + 0.34 * tmArris) * (1.0 - 0.80 * tmCheck(tmP));`,
     key: 'hearth-hewn', uniforms: { uWoodGrain: grain.uniform },
     fragmentHeader: `${GRAIN_TAP}
 // The grain runs out a little along the beam, as it does in anything squared by eye.
-vec2 hewnAt(vec3 p) { return vec2(p.x * 0.72 + 0.31, p.y - p.z * 0.9 + 0.075 * p.x); }
-float hewnAdze(vec3 p) { return bwNoise(vec3(p.x * 6.5, (p.y - p.z) * 9.0, 3.0)) * 0.0045 + bwNoise(vec3(p.x * 15.0, (p.y - p.z) * 14.0, 8.0)) * 0.0018; }
-float hewnCheck(vec3 p) { return (1.0 - smoothstep(0.0, 0.035, abs(bwNoise(vec3(p.x * 0.8, (p.y - p.z) * 11.0, 6.0))))) * smoothstep(0.0, 0.35, bwNoise(vec3(p.x * 1.7, (p.y - p.z) * 3.0, 9.0))); }`,
+vec2 hewnAt(vec3 p) { return vec2(p.x * 1.05 + 0.31, p.y - p.z * 0.9 + 0.075 * p.x); }
+// Every stroke of the adze scooped out a shallow hollow; low ridges are left standing between them.
+float hewnAdze(vec3 p) { float v = p.y - p.z, u = p.x / 0.150 + 1.5 * bwNoise(vec3(p.x * 1.9, v * 7.0, 5.0)) + 1.6 * v, f = fract(u) - 0.5; return (0.25 - sqrt((0.25 - f * f) * (0.25 - f * f) + 0.0009)) * 0.021 + bwNoise(vec3(p.x * 9.0, v * 12.0, 3.0)) * 0.0024; }
+float hewnCheck(vec3 p) { return (1.0 - smoothstep(0.0, 0.035, abs(bwNoise(vec3(p.x * 0.8, (p.y - p.z) * 11.0, 6.0))))) * smoothstep(-0.08, 0.22, bwNoise(vec3(p.x * 1.7, (p.y - p.z) * 3.0, 9.0))); }`,
     color: `
 vec4 hwG = wgTap(hewnAt(vSurface));
 float hwCheck = hewnCheck(vSurface);
 float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0.0)) * 0.6 + 0.6 * bwFbm3(vSurface * 3.0));
-diffuseColor.rgb *= wgTone(hwG, 1.0, 0.32) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
+diffuseColor.rgb *= wgTone(hwG, 1.0, 0.40) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
 diffuseColor.rgb *= 1.0 + 0.55 * exp(-pow(abs((vSurface.y - 2.549) / 0.012), 2.0)) * smoothstep(0.30, 0.75, normalize(vSurfaceNormal).z) * (0.6 + 0.8 * bwNoise(vec3(vSurface.x * 6.0, 3.0, 8.0)));
@@ -148,7 +149,7 @@ diffuseColor.rgb *= 1.0 - 0.72 * smoothstep(0.15, 0.80, -normalize(vSurfaceNorma
 uniform vec2 uBoards; // cosine and sine of the angle the boards lie at
 // Boards glued edge to edge, let into a solid lipping whose grain runs round with it.
 const float TT_BOARD = 0.215, TT_RIM = 0.462;
-vec2 ttPlace(vec3 p) { float board = floor((p.z + 0.62) / TT_BOARD); return vec2(p.x + 0.47 * board, p.z + 0.171 * board * board) * 0.80; }
+vec2 ttPlace(vec3 p) { float board = floor((p.z + 0.62) / TT_BOARD); return vec2(p.x + 0.47 * board, p.z + 0.171 * board * board) * 1.05; }
 vec2 ttRound(vec3 p) { return vec2(abs(atan(p.z, p.x)) * 0.5, 0.11 + 0.6 * (min(length(p.xz), 0.505) + 0.655 - p.y)); }
 uniform vec2 uMug, uTable; uniform vec3 uBook;
 float ttBook(vec2 at) { at -= uBook.xy; vec2 q = abs(vec2(cos(uBook.z) * at.x - sin(uBook.z) * at.y, sin(uBook.z) * at.x + cos(uBook.z) * at.y)) - vec2(0.114, 0.157); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }`,
@@ -156,14 +157,14 @@ float ttBook(vec2 at) { at -= uBook.xy; vec2 q = abs(vec2(cos(uBook.z) * at.x - 
 vec3 ttP = vec3(uBoards.x * vSurface.x - uBoards.y * vSurface.z, vSurface.y, uBoards.y * vSurface.x + uBoards.x * vSurface.z);
 float ttPixel = max(sqrt(length(dFdx(ttP)) * length(dFdy(ttP))) * 1.15, 1e-5);
 float ttAcrossPx = length(vec2(dFdx(ttP.z), dFdy(ttP.z))), ttRing = length(ttP.xz) - TT_RIM, ttRingPx = length(vec2(dFdx(ttRing), dFdy(ttRing))), ttLip = clamp(ttRing / max(ttRingPx, 1e-5) + 0.5, 0.0, 1.0), ttCell = floor((ttP.z + 0.62) / TT_BOARD), ttTone = mix(bwHash1(vec3(ttCell, 4.0, 2.0)), 0.30, ttLip);
-vec4 ttG = mix(wgTap(ttPlace(ttP), ttP.xz * 0.80), wgTap(ttRound(ttP), vec2(0.23, 0.6) * ttP.xz), ttLip);
+vec4 ttG = mix(wgTap(ttPlace(ttP), ttP.xz * 1.05), wgTap(ttRound(ttP), vec2(0.23, 0.6) * ttP.xz), ttLip);
 // A joint is a line of its own width, never one thinner than the pixels it crosses.
 float ttJoin = (1.0 - ttLip) * (1.0 - smoothstep(0.0004, 0.0009 + 1.3 * ttAcrossPx, abs(fract((ttP.z + 0.62) / TT_BOARD + 0.5) - 0.5) * TT_BOARD)) * min(1.0, 0.0011 / ttAcrossPx);
 ttJoin = max(ttJoin, (1.0 - smoothstep(0.0005, 0.0010 + 1.3 * ttRingPx, abs(ttRing))) * min(1.0, 0.0013 / ttRingPx));
 float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y));
 // Rings, then fibres, then open pores rubbed full of wax: broad figure first, fine grain only up close.
 float ttLate = ttG.g, ttFibre = ttG.a - 0.5, ttPore = 0.30 * ttG.b, ttFigure = bwNoise(vec3(ttP.x * 16.0, ttP.z * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
-diffuseColor.rgb *= wgTone(vec4(ttG.rg, ttPore, ttG.a), mix(0.50, 0.42, ttLip), mix(0.17, 0.08, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
+diffuseColor.rgb *= wgTone(vec4(ttG.rg, ttPore, ttG.a), mix(0.40, 0.42, ttLip), mix(0.20, 0.08, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
 diffuseColor.rgb *= 1.0 - 0.70 * ttJoin;
 // Soft contact under the saucer: the low fire grazes this top too flatly for a shadow map.
 // The mug stands before the fire: its soft shadow falls toward the viewer.
@@ -178,7 +179,7 @@ float ttUnder = max(0.80 * exp(-max(ttBook(vSurfaceWorld.xz), 0.0) / 0.008), 0.6
 diffuseColor.rgb *= 1.0 - ttUnder * step(0.62, ttP.y);
 diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.215, length(vSurfaceWorld.xz - uMug)));`,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.08 * ttLate + 0.05 * ttFibre - 0.12 * ttFigure + 0.16 * bwFbm3(ttP * 5.0) + 0.3 * ttPore, 0.2, 1.0);',
-    lights: 'float ttSheen = ttShade * mix(1.12, 0.62, clamp(ttLate + 0.8 * ttPore, 0.0, 1.0)); material.specularColor *= ttSheen; material.specularF90 *= ttSheen; material.clearcoat *= ttSheen;',
+    lights: 'float ttSheen = 0.72 * ttShade * mix(1.12, 0.62, clamp(ttLate + 0.8 * ttPore, 0.0, 1.0)); material.specularColor *= ttSheen; material.specularF90 *= ttSheen; material.clearcoat *= ttSheen;',
   });
   // Two stretches of light find the relief of the breast: the string of bulbs along the
   // mantel, close under the upper stones, and the glow thrown back off the hearth and the rug.
@@ -205,8 +206,8 @@ diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0
   }
   // How far a point lies outside the opening.
   const beyondArch = `(vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)})`;
-  const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, seeded: true, bed: BREAST.front - 0.036, receding: 2.1, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.62, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
-float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0), 0.45 * msUp) * (1.0 - 0.10 * msUp);
+  const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, seeded: true, bed: BREAST.front - 0.036, receding: 2.1, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.90, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
+float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0), 0.12 * msUp) * (1.0 - 0.06 * msUp);
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 stTint *= mix(1.0, 0.54 + 0.86 * smoothstep(0.08, 0.86, mix(0.5, stDetail.x, 1.4)), msReveal);`, torn: [0.30, 0.74] });
   masonry.color.setScalar(0.74);
@@ -224,7 +225,7 @@ float hsNear = hsTop * exp(-pow(abs(vStWorld.x / 0.95), 2.0)) * (1.0 - smoothste
 stTint *= 1.0 - hsNear * (0.16 + 0.60 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
 stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));` });
   hearthStone.color.set('#7e766b');
-  const ashFloor = relief.material({ key: 'hearth-ash', measured: false, scale: 0.62, relief: 0.70, worn: 0.75, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(0.9, 1.1)) - 0.5; stTint *= mix(vec3(0.42, 0.40, 0.39), vec3(1.7, 1.66, 1.60), smoothstep(-0.12, 0.20, asDrift + 0.35 * (stDetail.y - 0.5)));' });
+  const ashFloor = relief.material({ key: 'hearth-ash', measured: false, scale: 0.62, relief: 0.70, worn: 0.75, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(0.9, 1.1)) - 0.5; stTint *= mix(vec3(0.42, 0.40, 0.39), vec3(1.7, 1.66, 1.60), smoothstep(-0.12, 0.20, asDrift + 0.35 * (stDetail.y - 0.5))) * vec3(1.04, 1.0, 0.86); vec2 asGrit = texture2D(uStoneTile, vStWorld.xz * 5.3).ba; stTint *= (0.62 + 0.76 * asGrit.x) * (0.80 + 0.40 * asGrit.y) * mix(1.0, 0.45, smoothstep(0.10, 0.30, stLarge(vStWorld.zx * 0.7) - 0.45));' });
   ashFloor.color.set('#4e4539');
   const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.66, worn: 0.5, torn: [0.45, 0.9], roughness: 0.95, tint: `
 float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge(vStWorld.xy * vec2(1.5, 0.62) + 0.3);
@@ -959,7 +960,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   billets.forEach(g => g.dispose());
   add(place(new THREE.BoxGeometry(1.76, 0.86, 0.02), -2.95, 0.47, -3.97), beam, false); // dark boards behind the stack and at its ends
   const rackShade = new THREE.MeshStandardMaterial({ color: '#3b281b', roughness: 0.95 });
-  for (const x of [-3.835, -2.065]) add(place(new THREE.BoxGeometry(0.018, 0.86, 0.50), x, 0.47, -3.72), rackShade, false);
+  add(place(new THREE.BoxGeometry(0.018, 0.86, 0.50), -3.835, 0.47, -3.72), rackShade, false);
   // Low iron rack holding the stack.
   for (const x of [-3.82, -2.08]) for (const z of [-3.88, -3.46]) add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.1, 8), x, 0.55, z), iron);
   for (const z of [-3.88, -3.46]) add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.74, 8), -2.95, 0.050, z, 0, 0, Math.PI / 2), iron);
@@ -1253,7 +1254,8 @@ float gdSlub = (bwNoise(vec3(vSurface.x * 20.0, vSurface.z * 230.0, 3.0)) + bwNo
   + 0.7 * (bwNoise(vec3(vSurface.x * 12.0, vSurface.z * 105.0, 13.0)) + bwNoise(vec3(vSurface.x * 105.0, vSurface.z * 12.0, 17.0))) * bwResolve(gdAt * 105.0);
 gdSlub *= smoothstep(0.30, 0.85, abs(normalize(vSurfaceNormal).y)); // on the spine it would run in bars
 // The hinge: a groove pressed beside the spine, with the board's edge lit behind it.
-float gdHinge = (vSurface.x + 0.1195) / 0.0036, gdGroove = exp(-gdHinge * gdHinge) - 0.45 * exp(-(gdHinge - 1.9) * (gdHinge - 1.9));
+// Thinner than a pixel, it is spread over one and dimmed to match.
+float gdHingePx = max(0.0036, 1.1 * length(vec2(dFdx(vSurface.x), dFdy(vSurface.x)))), gdHinge = (vSurface.x + 0.1195) / gdHingePx, gdGroove = (exp(-gdHinge * gdHinge) - 0.45 * exp(-(gdHinge - 1.9) * (gdHinge - 1.9))) * 0.0036 / gdHingePx;
 diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * gdRub) * (1.0 + 0.17 * gdWeave + 0.12 * gdCloth + 0.30 * gdSlub + 0.12 * bwNoise(vSurface * 19.0)) * (1.0 - 0.52 * gdGroove * step(0.0445, vSurface.y)), vec3(0.62, 0.40, 0.13) * (1.0 + 0.22 * gdSlub), gdGold * (0.86 + 0.14 * gdWeave));`,
     height: 'gdWeave * 0.00010',
     roughness: 'roughnessFactor = mix(roughnessFactor, 0.38, gdGold);',

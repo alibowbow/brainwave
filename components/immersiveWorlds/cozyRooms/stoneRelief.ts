@@ -41,11 +41,13 @@ float flakes(vec2 uv, int n, int seed, float lean, float bowl, float crisp) {
     ivec2 c = i + ivec2(x, y); vec3 a = rnd(c, n, seed), b = rnd(c, n, seed + 1);
     vec2 d = p - vec2(c) - a.xy;
     // Where two flakes meet the edge is broken, not ruled: a soft least.
-    sum += exp(-crisp * (dot(d, (b.xy - 0.5) * 2.0 * lean) + bowl * dot(d, d) + 0.42 * a.z));
+    // It reaches no further than the cells that are searched: one cut off at their border would rule a line there.
+    sum += (1.0 - smoothstep(0.62, 0.99, length(d))) * exp(-crisp * (dot(d, (b.xy - 0.5) * 2.0 * lean) + bowl * dot(d, d) + 0.42 * a.z));
   }
-  return -log(max(sum, 1e-9)) / crisp / float(n);
+  return -log(max(sum, 1e-5)) / crisp / float(n);
 }
-// A furrow with a rounded bed: a sharp one reads as a line ruled into the stone.
+// A furrow with a rounded bed, for the finest grain only: broad ones run from corner to corner
+// of the lattice and read as lines ruled into the stone.
 float rounded(float v) { return sqrt(v * v + 0.006); }
 void main() {
   vec2 uv = vUv + 0.026 * vec2(wave(vUv, 5, 1), wave(vUv, 5, 2)) + 0.012 * vec2(wave(vUv, 14, 3), wave(vUv, 14, 4)) + 0.004 * vec2(wave(vUv, 43, 5), wave(vUv, 43, 6));
@@ -53,7 +55,7 @@ void main() {
   // Few planes meet cleanly; most of the face is torn grain at every size.
   float h = 0.42 * flakes(uv, 4, 10, 0.60, 0.10, 5.0) + 0.46 * mix(0.10, 1.0, split) * flakes(uv, 11, 20, 0.62, 0.12, 8.0) + 0.34 * mix(0.10, 1.0, worn) * flakes(uv, 31, 30, 0.70, 0.18, 14.0);
   float grain = 0.0;
-  for (int k = 0; k < 6; k++) { int n = 11 << k; float w = wave(vUv + 0.31 * float(k), n, 40 + k); grain += (k < 3 ? 1.0 : mix(0.7, 1.35, worn)) * (0.75 * w + 0.45 * (0.25 - rounded(wave(uv + 0.17, n, 60 + k)))) / float(n); }
+  for (int k = 0; k < 6; k++) { int n = 11 << k; float w = wave(vUv + 0.31 * float(k), n, 40 + k); grain += (k < 3 ? 1.0 : mix(0.7, 1.35, worn)) * (0.75 * w + (k < 3 ? 0.0 : 0.45) * (0.25 - rounded(wave(uv + 0.17, n, 60 + k)))) / float(n); }
   h += 0.62 * grain;
   // Pits are where a crystal fell out.
   vec2 p = vUv * 58.0; ivec2 i = ivec2(floor(p));
@@ -206,7 +208,7 @@ normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
 { vec3 a = stToward(${v3(near.mid)}, ${v3(near.half)}), b = stToward(${v3(fire.mid)}, ${v3(fire.half)});
   float ra = length(a), rb = length(b);
   // Bulbs are many and close: between them they fill the small hollows, and only the form of the stone turns away.
-  vec3 stSoft = normalize(mix(stNormal, stFace, 0.40));
+  vec3 stSoft = normalize(mix(stNormal, stFace, 0.15));
   totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.09 + ra + 1.9 * ra * ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 { float dim = stSky * mix(0.55, 1.0, stSky); material.diffuseColor *= dim; material.diffuseContribution *= dim; material.specularColor *= dim; material.specularF90 *= dim; }`);

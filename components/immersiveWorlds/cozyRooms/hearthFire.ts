@@ -255,7 +255,9 @@ void main() {
   float roots = mid(vec3(bent * 1.75 + seed * 11.0, p.y * 0.22 - t * 0.050, seed + 0.66));
   // Each narrows as it climbs: away from the heart of the fire nothing stands up like a wall.
   float lean = 1.6 * max(p.y - 0.18, 0.0) * (1.0 - smoothstep(0.80, 0.98, reach));
-  body -= 0.84 * low * smoothstep(-0.14, 0.50, roots + lean);
+  // They thin out toward each other; a gap that cut the sheet would leave petals hanging in the air.
+  float between = low * smoothstep(-0.24, 0.50, roots + lean);
+  body -= 0.26 * between;
   // Seen from the room the great flames rise from behind the billets. Just over the wood the gas is thin and
   // dark orange, and burns up yellow a hand higher: no pale sheet ends in the wood's own outline.
   float rooted = 1.0;
@@ -269,7 +271,7 @@ void main() {
   }
   float edge = max(fwidth(body), 0.004);
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
-  float cover = smoothstep(0.0, (0.040 + 0.135 * h + 0.16 * (1.0 - lick) * h * h) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) * (1.0 + 0.15 * lick) + edge, body);
+  float cover = smoothstep(0.0, (0.040 + 0.135 * h + 0.16 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) * (1.0 + 0.15 * lick) + edge, body);
   if (cover < 0.003) discard;
   // Thin gas: transparent just above the fuel, fullest at a third of its height.
   float root = smoothstep(mix(0.05, -0.02, lick), mix(0.36, 0.10, lick), p.y + 0.09 * threads);
@@ -299,7 +301,7 @@ void main() {
   radiance *= mix(1.0, 0.24 + 1.45 * strand * strand * strand, 0.92 * flank);
   // A brighter line where air meets fuel gives each fold its outline.
   float rim = smoothstep(0.0, 0.05, body) * (1.0 - smoothstep(0.05, 0.19, body));
-  radiance += 0.24 * rim * (1.0 - 0.5 * h) * mix(1.0, smoothstep(0.30, 0.85, reach), low);
+  radiance += 0.07 * rim * (1.0 - 0.5 * h) * mix(1.0, smoothstep(0.30, 0.85, reach), low);
   float streams = smoothstep(0.42, 0.92, 1.0 - abs(mid(vec3(x * 1.45 + seed * 2.3, rise * 0.16 - t * 0.12, seed + 0.27))));
   float opacity = cover * mix(0.04, 1.0, root * root) * mix(streams, 1.0, max(lick, smoothstep(0.16, 0.52, p.y)));
   // Out at the sides the fire has little to burn: low, sheer licks and no wall.
@@ -308,6 +310,8 @@ void main() {
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
   opacity *= mix(1.0, smoothstep(0.20, 0.50, heat), low * (1.0 - smoothstep(0.55, 0.90, reach))); // no cool curl stays behind at the sides
+  opacity *= 1.0 - 0.90 * between;
+  opacity = mix(opacity, smoothstep(0.16, 0.66, opacity), low); // a tongue or nothing: no veil with the wall showing through
   opacity *= rooted; // no veil of gas hangs there: the small tongues fill it
   // High up the cool skin of a tongue is all but clear: its tip has no outline.
   opacity *= mix(1.0, smoothstep(0.02, 0.30, heat + 0.10 * wisps), 0.72 * (1.0 - lick) * smoothstep(0.42, 0.85, h));
@@ -336,7 +340,9 @@ void main() {
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 5.2), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  float sheer = solid;
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 3.0), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  light *= min(solid / max(sheer, 1e-3), 1.6); // what covers more also shines more, or its edge would be a dark line
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

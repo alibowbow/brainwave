@@ -317,6 +317,13 @@ vec3 filmic(vec3 c) {
   return clamp(outM * (a / b), 0.0, 1.0);
 }
 uniform float uSmoothEdges;
+uniform sampler2D tDepth;
+/** Outlines and creases of solid bodies. On any plane stored depth runs evenly across the screen, so only a bend or a step leaves a rest. */
+float outline(vec2 uv, vec2 texel) {
+  float c = texture2D(tDepth, uv).r;
+  vec2 rest = abs(vec2(texture2D(tDepth, uv + vec2(texel.x, 0.0)).r + texture2D(tDepth, uv - vec2(texel.x, 0.0)).r, texture2D(tDepth, uv + vec2(0.0, texel.y)).r + texture2D(tDepth, uv - vec2(0.0, texel.y)).r) - 2.0 * c);
+  return smoothstep(0.0007, 0.0018, max(rest.x, rest.y) / max(1.0 - c, 1e-5));
+}
 // Radiance squeezed into 0..1, so an average is not decided by its brightest member.
 vec3 squeezed(vec2 uv) { vec3 c = max(texture2D(tLit, uv).rgb, 0.0) * uExposure; return c / (1.0 + bwLuma(c)); }
 /** Blends along an edge, where neighbours differ enough for its steps to show (after FXAA). */
@@ -326,7 +333,7 @@ vec4 smoothedEdge(vec2 uv, vec2 texel) {
   vec3 centre = squeezed(uv);
   float m = sqrt(bwLuma(centre));
   float low = min(m, min(min(nw, ne), min(sw, se))), high = max(m, max(max(nw, ne), max(sw, se)));
-  float edge = smoothstep(0.085, 0.190, high - low) * uSmoothEdges;
+  float edge = max(smoothstep(0.085, 0.190, high - low), smoothstep(0.018, 0.060, high - low) * outline(uv, texel)) * uSmoothEdges;
   vec2 along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
   along /= min(abs(along.x), abs(along.y)) + max((nw + ne + sw + se) * 0.03, 0.008);
   along = clamp(along, -9.0, 9.0) * texel;
@@ -463,7 +470,7 @@ export class HdrPipeline {
     uDetail: { value: .48 }, tLit: { value: null }, tBloom: { value: null }, uBloomStrength: { value: 0 }, uBloomLevels: { value: 1 },
     uExposure: { value: 1 }, uSaturation: { value: 1 }, uContrast: { value: 1 },
     uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uHighlightTint: { value: new THREE.Vector3(1, 1, 1) },
-    uSmoothEdges: { value: 0 }, uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
+    uSmoothEdges: { value: 0 }, tDepth: this.cameraUniforms.tDepth, uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
   });
 
   /** Returns null when HDR targets are unavailable; callers keep direct rendering.

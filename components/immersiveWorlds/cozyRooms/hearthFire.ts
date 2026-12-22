@@ -327,7 +327,7 @@ void main() {
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 2.4), (1.0 - lick) * smoothstep(0.42, 0.80, solid) * smoothstep(0.16, 0.44, heat)); // the body of the fire hides the wall behind it
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 3.6), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>

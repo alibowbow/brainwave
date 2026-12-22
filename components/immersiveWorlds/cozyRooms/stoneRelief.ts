@@ -113,7 +113,7 @@ void main() {
   }
   vec2 lit = vec2(0.0);
   ${lights.map((l, i) => `for (int k = 0; k < 4; k++) lit.${'xy'[i]} += 0.25 * seen(p, mix(${v3(l.from)}, ${v3(l.to)}, (float(k) + jitter) * 0.25), jitter);`).join('\n  ')}
-  gl_FragColor = vec4(sky / 12.0, lit, 1.0);
+  gl_FragColor = vec4(sky / 12.0, lit, clamp((p.z - (${WALL.back.toFixed(2)})) / ${WALL.range.toFixed(2)}, 0.0, 1.0));
 }`;
 
 export interface ReliefStoneOptions {
@@ -131,6 +131,10 @@ export interface ReliefStoneOptions {
   torn?: [number, number];
   /** False for surfaces off the measured wall: vertex colours alone carry their shade (default true). */
   measured?: boolean;
+  /** Stretch of the pattern along z on faces that are only ever seen foreshortened (default 1: none). */
+  receding?: number;
+  /** GLSL expression, 1 where a flank stands open to the room or the fire, 0 where a neighbour shades it. */
+  open?: string;
   /** GLSL that may scale `stTint` (vec3), reading `vStWorld`, `stFace` and `stLarge(p)`, a broad mottling in 0..1. */
   tint?: string;
 }
@@ -172,10 +176,17 @@ vec3 stToward(vec3 mid, vec3 halfLine) { return mid + halfLine * clamp(dot(vStWo
 // Some blocks are torn, some worn smooth by a river.
 float stRough = ${o.seeded ? `mix(${(o.torn?.[0] ?? 0.24).toFixed(2)}, ${(o.torn?.[1] ?? 0.84).toFixed(2)}, fract(vStSeed.x * 7.3 + vStSeed.y * 3.1))` : '0.7'};
 vec3 stFace = normalize(vStN), stShare = pow(abs(stFace), vec3(5.0)); stShare /= stShare.x + stShare.y + stShare.z;
-vec4 stX = stTap(vStWorld.zy), stY = stTap(vStWorld.xz + 0.37), stZ = stTap(vStWorld.xy);
+const float ST_ALONG = ${(1 / (o.receding ?? 1)).toFixed(3)};
+vec4 stX = stTap(vStWorld.zy * vec2(ST_ALONG, 1.0)), stY = stTap(vStWorld.xz * vec2(1.0, ST_ALONG) + 0.37), stZ = stTap(vStWorld.xy);
+stX.x *= ST_ALONG; stY.y *= ST_ALONG;
 vec2 stDetail = stX.zw * stShare.x + stY.zw * stShare.y + stZ.zw * stShare.z; stDetail.x = mix(0.5, stDetail.x, stRough);
 ${o.measured === false ? 'const float stSky = 1.0; const vec2 stLit = vec2(0.0);' : `vec4 stWall = texture2D(uStoneWall, (vStWorld.xy - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
-// The wall was measured from the front: deep inside the opening that says nothing.
+// The wall was measured from the front. A flank takes its light from the lip of its own stone, and loses it with depth.
+float stSide = (1.0 - smoothstep(0.35, 0.80, abs(stFace.z))) * (1.0 - clamp(${o.open ?? '0.0'}, 0.0, 1.0));
+vec4 stEdge = texture2D(uStoneWall, (vStWorld.xy - stFace.xy * 0.024 - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
+float stLip = 1.0 - smoothstep(0.004, 0.050, ${WALL.back.toFixed(2)} + ${WALL.range.toFixed(2)} * stEdge.a - vStWorld.z);
+stWall.rgb = mix(stWall.rgb, stEdge.rgb * mix(0.10, 0.92, stLip), stSide);
+// Deep inside the opening the measure says nothing.
 float stKnown = smoothstep(-3.46, -3.40, vStWorld.z), stSky = mix(1.0, stWall.r, stKnown); vec2 stLit = mix(vec2(0.0), stWall.gb, stKnown);`}
 vec3 stTint = vec3(mix(0.80, 1.20, stDetail.y)) * mix(vec3(1.05, 1.0, 0.92), vec3(0.95, 1.0, 1.07), smoothstep(0.30, 0.70, stDetail.y));
 stTint *= mix(1.0 - ${(0.95 * (o.worn ?? 0.6)).toFixed(3)}, 1.0, smoothstep(0.02, 0.50, stDetail.x)) * (1.0 + ${(0.30 * (o.worn ?? 0.6)).toFixed(3)} * smoothstep(0.55, 1.0, stDetail.x));
@@ -189,7 +200,7 @@ normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
 { vec3 a = stToward(${v3(near.mid)}, ${v3(near.half)}), b = stToward(${v3(fire.mid)}, ${v3(fire.half)});
   float ra = length(a), rb = length(b);
   // Bulbs are many and close: between them they fill the small hollows, and only the form of the stone turns away.
-  vec3 stSoft = normalize(mix(stNormal, stFace, 0.52));
+  vec3 stSoft = normalize(mix(stNormal, stFace, 0.22));
   totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.16 + ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 { float dim = stSky * mix(0.55, 1.0, stSky); material.diffuseColor *= dim; material.diffuseContribution *= dim; material.specularColor *= dim; material.specularF90 *= dim; }`);
@@ -240,7 +251,7 @@ const hash = (n: number) => { const s = Math.sin(n * 91.7 + 17.3) * 43758.5453; 
  * their own way, and a ring of steep ones struck off round the edge. Stones stand out by
  * different amounts. `clear(x, y)` in 0..1 holds back the dressing, for edges that must keep their line.
  */
-export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: number; deep: number; clear?: (x: number, y: number) => number; /** Keep the far side too. */ keep?: boolean }) {
+export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: number; deep: number; clear?: (x: number, y: number) => number; /** Narrow, steep chips along the edges in place of worn shoulders. */ split?: boolean; /** Keep the far side too. */ keep?: boolean }) {
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!, p = g.attributes.position, hx = (max.x - min.x) / 2, hy = (max.y - min.y) / 2, cx = min.x + hx, cy = min.y + hy, small = Math.min(hx, hy, 0.16);
   const planes: number[][] = [];
@@ -254,7 +265,9 @@ export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: nu
     const a = (k + 0.7 * hash(seed + k * 11.3)) / edges * Math.PI * 2, c = Math.cos(a), s = Math.sin(a);
     // Distance to the edge of the rectangle along this direction.
     const reach = Math.abs(c) * hx + Math.abs(s) * hy;
-    planes.push([c, s, reach - small * (0.10 + 0.42 * hash(seed + k * 13.7)) - 0.25 * Math.min(Math.abs(c) * hx, Math.abs(s) * hy), 0.70 + 0.9 * hash(seed + k * 17.1)]);
+    const corner = Math.min(Math.abs(c) * hx, Math.abs(s) * hy);
+    planes.push(o.split ? [c, s, reach - small * (0.03 + 0.26 * hash(seed + k * 13.7) ** 2) - 0.10 * corner, 1.5 + 1.8 * hash(seed + k * 17.1)]
+      : [c, s, reach - small * (0.10 + 0.42 * hash(seed + k * 13.7)) - 0.25 * corner, 0.70 + 0.9 * hash(seed + k * 17.1)]);
   }
   const depth = Math.min(0.15, max.z - min.z), out = o.proud * hash(seed + 23.9);
   for (let i = 0; i < p.count; i++) {

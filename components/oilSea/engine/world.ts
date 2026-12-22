@@ -73,8 +73,8 @@ export function farCoastX(z: number) {
 /**
  * The headland the viewer stands on, in its own frame: a runs down its
  * seaward face (north-west, 0 at the edge of its top), b along that edge
- * (north-east, 0 below the viewer). Its top ends in the north-east just past
- * the pine, where a second slope falls to the low ground behind the beach.
+ * (north-east, 0 below the viewer). Its top ends in the north-east, where a
+ * second slope falls to the low ground behind the beach.
  */
 const FALL_SIN = Math.sin((-50 * Math.PI) / 180);
 const FALL_COS = Math.cos((-50 * Math.PI) / 180);

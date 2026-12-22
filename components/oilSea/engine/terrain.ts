@@ -213,7 +213,7 @@ export function buildBackdropGeometry(detail = 1) {
   return geometry;
 }
 
-/** Lighting shared by the land, the grass and the pine: a high summer sun, a blue sky, haze with distance. */
+/** Lighting shared by the land and all that stands on it: a high summer sun, a blue sky, haze with distance. */
 export const LIGHT_GLSL = /* glsl */ `
 uniform float uHaze;
 vec3 lightGround(vec3 albedo, vec3 n, float sunlight) {
@@ -299,6 +299,15 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         col *= 0.84 + 0.3 * fbm3(p * 0.012 + 3.3) + 0.1 * (vnoise(p * 0.08) - 0.5);
         float dry = smoothstep(0.5, 0.8, large + 0.25 * dot(n, uSunDir));
         col = mix(col, vec3(0.78, 0.8, 0.3), dry * 0.45);
+        // Close to, the meadow is laid in dabs: fresh tufts over deeper ones, with drifts of flowers.
+        float close = smoothstep(1100.0, 300.0, length(vWorld - cameraPosition));
+        if (close > 0.0) {
+          float dabs = vnoise(p * vec2(0.16, 0.4)) * 0.6 + vnoise(p * vec2(0.45, 1.1) + 7.0) * 0.4;
+          float swathe = smoothstep(0.42, 0.5, fbm3(p * 0.018 + 21.0));
+          col = mix(col, mix(vec3(0.2, 0.5, 0.18), vec3(0.6, 0.78, 0.28), smoothstep(0.38, 0.62, dabs * 0.7 + swathe * 0.3)), close * 0.6);
+          float drift = smoothstep(0.52, 0.6, fbm3(p * 0.03 + 2.0)) * smoothstep(0.66, 0.74, vnoise(p * 1.1));
+          col = mix(col, mix(vec3(1.0, 0.98, 0.9), vec3(1.0, 0.86, 0.3), step(0.5, vnoise(p * 0.02 + 5.0))), drift * close * 0.8);
+        }
         // Fields on the gentler slopes, each its own crop or pasture, with
         // rows or mowing stripes across it and a hedgerow round it.
         float dist = length(vWorld - cameraPosition);
@@ -335,6 +344,9 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         col = mix(col, mix(vec3(0.14, 0.4, 0.14), vec3(0.28, 0.54, 0.18), mid), headland);
         // Sand, wet towards the water.
         float beach = smoothstep(52.0, 30.0, inland) * smoothstep(9.0, 4.5, height);
+        // Marram grass creeps down onto the sand in ragged tongues and tussocks.
+        float tussock = fbm3(p * 0.09 + 4.0) + 0.35 * (vnoise(p * 0.7) - 0.5);
+        beach = smoothstep(0.42, 0.56, beach + (tussock - 0.44) * 0.9);
         col = mix(col, mix(vec3(1.0, 0.91, 0.7), vec3(0.98, 0.86, 0.62), fine), beach);
         float wet = smoothstep(7.0, 0.5, inland) * smoothstep(2.5, 0.6, height);
         col = mix(col, vec3(0.84, 0.77, 0.6), wet);
@@ -372,8 +384,8 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
 }
 
 /**
- * The headland's own surface, drawn as nothing but depth before the plants
- * that move, so that those beyond its brow stay hidden. Shares the land's vertices.
+ * The headland's own surface, drawn as nothing but depth before the grass
+ * that moves, so that those beyond its brow stay hidden. Shares the land's vertices.
  */
 export function createGround(land: THREE.BufferGeometry) {
   const position = land.getAttribute('position');

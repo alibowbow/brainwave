@@ -223,7 +223,7 @@ export function createGrass(sunDirection: THREE.Vector3, noise: THREE.Texture, t
         vThrough = pow(max(dot(normalize(cameraPosition - world.xyz), -uSunDir) * 0.5 + 0.5, 0.0), 3.0) * sunlit;
         vHaze = hazeAt(world.xyz, cameraPosition);
         // Swathes where the sun comes through, and where it does not.
-        vTint = vec4(aTint.rgb * mix(vec3(0.62, 0.86, 1.06), vec3(1.2, 1.08, 0.9), smoothstep(0.38, 0.5, fbm3(world.xz * 0.03 + 9.0))), aTint.w);
+        vTint = vec4(aTint.rgb * mix(vec3(0.76, 0.9, 0.84), vec3(1.2, 1.08, 0.88), smoothstep(0.38, 0.5, fbm3(world.xz * 0.03 + 9.0))), aTint.w);
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
@@ -271,10 +271,10 @@ export function createGrass(sunDirection: THREE.Vector3, noise: THREE.Texture, t
         vec3 albedo = tuft.rgb * vec3(0.98, 0.98, 1.0) * vTint.rgb * mix(0.78, 1.0, smoothstep(0.45, 0.95, tuft.a)) + vec3(0.0, 0.03, 0.02);
         #ifdef LIVE
         // Its foot takes the meadow's own green, so it grows out of what lies behind it.
-        albedo = mix(vec3(0.24, 0.5, 0.17) * vTint.rgb, albedo, smoothstep(0.08, 0.5, vUv.y));
+        albedo = mix(vec3(0.3, 0.54, 0.2) * vTint.rgb, albedo, smoothstep(0.1, 0.62, vUv.y));
         #endif
         // The sun shines through the tips.
-        vec3 col = albedo * vLight + albedo * vec3(0.9, 0.85, 0.45) * vThrough * vUv.y * 0.7;
+        vec3 col = albedo * vLight + albedo * vec3(1.15, 0.9, 0.4) * vThrough * vUv.y * 0.8;
         col *= 0.72 + 0.28 * vUv.y;
         // Laid over by a gust, the blades turn their paler, glossier side up.
         col = mix(col, col * 1.18 + vec3(0.05, 0.07, 0.02), vSweep * smoothstep(0.15, 0.9, vUv.y));
@@ -325,6 +325,7 @@ export function createGrass(sunDirection: THREE.Vector3, noise: THREE.Texture, t
     s = (s * 1664525 + 1013904223) >>> 0;
     return s / 4294967296;
   };
+  const cardsPlaced: { far: number; matrix: THREE.Matrix4; tint: number[]; bloom: number[] }[] = [];
   let placed = 0;
   for (let tries = 0; placed < count && tries < count * 4; tries++) {
     // A clump somewhere on the part of the headland in view, however far a
@@ -367,13 +368,23 @@ export function createGrass(sunDirection: THREE.Vector3, noise: THREE.Texture, t
       const height = clumpHeight * (0.7 + 0.5 * rand());
       scale.set(height * (1.1 + 0.5 * rand()), height, 1);
       matrix.compose(position, quaternion, scale);
-      mesh.setMatrixAt(placed, matrix);
       const shade = (pocket ? 0.74 : 0.86) + 0.3 * rand();
-      tints.set([tint[0] * shade, tint[1] * shade, tint[2] * shade, height], placed * 4);
-      blooms.set([flower, kindOfTuft * 2 + ((flowering || edge) && rand() < (edge ? 0.85 : 0.6) ? 1 : 0)], placed * 2);
+      cardsPlaced.push({
+        far: Math.hypot(x - CAMERA.x, z - CAMERA.z),
+        matrix: matrix.clone(),
+        tint: [tint[0] * shade, tint[1] * shade, tint[2] * shade, height],
+        bloom: [flower, kindOfTuft * 2 + ((flowering || edge) && rand() < (edge ? 0.85 : 0.6) ? 1 : 0)],
+      });
       placed++;
     }
   }
+  // Nearest first, so that what it hides behind it is not shaded.
+  if (live) cardsPlaced.sort((a, b) => a.far - b.far);
+  cardsPlaced.forEach((one, i) => {
+    mesh.setMatrixAt(i, one.matrix);
+    tints.set(one.tint, i * 4);
+    blooms.set(one.bloom, i * 2);
+  });
   card.setAttribute('aTint', new THREE.InstancedBufferAttribute(tints, 4));
   card.setAttribute('aBloom', new THREE.InstancedBufferAttribute(blooms, 2));
   mesh.count = placed;

@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { BOATS } from './boats';
 import { LIGHTHOUSE } from './buildings';
-import { PINE_BASE } from './pine';
 import { CAMERA, cliffTop, coastDistance, farCoastX, fieldAt, headlandFall, headlandFrame, headlandPoint, SLOPE_RUN, seaDepth, shoreX, terrainHeight, woodsDensity } from './world';
 
 /** Whether the ground anywhere between the viewer and a point rises above the line of sight. */
@@ -34,11 +33,6 @@ describe('seaside world', () => {
     const z = CAMERA.z - Math.cos(bearing) * 400;
     expect(coastDistance(x, z)).toBeGreaterThan(0);
     expect(terrainHeight(x, z)).toBeLessThan(0);
-  });
-
-  it('roots the pine on the headland top', () => {
-    expect(coastDistance(PINE_BASE.x, PINE_BASE.z)).toBeLessThan(-20);
-    expect(headlandFall(PINE_BASE.x, PINE_BASE.z)).toBeLessThan(0.1);
   });
 
   it('keeps the woods off the beach and the headland', () => {

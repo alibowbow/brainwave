@@ -8,8 +8,6 @@ import { createClouds } from './clouds';
 import { createGrass, createShrubs, drawTufts } from './grass';
 import { createGulls } from './gulls';
 import { createSeaBase, createSeaField, createSeaside } from './ocean';
-import { createPetals } from './petals';
-import { createPine } from './pine';
 import { createRocks } from './rocks';
 import { StillPicture } from './still';
 import { bakeNoise } from './style';
@@ -35,7 +33,6 @@ interface Profile {
   /** Drawings averaged into the kept picture of what stands still. */
   samples: number;
   terrainDetail: number;
-  clouds: number;
   /** Cards of grass drawn once into the kept picture, and drawn every frame near the viewer. */
   grass: number;
   liveGrass: number;
@@ -43,21 +40,22 @@ interface Profile {
   rocks: number;
   trees: number;
   gulls: number;
-  petals: number;
+  /** Pixels along a side of the picture the clouds are kept in. */
+  cloudPicture: number;
 }
 
 const PROFILES: Record<SeasideQuality, Profile> = {
-  high: { maxPixels: 3_200_000, maxPixelRatio: 2, smooth: true, samples: 12, terrainDetail: 1, clouds: 64, grass: 52000, liveGrass: 2400, shrubs: 1500, rocks: 160, trees: 11000, gulls: 6, petals: 26 },
-  medium: { maxPixels: 1_900_000, maxPixelRatio: 2, smooth: true, samples: 8, terrainDetail: 0.8, clouds: 56, grass: 38000, liveGrass: 1800, shrubs: 1100, rocks: 130, trees: 8000, gulls: 6, petals: 20 },
-  low: { maxPixels: 1_100_000, maxPixelRatio: 1.5, smooth: true, samples: 6, terrainDetail: 0.6, clouds: 48, grass: 24000, liveGrass: 1200, shrubs: 700, rocks: 90, trees: 5000, gulls: 5, petals: 14 },
-  software: { maxPixels: 280_000, maxPixelRatio: 1, smooth: false, samples: 4, terrainDetail: 0.5, clouds: 40, grass: 16000, liveGrass: 420, shrubs: 500, rocks: 80, trees: 3200, gulls: 5, petals: 12 },
+  high: { maxPixels: 3_200_000, maxPixelRatio: 2, smooth: true, samples: 12, terrainDetail: 1, grass: 52000, liveGrass: 2400, shrubs: 1500, rocks: 160, trees: 11000, gulls: 4, cloudPicture: 2048 },
+  medium: { maxPixels: 1_900_000, maxPixelRatio: 2, smooth: true, samples: 8, terrainDetail: 0.8, grass: 38000, liveGrass: 1800, shrubs: 1100, rocks: 130, trees: 8000, gulls: 4, cloudPicture: 1536 },
+  low: { maxPixels: 1_100_000, maxPixelRatio: 1.5, smooth: true, samples: 6, terrainDetail: 0.6, grass: 24000, liveGrass: 1200, shrubs: 700, rocks: 90, trees: 5000, gulls: 4, cloudPicture: 1024 },
+  software: { maxPixels: 280_000, maxPixelRatio: 1, smooth: false, samples: 4, terrainDetail: 0.5, grass: 16000, liveGrass: 420, shrubs: 500, rocks: 80, trees: 3200, gulls: 4, cloudPicture: 768 },
 };
 
 /*
  * A headland above a bay on a bright summer day, as an animated film would
  * paint it. The viewer stands in one place, so the land, the sky and the
  * water's own colour are drawn once and kept (StillPicture); each frame draws
- * the grass and the pine near by, then lays the kept picture behind them with
+ * the grass near by, then lays the kept picture behind them with
  * the waves, the wind and the clouds' shadows moving over it, all in a single
  * pass straight to the screen. A drag moves the view across a little.
  */
@@ -186,17 +184,15 @@ export class SeasideEngine implements LiveSceneEngine {
 
     // What moves: near things first, so that nothing they hide is ever shaded.
     const blades = createGrass(sunDirection, noise, tufts, { count: profile.liveGrass, live: true, smooth: profile.smooth });
-    const pine = createPine(sunDirection, noise, profile.smooth);
     const seaside = createSeaside(noise);
     const boats = createBoats(sunDirection);
-    const clouds = createClouds(renderer, sunDirection, profile.clouds);
+    const clouds = createClouds(renderer, sunDirection, profile.cloudPicture);
     const gulls = createGulls(sunDirection, profile.gulls);
-    const petals = createPetals(profile.petals);
-    scene.add(createGround(terrain.mesh.geometry), pine.group, blades.mesh, seaside.mesh, boats.mesh, clouds.mesh, gulls.mesh, petals.mesh);
+    scene.add(createGround(terrain.mesh.geometry), blades.mesh, seaside.mesh, boats.mesh, clouds.mesh, gulls.mesh);
     this.seaside = seaside.material;
     this.clouds = clouds.material;
-    this.timed.push(blades.material, seaside.material, boats.material, clouds.material, gulls.material, petals.material, ...pine.materials);
-    this.textures.push(tufts, shrubs.texture, trees.texture, ...pine.textures);
+    this.timed.push(blades.material, seaside.material, boats.material, clouds.material, gulls.material);
+    this.textures.push(tufts, shrubs.texture, trees.texture);
     this.targets.push(noiseTarget, clouds.atlas);
     await Promise.all([renderer.compileAsync(stillScene, this.camera), renderer.compileAsync(this.fieldScene, this.camera), renderer.compileAsync(scene, this.camera)]);
     if (this.disposed) return;
@@ -226,7 +222,7 @@ export class SeasideEngine implements LiveSceneEngine {
       viewWidth = Math.round(viewWidth * scale);
       viewHeight = Math.round(viewHeight * scale);
     }
-    // Keep the bay, the sun and the pine in view on narrow screens.
+    // Keep the bay, the sun and the headland in view on narrow screens.
     const aspect = this.cssWidth / this.cssHeight;
     const fov = aspect >= 16 / 9 ? 40 : THREE.MathUtils.radToDeg(2 * Math.atan(Math.tan(THREE.MathUtils.degToRad(20)) * Math.min(1.6, (16 / 9) / aspect)));
     // A drag slides the painting under the view, so it is painted wider than

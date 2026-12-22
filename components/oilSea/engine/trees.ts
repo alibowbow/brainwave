@@ -214,7 +214,7 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
     if (rand() >= chance) {
       // Hedgerows along the field borders, and now and then a tree on its own.
       const onBorder = fieldAt(x, z).border < 3.5;
-      const alone = rand() < 0.004;
+      const alone = rand() < (distance < 1100 ? 0.02 : 0.004);
       if (!onBorder && !alone) continue;
       const h = terrainHeight(x, z);
       const slope = Math.hypot(terrainHeight(x + 4, z) - h, terrainHeight(x, z + 4) - h) / 4;
@@ -290,7 +290,7 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
         vec3 tint = mix(vec3(0.82, 0.95, 0.9), vec3(1.1, 1.06, 0.84), vTint);
         vec3 col = tree.rgb * tint;
         // The image carries its own light; the day adds the sky's blue in the shade.
-        col = col * vec3(1.3, 1.36, 1.1) + vec3(0.0, 0.07, 0.09) * (1.0 - tree.g);
+        col = col * vec3(1.32, 1.36, 1.1) + vec3(0.04, 0.12, 0.1) * (1.0 - tree.g);
         gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, 40.0);
       }
     `,

@@ -14,10 +14,10 @@ const WALLS: Colour[] = [
   [1.0, 0.99, 0.96],
 ];
 const ROOFS: Colour[] = [
-  [0.95, 0.36, 0.22],
-  [0.86, 0.27, 0.2],
-  [0.26, 0.5, 0.74],
-  [0.98, 0.52, 0.26],
+  [0.88, 0.42, 0.28],
+  [0.8, 0.34, 0.24],
+  [0.42, 0.5, 0.58],
+  [0.92, 0.55, 0.34],
 ];
 
 /** The lighthouse on the bay's northern headland, above the cliff where it shows from the viewer's hill. */
@@ -66,8 +66,15 @@ export function createBuildings(sunDirection: THREE.Vector3) {
   const matrix = new THREE.Matrix4();
   const quaternion = new THREE.Quaternion();
   const up = new THREE.Vector3(0, 1, 0);
-  const add = (base: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number, sx: number, sy: number, sz: number, colour: Colour) => {
+  const add = (base: THREE.BufferGeometry, x: number, y: number, z: number, yaw: number, sx: number, sy: number, sz: number, colour: Colour, sunk = 0) => {
     const part = base.clone();
+    // What the shader needs to paint windows and tiles: metres along the face, metres up from the ground, and its kind.
+    const face = new Float32Array(part.attributes.position.count * 3);
+    if (base === box || base === roof) for (let i = 0; i < part.attributes.position.count; i++) {
+      const across = Math.abs(part.attributes.normal.getX(i)) > 0.5;
+      face.set([across ? part.attributes.position.getZ(i) * sz : part.attributes.position.getX(i) * sx, part.attributes.position.getY(i) * sy - sunk, base === roof ? 2 : sunk > 0 ? 1 : 0], i * 3);
+    }
+    part.setAttribute('aFace', new THREE.BufferAttribute(face, 3));
     quaternion.setFromAxisAngle(up, yaw);
     matrix.compose(new THREE.Vector3(x, y, z), quaternion, new THREE.Vector3(sx, sy, sz));
     part.applyMatrix4(matrix);
@@ -85,7 +92,7 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     const ground = slopeAt(x, z);
     const yaw = Math.atan2(ground.gx, ground.gz) + (rand() < 0.5 ? 0 : Math.PI / 2) + (rand() - 0.5) * 0.3;
     const drop = ground.slope * Math.max(width, depth) * 0.6;
-    add(box, x, ground.h - drop, z, yaw, width, height + drop, depth, wall);
+    add(box, x, ground.h - drop, z, yaw, width, height + drop, depth, wall, Math.max(0.01, drop));
     add(roof, x, ground.h + height, z, yaw, width * 1.12, width * pitch, depth * 1.08, roofColour);
   };
 
@@ -134,7 +141,7 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     // A barn beside it.
     const bx = x + (rand() - 0.5) * 50;
     const bz = z + (rand() - 0.5) * 50;
-    house(bx, bz, 12 + rand() * 4, 22 + rand() * 8, 7, [0.8, 0.5, 0.34], [0.36, 0.5, 0.64], 0.4);
+    house(bx, bz, 12 + rand() * 4, 22 + rand() * 8, 7, [0.74, 0.58, 0.42], [0.55, 0.42, 0.36], 0.42);
     farms++;
   }
 
@@ -177,6 +184,8 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     },
     vertexShader: /* glsl */ `
       attribute vec3 color;
+      attribute vec3 aFace;
+      varying vec3 vFace;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying vec3 vColour;
@@ -185,6 +194,7 @@ export function createBuildings(sunDirection: THREE.Vector3) {
         vWorld = world.xyz;
         vNormal = normal;
         vColour = color;
+        vFace = aFace;
         gl_Position = projectionMatrix * viewMatrix * world;
       }
     `,
@@ -192,12 +202,29 @@ export function createBuildings(sunDirection: THREE.Vector3) {
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying vec3 vColour;
+      varying vec3 vFace;
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
       ${STYLE_GLSL}
       void main() {
-        vec3 col = lightGround(vColour, normalize(vNormal), 1.0);
+        vec3 paint = vColour;
+        // Finer than a pixel, these are averaged away by the kept picture's many samples.
+        if (vFace.z > 1.5) {
+          // Rows of tiles, weathered unevenly.
+          paint *= 0.9 + 0.14 * step(0.35, fract(vFace.y * 1.6)) - 0.1 * vnoise(vFace.xy * 0.8 + vWorld.x);
+        } else if (vFace.z > 0.5) {
+          // Shuttered windows in a row on each floor, a stone footing, and shade under the eaves.
+          vec2 cell = vec2(fract(vFace.x / 3.4 + 0.5) - 0.5, fract(vFace.y / 3.3) - 0.52) * vec2(3.4, 3.3);
+          float pane = step(abs(cell.x), 0.5) * step(abs(cell.y), 0.75);
+          float shutter = step(abs(cell.x), 1.0) * step(abs(cell.y), 0.8) - pane;
+          float walls = step(0.3, vFace.y);
+          paint = mix(paint, vec3(0.24, 0.36, 0.48), pane * walls);
+          paint = mix(paint, vec3(0.34, 0.56, 0.52), max(0.0, shutter) * walls);
+          paint = mix(paint, vec3(0.62, 0.6, 0.56), step(vFace.y, 0.6));
+          paint *= 0.93 + 0.1 * vnoise(vFace.xy * 0.9 + vWorld.z);
+        }
+        vec3 col = lightGround(paint, normalize(vNormal), 1.0);
         gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, 40.0);
       }
     `,

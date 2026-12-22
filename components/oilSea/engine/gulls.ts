@@ -31,15 +31,12 @@ export const GULL_WANDER = 18;
  */
 const SIZE = 3.5;
 
-// Over the water below the headland and the near beach, two of them above
-// the headland's top against the far land and the sky: all clear of the
-// ground and never close enough to the viewer to fill the view.
+// Over the water below the headland and the near beach: white
+// against the blue, clear of the ground and never close enough to the viewer to fill the view.
 export const GULLS: Gull[] = [
   { x: -5, y: 40, z: -125, radius: 18, speed: 8, phase: 0.4, seed: 0.13 },
   { x: 15, y: 42, z: -170, radius: 22, speed: -7.5, phase: 2.1, seed: 0.57 },
   { x: -45, y: 36, z: -200, radius: 24, speed: -8.5, phase: 4.0, seed: 0.91 },
-  { x: 62, y: 68, z: -105, radius: 16, speed: 7.5, phase: 1.2, seed: 0.33 },
-  { x: -5, y: 68, z: -90, radius: 14, speed: 7, phase: 5.3, seed: 0.72 },
   { x: 120, y: 44, z: -260, radius: 28, speed: -8.5, phase: 3.1, seed: 0.46 },
 ];
 

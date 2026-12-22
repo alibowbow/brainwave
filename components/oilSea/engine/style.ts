@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 
 /*
- * The look: a clear summer day as an animated film would paint it. Every
+ * The look: a clear summer day as a hand-painted animated film would show it. Every
  * material finishes its own colour with anime(), so the frame goes straight
  * to the screen without a single full-screen pass after it.
  */
@@ -15,7 +15,10 @@ vec3 anime(vec3 c) {
     c *= (0.86 + over / (1.0 + over / 0.14)) / peak;
   }
   float l = dot(c, vec3(0.3, 0.59, 0.11));
-  c = mix(vec3(l), c, 1.2);
+  c = mix(vec3(l), c, 1.1);
+  // Greens lean to the warm, yellow side of a painted summer; none is neon.
+  float green = max(0.0, c.g - max(c.r, c.b));
+  c += green * vec3(0.3, -0.1, 0.1);
   c += (1.0 - smoothstep(0.0, 0.42, l)) * vec3(0.0, 0.035, 0.085);
   return clamp(c, 0.0, 1.0);
 }

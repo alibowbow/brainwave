@@ -14,7 +14,7 @@ import { WORLD_GLSL } from './world';
  *    rock is (seaField);
  *  - what moves is drawn over that every frame (SEA_GLSL): the swell's light
  *    and shade, the surf with its lace of foam and the foam's shadow on the
- *    sand, light playing over the shallows, glints, and passing clouds.
+ *    sand, light playing over the shallows, the sun's sheen, and passing clouds.
  */
 
 /** A full-screen quad whose vRay is the direction of the view through each pixel. */
@@ -87,8 +87,8 @@ export function createSeaBase(sunDirection: THREE.Vector3) {
         vec2 across = vec2(SWELL_DIR.y, -SWELL_DIR.x);
         // Cobalt where it runs deep, azure, then turquoise and a milky
         // emerald over the shallows, each colour clear of the next.
-        vec3 water = mix(vec3(0.015, 0.27, 0.74), vec3(0.0, 0.47, 0.86), exp(-depth / 17.0));
-        water = mix(water, vec3(0.06, 0.82, 0.86), exp(-depth / 6.5));
+        vec3 water = mix(vec3(0.05, 0.31, 0.68), vec3(0.05, 0.5, 0.8), exp(-depth / 17.0));
+        water = mix(water, vec3(0.16, 0.78, 0.8), exp(-depth / 6.5));
         // Broad patches where the bottom rises or the wind changes the colour.
         float tide = fbm3(vec2(dot(p, across) * 0.0035, dot(p, SWELL_DIR) * 0.0055) + 13.0);
         water = mix(water, water * vec3(0.8, 1.16, 1.06) + vec3(0.0, 0.05, 0.03), smoothstep(0.48, 0.6, tide) * 0.6);
@@ -170,14 +170,14 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
 
   // The swell: long broken bands rolling in, a lit side and a deep side to
   // each, with a painter's few bright strokes along the crests.
-  float bands = textureLod(tNoise, vec2(sea.x * 0.00115, sea.y * 0.0042 - uTime * 0.013), blur - 8.0).r;
-  float chop = textureLod(tNoise, vec2(sea.x * 0.0052 + uTime * 0.004, sea.y * 0.017 - uTime * 0.034), blur - 6.4).g;
+  float bands = textureLod(tNoise, vec2(sea.x * 0.00115, sea.y * 0.0042 - uTime * 0.013), blur - 7.6).r;
+  float chop = textureLod(tNoise, vec2(sea.x * 0.0052 + uTime * 0.004, sea.y * 0.017 - uTime * 0.034), blur - 5.3).g;
   float swell = bands * 0.55 + chop * 0.45 - 0.5;
   float open = smoothstep(6.0, 60.0, d);
   col *= 1.0 + 0.62 * swell * clear * open;
   col += vec3(0.06, 0.12, 0.07) * smoothstep(0.02, 0.2, swell) * clear * open;
-  float stroke = smoothstep(0.6, 0.64, chop) * smoothstep(0.48, 0.6, bands);
-  col = mix(col, vec3(0.55, 0.91, 1.0), stroke * 0.42 * clear * open * smoothstep(16.0, 4.0, fade));
+  float stroke = smoothstep(0.54, 0.66, chop) * smoothstep(0.46, 0.62, bands);
+  col = mix(col, vec3(0.5, 0.86, 0.98), stroke * 0.36 * clear * open * smoothstep(16.0, 4.0, fade));
 
   float foam = 0.0;
   float foamShade = 0.0;
@@ -205,11 +205,6 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
     // The net of foam, carried in with the waves, and the same net a step
     // towards the sun: its shadow, on the sand below or on its own far side.
     vec2 net = vec2(along * 0.0125, (d + uTime * 1.3) * 0.021) + (edge.rg - 0.5) * 0.02;
-    float web = textureLod(tNoise, net, blur - 6.0).b;
-    float fine = textureLod(tNoise, net * 2.7 + 0.37, blur - 4.6).b;
-    lace = web * 0.66 + fine * 0.34;
-    // (Too fine to be seen far off.)
-    float thrown = fade < 4.0 ? textureLod(tNoise, net + vec2(0.012, 0.024), blur - 6.0).b * 0.66 + fine * 0.34 : lace;
     float energy = 0.8 + 0.25 * uEnergy;
     float trail = broken * exp(-cycle / (0.07 + 0.3 * size)) * 1.05;
     float patches = smoothstep(0.4, 0.75, bands + 0.5 * (crest.r - 0.5));
@@ -217,6 +212,16 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
     float sharp = 0.05 + 0.05 * smoothstep(0.3, 2.0, fade);
     float cut = 0.97 - 0.62 * amount;
     float there = smoothstep(0.03, 0.12, amount);
+    // Only looked up where there is foam to be drawn: on the crests, behind them, by the shore and the rocks.
+    float web = 0.55;
+    float thrown = 0.0;
+    if (amount > 0.03 || abs(behind) < 0.16 + 2.0 * pixel || d < 5.0 || field.z < 3.5) {
+      web = textureLod(tNoise, net, blur - 6.0).b;
+      float fine = textureLod(tNoise, net * 2.7 + 0.37, blur - 4.6).b;
+      lace = web * 0.66 + fine * 0.34;
+      // (Too fine to be seen far off.)
+      thrown = fade < 2.5 && amount > 0.03 ? textureLod(tNoise, net + vec2(0.012, 0.024), blur - 6.0).b * 0.66 + fine * 0.34 : lace;
+    }
     foam = smoothstep(cut - sharp, cut + sharp, lace) * there;
     foamShade = smoothstep(cut - sharp, cut + sharp, thrown) * there;
     // Each wave's face stands up glassy and green, darkest at its foot.
@@ -242,18 +247,13 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
       col += vec3(0.3, 0.32, 0.22) * smoothstep(0.62, 0.95, min(net1, net2) + 0.1) * shallow;
     }
   } else {
-    // Whitecaps on the open sea: short crisp flecks along the crests.
-    foam = smoothstep(0.75, 0.78, chop) * smoothstep(0.6, 0.7, bands) * smoothstep(12.0, 4.0, fade) * 0.95;
+    // A few soft whitecaps along the crests of the open sea.
+    foam = smoothstep(0.68, 0.76, chop) * smoothstep(0.58, 0.72, bands) * smoothstep(9.0, 3.0, fade) * 0.7;
   }
 
-  // Glints: small crisp sparks of about one size on the screen, gathered in
-  // drifting swarms and thickest where the light lies on the open water.
-  vec2 at = vec2(atan(rel.x, -rel.y) * 2.8, 560.0 / dist);
-  float spark = textureLod(tNoise, at + vec2(uTime * 0.0035, uTime * 0.011), 0.0).a;
-  if (spark > 0.5) spark *= textureLod(tNoise, at * vec2(0.83, 1.21) - vec2(uTime * 0.0042, -uTime * 0.006) + 0.31, 0.0).a;
-  else spark = 0.0;
-  float swarm = smoothstep(0.52, 0.3, bands) * smoothstep(120.0, 600.0, dist);
-  float glint = smoothstep(0.66 - 0.17 * swarm, 0.7 - 0.17 * swarm, spark) * (0.35 + 0.65 * clear) * (1.0 - shadow);
+  // The sun's light on the water: a broad, soft sheen that comes and goes
+  // with the swell, where it lies towards the light. No sparks: they read as dust.
+  float glint = smoothstep(0.5, 0.72, chop) * smoothstep(300.0, 1500.0, dist) * 0.16 * (1.0 - shadow);
 
   // Under a cloud the water goes deep blue and stops glinting.
   col *= mix(vec3(1.0), vec3(0.7, 0.84, 0.95), shadow * (0.25 + 0.75 * clear));
@@ -308,7 +308,7 @@ export function createSeaside(noise: THREE.Texture) {
             float stir = sin(uTime * 1.7 + ground.x * 0.32 + ground.y * 0.21);
             vec3 leaning = textureLod(tBase, vUv + vec2((stir * 0.35 + 1.6 * gust) * uDetail * 1.1, 0.0), 0.0).rgb;
             col = leaning * (1.0 + 0.2 * gust) + vec3(0.05, 0.06, 0.0) * gust;
-          } else if (ground.z > -1.0 && ground.z < 17.0) {
+          } else if (ground.z > -1.0 && ground.z < 17.0 && distance(ground.xy, cameraPosition.xz) < 3300.0) {
             // Each wave runs up the sand in a bright sheet edged with foam, then slides back.
             float shore = ground.y - 0.55 * ground.x;
             vec4 n = textureLod(tNoise, vec2(shore * 0.004, 0.37), 0.0);
@@ -320,7 +320,7 @@ export function createSeaside(noise: THREE.Texture) {
             col = mix(col, vec3(0.55, 0.9, 0.93), sheet * 0.55 * land);
             col = mix(col, vec3(1.0), edge * land);
           }
-          col *= mix(vec3(1.0), vec3(0.68, 0.8, 0.95), shadow * land);
+          col *= mix(vec3(1.0), vec3(0.78, 0.86, 0.95), shadow * land);
         }
         if (land < 0.996 && vRay.y < -1e-4) {
           vec2 p = cameraPosition.xz + vRay.xz * (cameraPosition.y / -vRay.y);

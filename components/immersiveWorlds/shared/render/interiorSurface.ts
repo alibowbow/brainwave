@@ -224,9 +224,23 @@ diffuseColor.rgb = glColor;`,
 }
 
 /**
+ * The stock filter turns five taps by a random angle at every pixel, for a temporal resolve this
+ * renderer has not got: narrow shadows break into dots. Nine taps that stand still cross any edge evenly.
+ */
+function stillShadows(chunk: string) {
+  const taps = Array.from({ length: 9 }, (_, i) => { const r = Math.sqrt((i + 0.5) / 9), a = i * 2.399963 + 0.4; return [Math.cos(a) * r, Math.sin(a) * r].map(v => v.toFixed(4)); });
+  const sum = (tap: (x: string, y: string) => string) => `shadow = (${taps.map(([x, y]) => `texture( shadowMap, ${tap(x, y)} )`).join(' + ')}) / 9.0;`;
+  return chunk
+    .replace(/float phi = interleavedGradientNoise\( gl_FragCoord\.xy \) \* PI2;/g, '')
+    .replace(/vec2 sample\d = vogelDiskSample\( \d, 5, phi \);/g, '')
+    .replace(/shadow = \(\s*texture\( shadowMap, vec3\([\s\S]*?\) \* 0\.2;/, sum((x, y) => `vec3( shadowCoord.xy + vec2( ${x}, ${y} ) * radius, shadowCoord.z )`))
+    .replace(/shadow = \(\s*texture\( shadowMap, vec4\([\s\S]*?\) \* 0\.2;/, sum((x, y) => `vec4( bd3D + ( tangent * ( ${x} ) + bitangent * ( ${y} ) ) * texelSize, dp )`));
+}
+
+/**
  * Samples normals and vertex colours of every lit material under `root` inside the covered part of
  * each pixel. Where triangles are about as small as pixels, a value taken at the pixel's centre is
- * extrapolated past the edge and comes out as a string of dark or bright dots.
+ * extrapolated past the edge and comes out as a string of dark or bright dots. Shadows are filtered without noise.
  */
 export function steadyNormals(root: THREE.Object3D) {
   const seen = new Set<THREE.Material>();
@@ -240,7 +254,7 @@ export function steadyNormals(root: THREE.Object3D) {
       material.onBeforeCompile = (shader, renderer) => {
         previous.call(material, shader, renderer);
         shader.vertexShader = shader.vertexShader.replace('#include <normal_pars_vertex>', within(THREE.ShaderChunk.normal_pars_vertex)).replace('#include <color_pars_vertex>', within(THREE.ShaderChunk.color_pars_vertex));
-        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', within(THREE.ShaderChunk.normal_pars_fragment)).replace('#include <color_pars_fragment>', within(THREE.ShaderChunk.color_pars_fragment));
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', within(THREE.ShaderChunk.normal_pars_fragment)).replace('#include <color_pars_fragment>', within(THREE.ShaderChunk.color_pars_fragment)).replace('#include <shadowmap_pars_fragment>', stillShadows(THREE.ShaderChunk.shadowmap_pars_fragment));
       };
       material.customProgramCacheKey = () => `${base()}|bw-steady`;
     }

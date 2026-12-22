@@ -164,10 +164,10 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float y = (q.y - hill) / tall, reach = max(1.0 - y, 0.0), climb = (y * tall + far * 0.62) * 6.5 + r * 40.0;
           climb += 1.7 * n1(climb * 0.55 + side);
           float whorl = fract(climb), lot = h1(floor(climb) + side + r * 9.0);
-          float fray = mix(0.5, n2(vec2(dx * 19.0, q.y * 19.0) + seed), smoothstep(0.10, 0.02, w - soft));
+          float fray = mix(0.5, n2(vec2(dx * 19.0, q.y * 19.0) + seed), (1.0 - smoothstep(0.02, 0.10, w - soft)));
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
-          if (tree > cover) snow = smoothstep(0.02, 0.34, whorl) * smoothstep(0.86, 0.34, whorl + 0.34 * (fray - 0.5)) * (0.30 + 0.70 * smoothstep(0.22, 0.80, fray + 0.30 * (lot - 0.5))) * smoothstep(0.02, 0.60, far / max(spread, 0.02)) * 0.86;
+          if (tree > cover) snow = smoothstep(0.02, 0.34, whorl) * (1.0 - smoothstep(0.34, 0.86, whorl + 0.34 * (fray - 0.5))) * (0.30 + 0.70 * smoothstep(0.22, 0.80, fray + 0.30 * (lot - 0.5))) * smoothstep(0.02, 0.60, far / max(spread, 0.02)) * 0.86;
           cover = max(cover, tree);
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
@@ -233,7 +233,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
         // Frost grown in from the lower corners of every pane.
         vec2 q = fract(vPane * vec2(2.0, 3.0)), corner = vec2(min(q.x, 1.0 - q.x) * ${(width / 2).toFixed(3)}, q.y * ${(height / 3 * 1.2).toFixed(3)});
         float fern = 0.55 * n2(vPane * 26.0) + 0.30 * n2(vPane.yx * 61.0) + 0.15 * n2(vPane * 140.0);
-        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.58 * smoothstep(0.110, 0.025, length(corner) - 0.09 * (fern - 0.5)));
+        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.58 * (1.0 - smoothstep(0.025, 0.110, length(corner) - 0.09 * (fern - 0.5))));
         // The lit room, faintly mirrored in old glass.
         vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
         color += vec3(0.085, 0.040, 0.016) * exp(-dot(g, g) * 20.0) + vec3(0.012, 0.007, 0.004);
@@ -263,7 +263,7 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
           a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
-        a *= 0.62 * smoothstep(0.88, 0.60, abs(p.x));
+        a *= 0.62 * (1.0 - smoothstep(0.60, 0.88, abs(p.x)));
         gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -291,7 +291,7 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.003 * folds + 0.012 * noise3(u * 3.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.007 * folds + 0.012 * noise3(u * 3.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

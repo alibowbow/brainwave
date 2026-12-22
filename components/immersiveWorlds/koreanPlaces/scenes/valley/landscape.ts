@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TRODDEN } from '../../../shared/countryside/ground';
 import { atmosphere, bank, common, lane, output, paddyLevel, shoulder, vertexWorld, type Valley } from './land';
 
 const skyShader = /* glsl */ `
@@ -62,34 +63,12 @@ const earthShader = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vUp;
   varying vec2 vUv;
-  uniform sampler2D uSoil;
   ${common}
+  ${TRODDEN}
   void main() {
     vec3 p = vWorld;
-    vec4 broad = texture2D(uField, p.xz*.029), patches = texture2D(uField, p.xz*.113+.31);
-    const mat2 aside = mat2(.8,.6,-.6,.8);
-    vec4 near = texture2D(uSoil, p.xz*.57+.06*(patches.rg-.5)), far = texture2D(uSoil, aside*p.xz*.21+.37);
-    float track = exp(-sq((abs(vUv.x)-.49+.033*sin(vUv.y*2.1)+.07*(patches.g-.5))/.19));
-    float verge = smoothstep(.70,1.06,abs(vUv.x)+.34*(patches.b-.5)+.18*(patches.r-.5));
-    float middle = (1.-smoothstep(.05,.24,abs(vUv.x+.13*(patches.r-.5))))*smoothstep(.44,.66,patches.g*.6+broad.r*.4);
-    float loose = 1.-.62*track;
-    vec2 slope = (near.rg-.5)*1.9*loose + (far.rg-.5)*aside*1.5;
-    // Relief finer than a pixel would only sparkle.
-    slope *= 1./(1.+sq(fwidth(p.z)*22.));
-    float hollow = near.b*.65+far.b*.35, damp = track*smoothstep(.54,.68,broad.g*.55+broad.b*.45+.30*(.5-hollow));
-    // Rain still stands in the lowest hollows of the ruts, with a clean shoreline.
-    float pool = damp*smoothstep(.035,.075,.565-hollow-.30*(1.-damp));
-    slope *= 1.-.35*damp;
-    vec2 ripple = (texture2D(uField,p.xz*.9+vec2(.021,-.013)*uSeconds).rg-.5)*.007;
-    vec3 n = unit(mix(unit(vUp)*sign(vUp.y) + vec3(slope.x,0.,slope.y), vec3(ripple.x,1.,ripple.y), pool));
-    float high = hollow, stone = near.a*.75*loose+far.a*.35*loose;
-    vec3 soil = mix(vec3(.052,.041,.031),vec3(.155,.126,.094),smoothstep(.30,.72,high+.18*(patches.g-.5)));
-    soil = mix(soil,vec3(.19,.162,.126),track*(.42+.4*patches.b));
-    vec3 albedo = mix(soil,vec3(.215,.205,.19)*(.55+.9*patches.a),stone);
-    albedo = mix(albedo,vec3(.034,.047,.02)*(.6+1.1*high+.5*patches.a),max(verge,.75*middle));
-    float wet = damp;
-    albedo *= (1.-.38*wet)*(1.-.62*pool);
-    float open = mix(1.,.42,verge)*mix(.72,1.,high);
+    Earth e = trodden(p,vUv,vUp,1.);
+    vec3 n = e.n, albedo = e.albedo; float wet = e.wet, pool = e.pool, open = e.open;
     float moon = moonReach(p,.0021)*smoothstep(.0,.16,dot(n,uMoonWay));
     vec3 v = unit(cameraPosition-p), h = unit(v+uMoonWay);
     vec3 c = albedo*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*open);
@@ -102,7 +81,6 @@ const earthShader = /* glsl */ `
     c += uMoonLight*moon*sheen*(.25+.75*rim);
     float mirror = (.03+.97*rim*rim*edge)*pool;
     c = mix(c, uSkyLight*(1.5+1.7*rim) + uMoonLight*2.6*smoothstep(.9968,.9992,glance), min(mirror*2.2,.85));
-c += uLampTint[0]*.02*pool*smoothstep(.985,.9995,max(dot(n,unit(v+unit(uLampAt[0].xyz-p))),0.))*(.2+rim);
     gl_FragColor = vec4(haze(c,p),1.);
     ${output}
   }

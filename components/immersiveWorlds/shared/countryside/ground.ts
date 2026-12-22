@@ -62,3 +62,36 @@ export function bakeEarth(renderer: THREE.WebGLRenderer) {
   try { pass.render(renderer, paint, relief); pass.render(renderer, slopes, target); } finally { renderer.setRenderTarget(before); relief.dispose(); paint.dispose(); slopes.dispose(); pass.dispose(); }
   return target;
 }
+
+/** The same earth in the world, trodden into a lane: `at.x` runs from edge to edge as -1..1, `at.y` along it in metres. */
+export const TRODDEN = /* glsl */ `
+  uniform sampler2D uSoil;
+  struct Earth { vec3 n, albedo; float wet, pool, open; };
+  Earth trodden(vec3 p, vec2 at, vec3 up, float rain) {
+    vec4 broad = texture2D(uField, p.xz*.029), patches = texture2D(uField, p.xz*.113+.31);
+    const mat2 aside = mat2(.8,.6,-.6,.8);
+    vec4 near = texture2D(uSoil, p.xz*.57+.06*(patches.rg-.5)), far = texture2D(uSoil, aside*p.xz*.21+.37);
+    float track = exp(-sq((abs(at.x)-.49+.033*sin(at.y*2.1)+.07*(patches.g-.5))/.19));
+    float verge = smoothstep(.70,1.06,abs(at.x)+.34*(patches.b-.5)+.18*(patches.r-.5));
+    float middle = (1.-smoothstep(.05,.24,abs(at.x+.13*(patches.r-.5))))*smoothstep(.44,.66,patches.g*.6+broad.r*.4);
+    float loose = 1.-.62*track;
+    vec2 slope = (near.rg-.5)*1.9*loose + (far.rg-.5)*aside*1.5;
+    // Relief finer than a pixel would only sparkle.
+    slope *= 1./(1.+sq(fwidth(p.z)*22.));
+    float hollow = near.b*.65+far.b*.35, damp = rain*track*smoothstep(.54,.68,broad.g*.55+broad.b*.45+.30*(.5-hollow));
+    // Rain still stands in the lowest hollows of the ruts, with a clean shoreline.
+    float pool = damp*smoothstep(.035,.075,.565-hollow-.30*(1.-damp));
+    slope *= 1.-.35*damp;
+    vec2 ripple = (texture2D(uField,p.xz*.9+vec2(.021,-.013)*uSeconds).rg-.5)*.007;
+    vec3 n = unit(mix(unit(up)*sign(up.y) + vec3(slope.x,0.,slope.y), vec3(ripple.x,1.,ripple.y), pool));
+    float high = hollow, stone = near.a*.75*loose+far.a*.35*loose;
+    vec3 soil = mix(vec3(.052,.041,.031),vec3(.155,.126,.094),smoothstep(.30,.72,high+.18*(patches.g-.5)));
+    soil = mix(soil,vec3(.19,.162,.126),track*(.42+.4*patches.b));
+    vec3 albedo = mix(soil,vec3(.215,.205,.19)*(.55+.9*patches.a),stone);
+    albedo = mix(albedo,vec3(.034,.047,.02)*(.6+1.1*high+.5*patches.a),max(verge,.75*middle));
+    float wet = damp;
+    albedo *= (1.-.38*wet)*(1.-.62*pool);
+    float open = mix(1.,.42,verge)*mix(.72,1.,high);
+    return Earth(n,albedo,wet,pool,open);
+  }
+`;

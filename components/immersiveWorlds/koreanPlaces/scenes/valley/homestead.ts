@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import { buildRoof } from '../koreanRoof';
+import { beam, BUILT, BUILT_VERTEX, coal, house, Joinery, pine, plaster, stone, tile, type Point, type RGB } from '../../../shared/countryside/house';
 import { common, farm, gate, handLight, lamp, lane, output, stream, yard, type Valley } from './land';
 import { grove } from './grove';
 
 const woodwork = /* glsl */ `
   ${common}
+  ${BUILT}
   varying vec3 vWorld;
   varying vec3 vAlbedo;
   varying vec3 vNormal;
@@ -19,20 +20,7 @@ const woodwork = /* glsl */ `
     float moon = moonReach(p+n*.05+uMoonWay*.05,.0016);
     vec3 shown;
     if(c.r<0.){
-      // Rounded cover tiles over sunken pans, each course lapped on the next.
-      vec2 at = c.gb/vec2(.275,.315);
-      float seen = 1.-smoothstep(.34,.9,max(fwidth(at.x),fwidth(at.y))), across = fract(at.x)-.5;
-      float row = floor(at.x), course = at.y+.4*fract(sin(row*12.9898)*43.758), lap = fract(course);
-      float cover = 1.-smoothstep(.22,.30,abs(across)), bend = across/.27*cover - sin(across*6.2831853)*(1.-cover)*.6;
-      // Which way the rows run: along the eave of the slope this tile lies on.
-      vec3 along = unit(cross(vec3(0.,1.,0.),n)+vec3(1e-4));
-      n = unit(n + along*bend*.95*seen + vec3(0.,.35,0.)*smoothstep(.86,1.,lap)*seen);
-      float own = fract(sin(dot(vec2(row,floor(course)),vec2(12.9898,78.233)))*43758.5453);
-      vec3 clay = vec3(.066,.076,.086)*mix(1.,mix(.5,1.15,cover)*(1.-.5*smoothstep(.0,.13,.13-lap)),seen)*(.72+.55*own*seen);
-      clay = mix(clay,vec3(.078,.083,.058),.6*smoothstep(.56,.74,grain.g*.6+grain.r*.4));
-      shown = clay*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*1.25 + lampsOn(p,n,.05));
-      float glance = max(dot(n,unit(uMoonWay+v)),0.); glance *= glance; glance *= glance; glance *= glance; glance *= glance;
-      shown += uMoonLight*moon*glance*.34*mix(.6,1.,cover);
+      shown = tiled(c.gb,p,n,v,grain,moon,lampsOn(p,n,.05));
     } else if(c.r>1. && distance(p,lantern)<.113) {
       // Through the glass to a flame standing on its wick, wherever one looks from.
       vec3 facing = unit(vec3(v.x,0.,v.z)), q = p + v*dot(lantern-p,facing)/max(dot(v,facing),.1);
@@ -55,213 +43,23 @@ const woodwork = /* glsl */ `
       shown += vec3(1.,.41,.10)*spill*(.10+.55*sat(.35-(p.y>.98?1.:-1.)*n.y));
       shown += vec3(.9,.36,.09)*sat(r.y*(p.y>.98?-1.:1.)-.2)*.16*smoothstep(.13,.02,abs(p.y-.97));
     } else if(c.r<1.){
-      // Timber, plaster and stone; the grain runs with the longer side.
-      float rough = .62+.5*grain.r+.42*fine.g-.12;
-      vec3 stuff = c*rough*mix(.72,1.,smoothstep(.15,1.1,p.y));
-      n = unit(n + vec3(fine.r-.5,(fine.b-.5)*.6,0.)*.34);
+      // Under the eaves only a little of the sky is left.
+      float roofed = smoothstep(6.2,4.6,length((p-vec3(${farm.x.toFixed(2)},0.,-${farm.depth.toFixed(2)})).xz))*step(.7,p.y);
       // The lantern's own foot keeps its light off the post under it.
       float foot = length(p.xz-lantern.xz)<.21 ? .07 : 1.;
       if(foot<1.) moon = .85*smoothstep(.06,.13,length(p.xz-lantern.xz-.055*uMoonWay.xz)+step(.01,.76-p.y));
-      // Under the eaves only a little of the sky is left.
-      float roofed = smoothstep(6.2,4.6,length((p-vec3(${farm.x.toFixed(2)},0.,-${farm.depth.toFixed(2)})).xz))*step(.7,p.y);
-      shown = stuff*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*mix(1.1,.55,roofed) + lampOn(0,p,n,.10)+lampOn(1,p,n,.10)+lampOn(2,p,n,.10)+foot*lampOn(3,p,n,.10));
-      shown += stuff*vec3(1.2,.46,.11)*.30*roofed*sat(.7-n.y*.5);
-      float edge = 1.-max(dot(n,v),0.); edge *= edge;
-      shown += uMoonLight*moon*edge*edge*.05*max(dot(n,uMoonWay)+.3,0.);
+      n = roughened(n,fine);
+      shown = built(c*mix(.72,1.,smoothstep(.15,1.1,p.y)),p,n,v,grain,fine,moon,roofed,lampOn(0,p,n,.10)+lampOn(1,p,n,.10)+lampOn(2,p,n,.10)+foot*lampOn(3,p,n,.10));
     } else {
-      // Mulberry paper lit from a lamp somewhere low inside the room.
-      float room = exp(-1.6*sq(vPlace.x)-1.1*sq(vPlace.y+.35));
-      float fibre = .86+.17*fine.r+.12*grain.g;
-      shown = c*(.30+.86*room)*fibre;
-      shown *= mix(vec3(1.),vec3(1.,.86,.66),smoothstep(.2,-.9,vPlace.y)*.5);
+      shown = papered(c,vPlace,grain,fine);
     }
     gl_FragColor = vec4(haze(shown,p),1.);
     ${output}
   }
 `;
-const vertex = /* glsl */ `
-  attribute vec2 place;
-  varying vec2 vPlace;
-  varying vec3 vNormal;
-  varying vec3 vAlbedo;
-  varying vec3 vWorld;
-  void main() {
-    vAlbedo = color;
-    vNormal = normal;
-    vPlace = place;
-    vWorld = position;
-    gl_Position = projectionMatrix * viewMatrix * vec4(position,1.);
-  }
-`;
-
-type Point = [number, number, number];
-type RGB = [number, number, number];
-const beam: RGB = [0.185, 0.119, 0.092],
-  pine: RGB = [0.39, 0.255, 0.16],
-  plaster: RGB = [0.81, 0.72, 0.56];
-const tile: RGB = [0.24, 0.31, 0.34],
-  coal: RGB = [0.04, 0.044, 0.05],
-  stone: RGB = [0.28, 0.27, 0.255];
 const bulb: RGB = [8.9, 3.44, 0.83];
 
-// Bake repeated building components into a single vertex-coloured batch.
-// The ridge ornaments and the power lines both use tapered, faceted sweeps.
-class Village {
-  points: number[] = [];
-  colors: number[] = [];
-  normals: number[] = [];
-  /** Where on the face of its own box a point lies, for light through paper. */
-  places: number[] = [];
-  private boxMesh = new THREE.BoxGeometry();
-  private round = new THREE.CylinderGeometry(1, 1, 1, 7);
-  private matrix = new THREE.Matrix4();
-  private rotation = new THREE.Quaternion();
-  private unit = new THREE.Vector3(0, 1, 0);
-  private v = new THREE.Vector3();
-  private scale = new THREE.Vector3();
-  private midpoint = new THREE.Vector3();
-  private add(geo: THREE.BufferGeometry, c: RGB, tiled = false) {
-    this.matrix.compose(this.midpoint, this.rotation, this.scale);
-    const index = geo.index!;
-    for (let k = 0; k < index.count; k++) {
-      const j = index.getX(k);
-      const v = this.v.fromBufferAttribute(geo.attributes.position, j).applyMatrix4(this.matrix);
-      this.points.push(v.x, v.y, v.z);
-      v.fromBufferAttribute(geo.attributes.normal, j).applyQuaternion(this.rotation);
-      this.normals.push(v.x, v.y, v.z);
-      const at = geo.attributes.uv;
-      this.places.push(at ? at.getX(j) * 2 - 1 : 0, at ? at.getY(j) * 2 - 1 : 0);
-      // Tile UVs replace the flat albedo in this part of the static batch.
-      if (tiled) this.colors.push(-1, geo.attributes.uv.getX(j), geo.attributes.uv.getY(j));
-      else this.colors.push(...c);
-    }
-  }
-  box(x: number, y: number, z: number, w: number, h: number, d: number, c: RGB) {
-    this.midpoint.set(x, y, z);
-    this.scale.set(w, h, d);
-    this.rotation.identity();
-    this.add(this.boxMesh, c);
-  }
-  bar(a: Point, b: Point, r: number, c: RGB) {
-    const v = this.v.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    this.scale.set(r, v.length(), r);
-    this.rotation.setFromUnitVectors(this.unit, v.normalize());
-    this.midpoint.set((a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5, (a[2] + b[2]) * 0.5);
-    this.add(this.round, c);
-  }
-  quad(a: Point, b: Point, c: Point, d: Point, color: RGB) {
-    const v = this.v.set(b[0] - a[0], b[1] - a[1], b[2] - a[2]);
-    v.cross(this.scale.set(c[0] - a[0], c[1] - a[1], c[2] - a[2])).normalize();
-    for (const p of [a, b, c, a, c, d]) {
-      this.points.push(...p);
-      this.colors.push(...color);
-      this.normals.push(v.x, v.y, v.z);
-      this.places.push(0, 0);
-    }
-  }
-  roof(x: number, z: number, width: number, eaveY: number) {
-    const clay = (rgb: RGB) => new THREE.MeshBasicMaterial({ color: new THREE.Color(...rgb) });
-    const palette = {
-      tile: clay(tile), ridge: clay([0.16, 0.22, 0.28]), gable: clay(plaster), soffit: clay(beam),
-      rafter: clay(pine), rafterEnd: clay([0.68, 0.54, 0.35]), endTile: clay(coal),
-    };
-    // Use one continuous hip-and-gable frame. Bake the geometry into the village
-    // so rafters, ridge caps and end tiles do not add separate draw calls.
-    const { group } = buildRoof({
-      halfWidth: width / 2 + 1.06, halfDepth: 3.21, hipDepth: 1.94,
-      eaveY, ridgeY: eaveY + 1.86, lift: 0.22, flare: 0.036, thickness: 0.24,
-      row: 0.275, detail: 0.7,
-    }, palette);
-    const geometries = new Set<THREE.BufferGeometry>();
-    for (const mesh of group.children) {
-      if (!(mesh instanceof THREE.Mesh)) continue;
-      this.midpoint.copy(mesh.position);
-      this.midpoint.x += x;
-      this.midpoint.z += z;
-      this.rotation.copy(mesh.quaternion);
-      this.scale.copy(mesh.scale);
-      this.add(mesh.geometry, mesh.material.color.toArray(), mesh.material === palette.tile);
-      geometries.add(mesh.geometry);
-    }
-    for (const geometry of geometries) geometry.dispose();
-    for (const material of Object.values(palette)) material.dispose();
-  }
-  turn(start: number, x: number, z: number, yaw: number) {
-    const c = Math.cos(yaw), s = Math.sin(yaw);
-    for (let k = start; k < this.points.length; k += 3) {
-      const u = this.points[k] - x, v = this.points[k + 2] - z;
-      this.points[k] = x + c * u + s * v;
-      this.points[k + 2] = z - s * u + c * v;
-      const a = this.normals[k], b = this.normals[k + 2];
-      this.normals[k] = c * a + s * b;
-      this.normals[k + 2] = -s * a + c * b;
-    }
-  }
-  finish({ scene, uniforms, casters }: Valley) {
-    this.boxMesh.dispose();
-    this.round.dispose();
-    const geo = new THREE.BufferGeometry();
-    for (const [name, list] of [
-      ['position', this.points],
-      ['normal', this.normals],
-      ['color', this.colors],
-    ] as const)
-      geo.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
-    geo.setAttribute('place', new THREE.Float32BufferAttribute(this.places, 2));
-    const material = new THREE.ShaderMaterial({
-      vertexShader: vertex,
-      fragmentShader: woodwork,
-      side: THREE.DoubleSide,
-      uniforms,
-      vertexColors: true,
-    });
-    const mesh = new THREE.Mesh(geo, material);
-    scene.add(mesh);
-    casters?.push({ mesh });
-  }
-}
-
-function house(m: Village, x: number, z: number, width: number, floor: number, rooms: number) {
-  const top = floor + 2.47;
-  m.box(x, floor - 0.25, z, width + 0.78, 0.52, 5.15, stone);
-  m.box(x, floor + 1.19, z, width, 2.38, 3.78, plaster);
-  m.box(x, floor + 0.05, z + 2.19, width + 0.32, 0.16, 1.27, pine);
-  const bay = width / rooms;
-  for (let i = 0; i <= rooms; i++) {
-    const l = x - width / 2 + i * bay;
-    m.box(l, floor + 1.19, z + 2.29, 0.139, 2.51, 0.15, beam);
-    m.box(l, floor + 0.16, z + 2.29, 0.22, 0.31, 0.22, stone);
-    if (i === rooms) break;
-    const u = l + bay * 0.5,
-      glass = z + 1.96;
-    m.box(u, floor + 1.18, glass - 0.041, bay * 0.93, 2.22, 0.08, beam);
-    m.box(
-      u,
-      floor + 1.34,
-      glass,
-      bay * 0.79,
-      1.44,
-      0.061,
-      i === rooms - 1 ? [1.30, 0.41, 0.065] : i === 1 ? pine : [2.2, 0.764, 0.113]
-    );
-    for (let j = -3; j <= 3; j++)
-      m.box(u + bay * j * 0.102, floor + 1.33, glass + 0.057, j === 0 ? 0.055 : 0.023, 1.54, 0.035, beam);
-    for (const j of [0.69, 1.07, 1.86, 1.98]) m.box(u, floor + j, glass + 0.062, bay * 0.84, 0.03, 0.04, pine);
-    m.box(u, floor + 2.21, z + 2.28, bay, 0.19, 0.16, beam);
-    m.box(u, floor + 2.39, z + 2.52, bay, 0.13, 0.39, pine);
-  }
-  // Continuous lintel and deep timber ring below the four sloping faces.
-  m.box(x, top + 0.056, z, width + 0.24, 0.38, 4.88, beam);
-  m.box(x, top + 0.27, z, width + 0.47, 0.21, 5.02, pine);
-  for (const side of [-1, 1]) {
-    for (const depth of [-1.88, 0, 1.88]) {
-      m.box(x + side * width * 0.5, floor + 1.19, z + depth, 0.134, 2.51, 0.16, beam);
-    }
-  }
-  m.roof(x, z, width, top + 0.28);
-}
-
-function handLamp(m: Village) {
+function handLamp(m: Joinery) {
   const x = handLight.x,
     z = -handLight.depth;
   const iron: RGB = [0.057, 0.065, 0.061];
@@ -336,7 +134,7 @@ function handLamp(m: Village) {
   }
 }
 
-function lines(m: Village) {
+function lines(m: Joinery) {
   const x = lamp.x,
     z = -lamp.depth;
   const poles: Point[] = [
@@ -376,7 +174,7 @@ function lines(m: Village) {
 }
 
 export function homestead(valley: Valley) {
-  const m = new Village();
+  const m = new Joinery();
   const rand = stream(1508);
   // Wet earth under the far rice, up to the trees at the foot of the hills.
   m.box(0, -0.69, -62, 190, 1.25, 60, [0.012, 0.017, 0.011]);
@@ -405,6 +203,9 @@ export function homestead(valley: Valley) {
   m.box(x, 1.89, z - 1.01, 0.406, 0.092, 0.4, coal);
   lines(m);
   handLamp(m);
-  m.finish(valley);
+  const material = new THREE.ShaderMaterial({ vertexShader: BUILT_VERTEX, fragmentShader: woodwork, side: THREE.DoubleSide, uniforms: valley.uniforms, vertexColors: true });
+  const mesh = new THREE.Mesh(m.finish(), material);
+  valley.scene.add(mesh);
+  valley.casters?.push({ mesh });
   grove(valley);
 }

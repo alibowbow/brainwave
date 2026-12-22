@@ -1,5 +1,8 @@
 import * as THREE from 'three';
-import { NIGHT_LIGHT, type Caster, type NightLight } from '../../../shared/countryside/light';
+import { COUNTRY, type Countryside } from '../../../shared/countryside/kit';
+import type { Caster } from '../../../shared/countryside/light';
+
+export { breeze, fieldTexture, output, stream } from '../../../shared/countryside/kit';
 
 // Metres. The lens looks along -Z; distance along the path is positive.
 export const eye = 2.24;
@@ -38,72 +41,24 @@ export function bank(d: number, side: number) {
   const crown = 0.22 + 0.13 * smoothstep(d, 11, 29) + 0.022 * Math.cos(d * 1.48);
   return crown - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6) - 0.026 * Math.exp(-rut * rut);
 }
-export function stream(seed: number) {
-  let value = seed;
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
-}
 export type Valley = {
   scene: THREE.Scene;
   /** What stands in the way of the moon; the scene draws their shadows once. */
   casters?: Caster[];
-  uniforms: NightLight & {
-    uSeconds: THREE.IUniform<number>;
+  uniforms: Countryside & {
     uTouch: THREE.IUniform<THREE.Vector3>;
     uAir: THREE.IUniform<THREE.Texture>;
     uSoil: THREE.IUniform<THREE.Texture>;
     uMoon: THREE.IUniform<THREE.Vector3>;
-    uField: THREE.IUniform<THREE.Texture>;
     uProjection: THREE.IUniform<THREE.Vector2>;
     uCloudWind: THREE.IUniform<THREE.Vector3>;
     uStarPixel: THREE.IUniform<number>;
   };
 };
 
-// Four independent periodic bands. Sampled with bilinear filtering and
-// derivatives on the GPU instead of evaluating fractal noise per fragment.
-export function fieldTexture() {
-  const random = stream(1862),
-    size = 256;
-  const bytes = new Uint8Array(size * size * 4);
-  for (const [c, n] of [8, 24, 72, 256].entries()) {
-    const samples = Float32Array.from({ length: n * n }, () => random() * 255);
-    const smooth = (s: number) => s * s * (3 - 2 * s);
-    for (let y = 0; y < size; y++) {
-      const v = (y * n) / size,
-        j = Math.floor(v),
-        ty = smooth(v - j);
-      const row = j * n,
-        next = ((j + 1) % n) * n;
-      for (let x = 0; x < size; x++) {
-        const u = (x * n) / size,
-          i = Math.floor(u),
-          k = (i + 1) % n,
-          tx = smooth(u - i);
-        bytes[(y * size + x) * 4 + c] =
-          (samples[row + i] * (1 - tx) + samples[row + k] * tx) * (1 - ty) +
-          (samples[next + i] * (1 - tx) + samples[next + k] * tx) * ty;
-      }
-    }
-  }
-  const tex = new THREE.DataTexture(bytes, size, size);
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export const common = /* glsl */ `
-  uniform float uSeconds;
+  ${COUNTRY}
   uniform vec3 uTouch, uMoon;
-  uniform sampler2D uField;
-  ${NIGHT_LIGHT}
-  float sq(float x) { return x*x; }
-  float sat(float x) { return clamp(x,0.,1.); }
   const vec3 lantern = vec3(${handLight.x.toFixed(5)},.963,-${handLight.depth.toFixed(5)});
   float falloff(vec3 p) { return 1. / (1. + dot(p,p)); }
   // The post under the hand lantern keeps its own foot in the dark.
@@ -111,21 +66,6 @@ export const common = /* glsl */ `
     float down = max(lantern.y-p.y,.02), away = length(p.xz-lantern.xz)*.19/down;
     return p.y < .76 ? smoothstep(.09,.20,away) : 1.;
   }
-  vec3 haze(vec3 rgb, vec3 p) { return throughAir(rgb,p,cameraPosition); }
-`;
-// One travelling pressure wave for the rice and the trees. Heights and
-// stiffness determine how each plant follows it, on the scene clock only.
-export const breeze = /* glsl */ `
-  float windPhase(vec2 xz) {
-    return dot(xz,vec2(1.36,.53)) - 1.7*uSeconds;
-  }
-  float gustAt(float phase) {
-    return .36 + .64*sq(.5+.5*sin(phase*.51+.25*uSeconds));
-  }
-`;
-export const output = /* glsl */ `
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
 `;
 export const vertexWorld = /* glsl */ `
   varying vec3 vWorld;

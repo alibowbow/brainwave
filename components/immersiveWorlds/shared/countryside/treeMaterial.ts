@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { breeze, common, output, stream, type Valley } from './land';
+import { breeze, COUNTRY, output, stream, type Countryside } from './kit';
 
 // The center of each wood ring, and the attachment point of each leaf,
 // carry the same deformation at a fork. The root has zero compliance.
 const vertex = /* glsl */ `
-  ${common}
+  ${COUNTRY}
   ${breeze}
   attribute vec4 joint;
   attribute float shade;
@@ -58,8 +58,46 @@ const vertex = /* glsl */ `
   }
 `;
 
+export const FOLIAGE = /* glsl */ `
+  /** One texel of a spray: leaf.r is the fold, g the age, b the veins; \`light\` how open to the sky it hangs. */
+  vec3 leafLit(vec3 p, vec3 n, vec3 v, vec4 sampleLeaf, float light, float glint) {
+    // The fold and veins of each leaf tilt it a little off its spray.
+    // Every leaf hangs its own way; its age serves as its dice.
+    float own = fract(sampleLeaf.g*7.3);
+    n = unit(n + (sampleLeaf.r-.62)*vec3(1.1,.9,0.) + (vec3(own,fract(own*5.7),fract(own*13.1))-.5)*1.25);
+    float tone = .30+1.05*sampleLeaf.r, open = clamp(light,.06,1.3);
+    vec3 leaf = mix(vec3(.034,.056,.036),vec3(.088,.104,.052),sampleLeaf.g)*tone;
+    // Some of the moon always finds a way through a crown.
+    float moon = mix(.20*open,1.,moonAmong(p+uMoonWay*.22,.0066,own)), face = dot(n,uMoonWay);
+    vec3 c = uMoonLight*moon*(leaf*max(face,0.) + leaf*vec3(1.05,1.15,.72)*max(-face,0.)*.85);
+    float glance = max(dot(n,unit(uMoonWay+v)),0.); glance *= glance; glance *= glance; glance *= glance;
+    c += uMoonLight*vec3(.80,.98,.92)*moon*glance*(.07+.15*sat(glint))*tone*tone;
+    c += leaf*skyOn(n)*open*2.3 + vec3(.008,.013,.017)*open*sampleLeaf.b*.5;
+    c += leaf*vec3(.62,.80,.70)*lampsOn(p,n,.45);
+    return c;
+  }
+  vec3 barkLit(vec3 p, vec3 n, vec3 v, vec2 at, float light) {
+    // The longitudinal bark grain follows the sweep even on horizontal limbs.
+    vec2 coord = at*vec2(.49,.122);
+    vec4 relief = texture2D(uField,coord);
+    vec4 split = texture2D(uField,coord*1.74+.16*relief.rg), fine = texture2D(uField,coord*5.3);
+    float ridge = smoothstep(.36,.66,split.g*.72+.28*fine.b);
+    float lichen = smoothstep(.60,.74,relief.r*.48+.28*split.b+.24*relief.g);
+    vec3 side = unit(cross(n,vec3(0.,1.,0.)) + vec3(1e-4));
+    n = unit(n + side*(fine.g-.5)*1.1 + side*(split.g-.5)*.9);
+    vec3 bark = mix(vec3(.020,.016,.013),vec3(.098,.083,.068),ridge)*(.7+.6*fine.r);
+    bark = mix(bark,vec3(.105,.118,.088),lichen*.6);
+    float moon = moonReach(p+uMoonWay*.16,.0022);
+    vec3 c = bark*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*(.35+.55*sat(light)) + lampsOn(p,n,.15));
+    float edge = 1.-abs(dot(n,v)); edge *= edge;
+    c += uMoonLight*moon*edge*max(dot(n,uMoonWay)+.25,0.)*.05*ridge;
+    return c;
+  }
+`;
+
 const fragment = /* glsl */ `
-  ${common}
+  ${COUNTRY}
+  ${FOLIAGE}
   centroid varying vec2 vUv;
   centroid varying vec3 vWorld;
   centroid varying float vLight;
@@ -75,34 +113,9 @@ const fragment = /* glsl */ `
       vec4 sampleLeaf = texture2D(uSpray,vUv);
       if(sampleLeaf.a<.27) discard;
       coverage = smoothstep(.25,.64,sampleLeaf.a);
-      // The fold and veins of each leaf tilt it a little off its spray.
-      // Every leaf hangs its own way; its age serves as its dice.
-      float own = fract(sampleLeaf.g*7.3);
-      n = unit(n + (sampleLeaf.r-.62)*vec3(1.1,.9,0.) + (vec3(own,fract(own*5.7),fract(own*13.1))-.5)*1.25);
-      float tone = .30+1.05*sampleLeaf.r, open = clamp(vLight,.06,1.3);
-      vec3 leaf = mix(vec3(.034,.056,.036),vec3(.088,.104,.052),sampleLeaf.g)*tone;
-      // Some of the moon always finds a way through a crown.
-      float moon = mix(.20*open,1.,moonAmong(p+uMoonWay*.22,.0066,own)), face = dot(n,uMoonWay);
-      vec3 c = uMoonLight*moon*(leaf*max(face,0.) + leaf*vec3(1.05,1.15,.72)*max(-face,0.)*.85);
-      float glance = max(dot(n,unit(uMoonWay+v)),0.); glance *= glance; glance *= glance; glance *= glance;
-      c += uMoonLight*vec3(.80,.98,.92)*moon*glance*(.07+.15*sat(vGlint))*tone*tone;
-      c += leaf*skyOn(n)*open*2.3 + vec3(.008,.013,.017)*open*sampleLeaf.b*.5;
-      c += leaf*vec3(.62,.80,.70)*lampsOn(p,n,.45);
+      vec3 c = leafLit(p,n,v,sampleLeaf,vLight,vGlint);
     #else
-      // The longitudinal bark grain follows the sweep even on horizontal limbs.
-      vec2 coord = vUv*vec2(.49,.122);
-      vec4 relief = texture2D(uField,coord);
-      vec4 split = texture2D(uField,coord*1.74+.16*relief.rg), fine = texture2D(uField,coord*5.3);
-      float ridge = smoothstep(.36,.66,split.g*.72+.28*fine.b);
-      float lichen = smoothstep(.60,.74,relief.r*.48+.28*split.b+.24*relief.g);
-      vec3 side = unit(cross(n,vec3(0.,1.,0.)) + vec3(1e-4));
-      n = unit(n + side*(fine.g-.5)*1.1 + side*(split.g-.5)*.9);
-      vec3 bark = mix(vec3(.020,.016,.013),vec3(.098,.083,.068),ridge)*(.7+.6*fine.r);
-      bark = mix(bark,vec3(.105,.118,.088),lichen*.6);
-      float moon = moonReach(p+uMoonWay*.16,.0022);
-      vec3 c = bark*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*(.35+.55*sat(vLight)) + lampsOn(p,n,.15));
-      float edge = 1.-abs(dot(n,v)); edge *= edge;
-      c += uMoonLight*moon*edge*max(dot(n,uMoonWay)+.25,0.)*.05*ridge;
+      vec3 c = barkLit(p,n,v,vUv,vLight);
     #endif
     gl_FragColor = vec4(haze(c,p),coverage);
     ${output}
@@ -111,7 +124,7 @@ const fragment = /* glsl */ `
 
 // Four scales on a single mipmapped sheet. Red holds the leaf fold, green
 // the age of the leaf, and blue the edge and central vein.
-function leafTexture() {
+export function leafTexture() {
   const canvas = document.createElement('canvas');
   const size = 512;
   canvas.width = canvas.height = size * 2;
@@ -186,7 +199,7 @@ function leafTexture() {
   return new THREE.CanvasTexture(canvas);
 }
 
-export function treeMaterial(uniforms: Valley['uniforms'], leaves: boolean) {
+export function treeMaterial(uniforms: Countryside, leaves: boolean) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     alphaToCoverage: leaves,

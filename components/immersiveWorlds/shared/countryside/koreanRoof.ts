@@ -1,5 +1,13 @@
 import * as THREE from 'three';
-import { KP_NOISE } from './kit';
+import { GLSL_NOISE } from '../render/glsl';
+
+// Guarded like the noise of the other Korean materials, so both may meet in one shader.
+const KP_NOISE = `
+#ifndef KP_NOISE
+#define KP_NOISE
+${GLSL_NOISE}
+#endif
+`;
 
 /*
  * A hip-and-gable (팔작) Korean roof, generated from its eave-distance profile:

@@ -5,7 +5,7 @@ import { stillSurface, type StillFinish } from './stillRoom';
 
 /*
  * Bedding that is really draped. A sheet of points, held together the way
- * cloth is, falls onto the mattress and the sleeper's legs once while the
+ * cloth is, falls onto the mattress and over its edges once while the
  * world loads, so it folds where cloth would, instead of where a formula says.
  */
 

@@ -11,12 +11,13 @@ import { createGorgeAir } from './waterfallMist';
 import { createNearFerns, createPlantMaps, createPlants } from './waterfallPlants';
 import { gorgeStone, type GorgeSurface } from './waterfallRock';
 import { createGorgeSky } from './waterfallSky';
+import { LAYERS, StillStone } from './waterfallStill';
 import { buildGorgeWall, buildValleyFloor, groundHeight, LIP, POOL_Y } from './waterfallTerrain';
 import { bakeWaterfallTextures } from './waterfallTextures';
 import type { WorldContent } from './types';
 
-// Seen by the viewer and the sun, left out of the pool's mirror.
-const NEAR_LAYER = 1;
+// Loose things of their own near the viewer; the engine's rays for touch pass them by.
+const NEAR_LAYER = LAYERS.near;
 const SUN_TOWARD = new THREE.Vector3(-12, 30, 17).normalize();
 // The valley breeze that carries spray and mist toward the outlet (m/s).
 const WIND = new THREE.Vector3(.14, 0, .18);
@@ -31,15 +32,17 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#bcd6e6');
   const camera = new THREE.PerspectiveCamera(56, 1, .06, 160);
-  camera.layers.enable(NEAR_LAYER);
+  camera.layers.enable(NEAR_LAYER); camera.layers.enable(LAYERS.view);
   const target = new THREE.Vector3(.7, 6.7, -21);
   const time = { value: 0 };
   const random = seeded(83111);
   const maps = createGorgeMaps(), textures = bakeWaterfallTextures(renderer);
-  const occluders: THREE.Object3D[] = [];
-  scene.add(createGorgeSky(time, SUN_TOWARD, maps));
+  const occluders: THREE.Object3D[] = [], rock: THREE.Mesh[] = [];
+  const sky = createGorgeSky(time, SUN_TOWARD, maps);
+  scene.add(sky.still, sky.view, sky.mirror);
 
-  scene.add(new THREE.HemisphereLight('#cfe6f7', '#7d8060', 2.0));
+  const heaven = new THREE.HemisphereLight('#cfe6f7', '#7d8060', 2.0);
+  scene.add(heaven);
   const sun = new THREE.DirectionalLight('#ffeccc', 6.4);
   sun.position.copy(SUN_TOWARD).multiplyScalar(45).add(new THREE.Vector3(0, 6, -12));
   sun.target.position.set(0, 6, -12);
@@ -91,7 +94,7 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
   const ground = new THREE.Mesh(floor.geometry, gorgeStone(surface, { key: 'floor', moss: 1.25, gravel: true }));
   ground.name = 'valley-floor'; ground.receiveShadow = true;
   scene.add(ground);
-  occluders.push(cliff, ground);
+  occluders.push(cliff, ground); rock.push(ground, cliff);
 
   const poolUniforms = waterfallPoolUniforms(textures, floor, flow);
   const pool = createPool(renderer, scene, {
@@ -100,13 +103,6 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
     surface: { fragmentShader: WATERFALL_POOL_FRAGMENT, uniforms: poolUniforms },
   });
   linkPoolMaps(poolUniforms, maps);
-
-  // The mirror needs shapes and light, not pores: it is drawn without the finest layers.
-  const mirror = pool.mesh.onBeforeRender;
-  pool.mesh.onBeforeRender = function (...args) {
-    surface.detail.value = 0;
-    try { mirror.apply(this, args); } finally { surface.detail.value = 1; }
-  };
 
   scene.add(falls.mesh);
   scene.add(createBoil(textures, flow, new THREE.Vector2(5.2, 2.6), .04));
@@ -174,33 +170,58 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
       });
       mesh.castShadow = mesh.receiveShadow = true; mesh.name = 'river-stones';
       mesh.computeBoundingSphere();
-      scene.add(mesh);
+      scene.add(mesh); rock.unshift(mesh);
       if (shape < 2) occluders.push(mesh);
-      if (shape > 4) mesh.layers.set(NEAR_LAYER);
     });
   }
 
   // Specks of pollen and fine spray turning slowly in the sun.
   lights(scene, time, 414, { center: [.8, 2.2, -9], spread: [5.5, 2.4, 9], count: 90, radius: .045, color: '#fff3d6', power: 1.1, drift: .7 }).layers.set(NEAR_LAYER);
 
-  // Near to far, so hidden stone is never shaded: the water comes before its bed, the sky last.
-  const order: Record<string, number> = { 'near-ferns': -6, 'botanical-detail': -6, 'river-stones': -5, 'deepwater-reflective-pool': -4, 'valley-floor': -3, 'gorge-plants': -2, 'rim-trunks': -2, 'gorge-wall': -1, 'gorge-sky': 0 };
+  const [x0, z0, x1, z1] = [.5 - 17.5, -6.5 - 21.5, .5 + 17.5, -6.5 + 21.5];
+  const still = new StillStone({
+    scene, camera, target, meshes: [...rock, plants.trunks], lights: [heaven, sun, bounce], view: plants.view, mirror: plants.mirror, readers: { view: sky.view.material, mirror: sky.mirror.material },
+    water: { y: POOL_Y, corners: [[x0, z0], [x1, z0], [x1, z1], [x0, z1]].map(([x, z]) => new THREE.Vector3(x, POOL_Y, z)), mirror: pool.mesh.getRenderTarget() },
+    onMirror(drawing) { surface.detail.value = drawing ? 0 : 1; },
+    onShadow() { plants.dropShadow(); },
+  });
+  // The mirror is drawn ahead of the view, not in the middle of it: a phone's GPU
+  // would otherwise have to put the half-finished view away and fetch it back.
+  const reflect = pool.mesh.onBeforeRender;
+  pool.mesh.onBeforeRender = () => {};
+  scene.onBeforeRender = (live, _scene, eye, into) => {
+    if (still.drawing) return;
+    if (eye !== camera) { still.reflect(eye); return; }
+    still.prepare(live, into as unknown as THREE.WebGLRenderTarget | null);
+    still.frameMirror(camera);
+    reflect.call(pool.mesh, live, scene, camera, pool.mesh.geometry, pool.mesh.material, null as unknown as THREE.Group);
+  };
+
+  // What hides most and costs least comes first, so little is shaded that is not seen; the sky fills what is left.
+  const order: Record<string, number> = { 'still-plate': -9, 'near-ferns': -8, 'botanical-detail': -8, 'still-stone': -7, 'gorge-plants': -6, 'mirrored-plants': -6, 'deepwater-reflective-pool': -5, 'still-sky': 0, 'gorge-sky': 0, 'mirrored-sky': 0 };
   scene.traverse(object => { if (object.name in order) object.renderOrder = order[object.name]; });
 
+  // Touch meets the full stone, which only the still pictures' eye sees.
+  const touch = new THREE.Raycaster(); touch.layers.enableAll();
   let lastTap = -100;
   return {
     scene, camera, target,
     post: { air: ['#a9c6d4', 20, 60, .22], exposure: .92, bloomStrength: .07, aoStrength: 1, aoRadius: .9, saturation: 1.1, contrast: 1.16, shadowTint: [.96, 1.0, 1.04], highlightTint: [1.03, 1.01, .97], vignette: .34, grain: .02 },
-    createVolume: () => createGorgeAir(maps, floor, flow, { top: LIP.y, half: LIP.half, lipZ: foot.z - 3.6 }),
+    createVolume: () => createGorgeAir(renderer, maps, floor, flow, { top: LIP.y, half: LIP.half, lipZ: foot.z - 3.6 }, billows.veils),
     prepare(live) { maps.draw(live); plantMaps.draw(live); },
-    // Without the marched air, denser billows stand in for it.
-    setPostActive(active) { billows.material.uniforms.uOpacity.value = active ? .05 : .13; },
+    // The marched air carries its own billows; without it, denser ones stand in the scene. The mirror always sees these.
+    setPostActive(active) {
+      billows.mesh.material.uniforms.uOpacity.value = active ? .05 : .13;
+      billows.mesh.layers.set(LAYERS.mirror);
+      if (!active) billows.mesh.layers.enable(LAYERS.view);
+    },
     update(now) { time.value = now; flow.surge.value = fallSurge(now); pool.update(now); },
     interact(ray, now) {
       if (now - lastTap < .55) return null;
       const hit = ray.intersectObject(pool.mesh, false)[0];
       if (!hit || hit.distance > 23 || Math.abs(hit.point.x) > 5.7 || hit.point.z < -18 || hit.point.z > 7.5) return null;
-      const obstruction = ray.intersectObjects(occluders, false)[0];
+      touch.set(ray.ray.origin, ray.ray.direction);
+      const obstruction = touch.intersectObjects(occluders, false)[0];
       if (obstruction && obstruction.distance < hit.distance - .03) return null;
       lastTap = now;
       pool.ripple(hit.point.x, hit.point.z, now);
@@ -217,7 +238,7 @@ export function createWaterfall(renderer: THREE.WebGLRenderer): WorldContent {
     },
     dispose() {
       scene.traverse(object => { if (object instanceof THREE.InstancedMesh) object.dispose(); });
-      pool.dispose(); textures.dispose(); maps.dispose(); plantMaps.dispose(); plants.dispose();
+      pool.dispose(); textures.dispose(); maps.dispose(); billows.veils.geometry.dispose(); plantMaps.dispose(); plants.dispose(); still.dispose();
     },
   };
 }

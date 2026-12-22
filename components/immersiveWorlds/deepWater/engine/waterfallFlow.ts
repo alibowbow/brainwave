@@ -426,6 +426,9 @@ varying vec2 vRot;
 varying float vAlpha;
 varying float vAge;
 varying vec3 vWorld;
+#ifdef IN_AIR
+varying vec4 vScreen;
+#endif
 float rnd(float n) { return fract(sin(n) * 43758.5453123); }
 void main() {
   float side = step(0.5, aKind);
@@ -451,6 +454,9 @@ void main() {
   vec3 world = c + (right * corner.x + up * corner.y) * radius;
   vQuad = corner; vAge = a; vWorld = world;
   gl_Position = projectionMatrix * viewMatrix * vec4(world, 1.0);
+  #ifdef IN_AIR
+  vScreen = vec4(gl_Position.xy * 0.5 + 0.5 * gl_Position.w, 0.0, gl_Position.w);
+  #endif
 }
 `;
 
@@ -461,6 +467,10 @@ uniform vec3 uSunColor;
 uniform vec3 uSkyColor;
 uniform float uWaterY;
 uniform float uOpacity;
+#ifdef IN_AIR
+uniform sampler2D tDepth;
+varying vec4 vScreen;
+#endif
 ${GLSL_FOG}
 varying vec2 vQuad;
 varying vec2 vRot;
@@ -469,6 +479,11 @@ varying float vAge;
 varying vec3 vWorld;
 void main() {
   vec2 q = vQuad;
+  if (dot(q, q) > 1.0) discard;
+  #ifdef IN_AIR
+  ivec2 seen = textureSize(tDepth, 0);
+  if (gl_FragCoord.z > texelFetch(tDepth, ivec2(vScreen.xy / vScreen.w * vec2(seen)), 0).x) discard;
+  #endif
   vec2 r = vec2(q.x * vRot.x - q.y * vRot.y, q.x * vRot.y + q.y * vRot.x);
   // Two puff shapes cross-fade as the billow ages, so its outline evolves.
   float a = texture2D(tPuff, r * 0.5 + 0.5).r;
@@ -484,19 +499,26 @@ void main() {
   float contact = smoothstep(0.0, 0.9, vWorld.y - uWaterY);
   float alpha = density * vAlpha * contact * uOpacity;
   if (alpha <= 0.002) discard;
+  #ifdef IN_AIR
+  gl_FragColor = vec4(applyHaze(color, vWorld) * alpha, alpha);
+  #else
   gl_FragColor = vec4(applyHaze(color, vWorld), alpha);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
+  #endif
 }
 `;
 
-/** Camera-facing billows rising from the plunge (and a few from the side seep). */
+/** Camera-facing billows rising from the plunge (and a few from the side falls).
+ * `mesh` stands in the scene; `veils` are the same billows drawn into the marched air. */
 export function createMist(counts: { plunge: number; side: number }, textures: WaterfallTextures, uniforms: FlowUniforms, random: () => number, waterY: number) {
   const total = counts.plunge + counts.side;
   const geometry = new THREE.InstancedBufferGeometry();
-  geometry.setAttribute('position', new THREE.Float32BufferAttribute([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0], 3));
-  geometry.setAttribute('corner', new THREE.Float32BufferAttribute([-1, -1, 1, -1, -1, 1, 1, 1], 2));
-  geometry.setIndex([0, 1, 2, 1, 3, 2]);
+  // Eight-sided cards hug the round puffs, so less empty air is drawn than with squares.
+  const corners = Array.from({ length: 8 }, (_, i) => [Math.cos((i + .5) * Math.PI / 4), Math.sin((i + .5) * Math.PI / 4)].map(value => value / Math.cos(Math.PI / 8))).flat();
+  geometry.setAttribute('position', new THREE.Float32BufferAttribute(new Float32Array(24), 3));
+  geometry.setAttribute('corner', new THREE.Float32BufferAttribute(corners, 2));
+  geometry.setIndex([1, 2, 3, 4, 5, 6].flatMap(i => [0, i, i + 1]));
   const seeds = new Float32Array(total * 4), kinds = new Float32Array(total);
   for (let i = 0; i < total; i++) {
     for (let j = 0; j < 4; j++) seeds[i * 4 + j] = random();
@@ -505,21 +527,29 @@ export function createMist(counts: { plunge: number; side: number }, textures: W
   geometry.setAttribute('aSeed', new THREE.InstancedBufferAttribute(seeds, 4));
   geometry.setAttribute('aKind', new THREE.InstancedBufferAttribute(kinds, 1));
   geometry.instanceCount = total;
-  const material = new THREE.ShaderMaterial({
-    name: 'WaterfallMist',
-    uniforms: {
-      uTime: uniforms.time, uSurge: uniforms.surge, uFoot: uniforms.foot, uSideFeet: uniforms.sideFeet, uWind: uniforms.wind,
-      tPuff: { value: textures.puff }, uToSun: uniforms.toSun, uSunColor: uniforms.sunColor, uSkyColor: uniforms.skyColor,
-      uWaterY: { value: waterY }, uOpacity: { value: .05 }, uFogColor: uniforms.fogColor, uFogDensity: uniforms.fogDensity,
-    },
-    vertexShader: MIST_VERTEX, fragmentShader: MIST_FRAGMENT,
-    transparent: true, depthWrite: false,
-  });
-  const mesh = new THREE.Mesh(geometry, material);
-  mesh.name = 'waterfall-mist';
-  mesh.frustumCulled = false;
-  mesh.renderOrder = 4;
-  return { mesh, material };
+  const billows = (name: string, opacity: number, extra: THREE.ShaderMaterialParameters) => {
+    const mesh = new THREE.Mesh(geometry, new THREE.ShaderMaterial({
+      name,
+      uniforms: {
+        uTime: uniforms.time, uSurge: uniforms.surge, uFoot: uniforms.foot, uSideFeet: uniforms.sideFeet, uWind: uniforms.wind,
+        tPuff: { value: textures.puff }, uToSun: uniforms.toSun, uSunColor: uniforms.sunColor, uSkyColor: uniforms.skyColor,
+        uWaterY: { value: waterY }, uOpacity: { value: opacity }, uFogColor: uniforms.fogColor, uFogDensity: uniforms.fogDensity,
+      },
+      vertexShader: MIST_VERTEX, fragmentShader: MIST_FRAGMENT,
+      transparent: true, depthWrite: false, ...extra,
+    }));
+    mesh.name = name; mesh.frustumCulled = false; mesh.renderOrder = 4;
+    return mesh;
+  };
+  return {
+    // Without the marched air, denser billows stand in for it.
+    mesh: billows('waterfall-mist', .13, {}),
+    // Behind the air in front of them: light added through what that air lets pass, then dimming what lies beyond.
+    veils: billows('waterfall-veils', .05, {
+      defines: { IN_AIR: '' }, depthTest: false, blending: THREE.CustomBlending, blendEquation: THREE.AddEquation,
+      blendSrc: THREE.DstAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
+    }),
+  };
 }
 
 const BOIL_VERTEX = /* glsl */ `

@@ -172,6 +172,9 @@ const LIGHT = /* glsl */ `
 }
 `;
 
+/** Still stone is kept with its distance from the eye in alpha (see waterfallStill). */
+export const KEEP_DISTANCE = (world: string) => `gl_FragColor.a = length(cameraPosition - ${world});`;
+
 const rgb = (c: THREE.ColorRepresentation) => { const color = new THREE.Color(c); return `vec3(${color.r.toFixed(4)}, ${color.g.toFixed(4)}, ${color.b.toFixed(4)})`; };
 
 export function gorgeStone(surface: GorgeSurface, options: GorgeStoneOptions) {
@@ -209,8 +212,9 @@ export function gorgeStone(surface: GorgeSurface, options: GorgeStoneOptions) {
       .replace('#include <color_fragment>', SURFACE)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = mix(mix(0.88, 0.3, stoneWet), 0.95, mossCover);')
       .replace('#include <normal_fragment_maps>', NORMAL)
-      .replace('#include <aomap_fragment>', LIGHT);
+      .replace('#include <aomap_fragment>', LIGHT)
+      .replace('#include <dithering_fragment>', KEEP_DISTANCE('vStoneWorld'));
   };
-  material.customProgramCacheKey = () => `gorge-stone-v3|${defines}`;
+  material.customProgramCacheKey = () => `gorge-stone-v4|${defines}`;
   return material;
 }

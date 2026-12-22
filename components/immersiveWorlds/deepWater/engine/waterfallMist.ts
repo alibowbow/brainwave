@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
-import type { GorgeMaps } from './waterfallBake';
+import { drawInto, type GorgeMaps } from './waterfallBake';
 import type { FlowUniforms } from './waterfallFlow';
 import { POOL_Y, type ValleyFloor } from './waterfallTerrain';
 
@@ -14,10 +14,31 @@ import { POOL_Y, type ValleyFloor } from './waterfallTerrain';
  *  - spray that wraps the falling water, billows from the plunge and leans with
  *    the breeze, marched finely inside a box around the falls.
  */
-const FRAGMENT = /* glsl */ `
-${VOLUME_PRELUDE}
+// Where the sun's rays through any air in view come down to the level of the water (metres, x and z).
+const SUN_AREA = `
+const vec2 SUN_FROM = vec2(-32.0, -80.0);
+const vec2 SUN_SPAN = vec2(82.0, 90.0);
+`;
+
+/** Sun reaching the water past the wall, broken by the trees along its edge. Nothing in it moves, so it is drawn once. */
+const SUNLIGHT = /* glsl */ `
+${SUN_AREA}
 uniform sampler2D tBed;
 uniform vec4 uBedBounds;
+uniform sampler2D tNoise;
+varying vec2 vUv;
+void main() {
+  vec2 q = SUN_FROM + vUv * SUN_SPAN;
+  float open = textureLod(tBed, clamp((q - uBedBounds.xy) / uBedBounds.zw, vec2(0.002), vec2(0.998)), 0.0).a;
+  vec4 crowns = textureLod(tNoise, q * vec2(0.045, 0.085), 0.0);
+  gl_FragColor = vec4(open * (0.12 + 0.88 * smoothstep(0.43, 0.58, crowns.r * 0.6 + crowns.b * 0.4)));
+}
+`;
+
+const FRAGMENT = /* glsl */ `
+${VOLUME_PRELUDE}
+${SUN_AREA}
+uniform sampler2D tSunlight;
 uniform sampler2D tNoise;
 uniform vec3 uToSun;
 uniform vec3 uSun;
@@ -28,12 +49,9 @@ uniform vec3 uWind;
 uniform float uSurge;
 uniform float uHaze;
 uniform float uSpray;
-/** Sun reaching this point past the wall, broken by the trees along its edge. */
 float sunAt(vec3 p) {
   vec2 q = p.xz - uToSun.xz * ((p.y - ${POOL_Y.toFixed(3)}) / uToSun.y);
-  float open = textureLod(tBed, clamp((q - uBedBounds.xy) / uBedBounds.zw, vec2(0.002), vec2(0.998)), 0.0).a;
-  vec4 crowns = textureLod(tNoise, q * vec2(0.045, 0.085), 0.0);
-  return open * (0.12 + 0.88 * smoothstep(0.43, 0.58, crowns.r * 0.6 + crowns.b * 0.4));
+  return textureLod(tSunlight, (q - SUN_FROM) / SUN_SPAN, 0.0).r;
 }
 float smoke(vec3 p) {
   float a = textureLod(tNoise, p.xy * vec2(0.105, 0.085) + p.z * 0.037, 0.0).r, b = textureLod(tNoise, p.zy * vec2(0.13, 0.10) + p.x * 0.041 + 0.4, 0.0).g;
@@ -100,16 +118,20 @@ void main() {
 }
 `;
 
-export function createGorgeAir(maps: GorgeMaps, floor: ValleyFloor, flow: FlowUniforms, fall: { top: number; half: number; lipZ: number }): VolumeEffect {
-  return {
-    material: new THREE.ShaderMaterial({
-      name: 'GorgeAir', vertexShader: FULLSCREEN_VERTEX, fragmentShader: FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false,
-      uniforms: {
-        tBed: { value: floor.bed }, uBedBounds: { value: floor.bounds }, tNoise: { value: maps.noise }, uToSun: flow.toSun,
-        uSun: { value: new THREE.Vector3(1.42, 1.34, 1.16) }, uSky: { value: new THREE.Vector3(.30, .40, .50) },
-        uFoot: flow.foot, uFall: { value: new THREE.Vector4(fall.top, fall.half, fall.lipZ, flow.foot.value.z) }, uWind: flow.wind, uSurge: flow.surge,
-        uHaze: { value: .0021 }, uSpray: { value: .27 },
-      },
-    }),
-  };
+/** `veils` are soft sheets of mist drawn into the air itself, at its resolution and behind its haze. */
+export function createGorgeAir(renderer: THREE.WebGLRenderer, maps: GorgeMaps, floor: ValleyFloor, flow: FlowUniforms, fall: { top: number; half: number; lipZ: number }, veils: THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>): VolumeEffect {
+  const sunlight = new THREE.WebGLRenderTarget(2048, 2048, { format: THREE.RedFormat, depthBuffer: false, generateMipmaps: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, colorSpace: THREE.NoColorSpace });
+  drawInto(renderer, sunlight, SUNLIGHT, { tBed: { value: floor.bed }, uBedBounds: { value: floor.bounds }, tNoise: { value: maps.noise } });
+  const material = new THREE.ShaderMaterial({
+    name: 'GorgeAir', vertexShader: FULLSCREEN_VERTEX, fragmentShader: FRAGMENT, depthTest: false, depthWrite: false, toneMapped: false,
+    uniforms: {
+      tSunlight: { value: sunlight.texture }, tNoise: { value: maps.noise }, uToSun: flow.toSun,
+      uSun: { value: new THREE.Vector3(1.42, 1.34, 1.16) }, uSky: { value: new THREE.Vector3(.30, .40, .50) },
+      uFoot: flow.foot, uFall: { value: new THREE.Vector4(fall.top, fall.half, fall.lipZ, flow.foot.value.z) }, uWind: flow.wind, uSurge: flow.surge,
+      uHaze: { value: .0021 }, uSpray: { value: .27 },
+    },
+  });
+  material.addEventListener('dispose', () => sunlight.dispose());
+  const inAir = new THREE.Scene(); inAir.add(veils);
+  return { material, veils: { scene: inAir, material: veils.material } };
 }

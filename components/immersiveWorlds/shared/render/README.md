@@ -5,7 +5,7 @@ console quality. Nothing here loads external models or textures.
 
 | Module | What it gives a world |
 |---|---|
-| `hdrPipeline.ts` | Half-float, multisampled scene target with depth; screen-space AO; an optional world-owned volume pass (god rays, mist) at half resolution with a depth-aware blur and upsample; Karis-weighted bloom pyramid; fitted ACES tone curve, split-tone grade, vignette, grain and dithering. Returns `null` without float colour buffers so the engine keeps its direct path. |
+| `hdrPipeline.ts` | Half-float, multisampled scene target with depth; screen-space AO; an optional world-owned volume pass (god rays, mist) at half resolution with a depth-aware blur and upsample, into which a world may blend soft sheets (`veils`); Karis-weighted bloom pyramid; fitted ACES tone curve, split-tone grade, vignette, grain and dithering. Returns `null` without float colour buffers so the engine keeps its direct path. |
 | `rockSurface.ts` | World-space stone for `MeshStandardMaterial`: mineral blotches, strata, stains, sparse fractures, wet band and drip streaks driving roughness, finite-difference bump, optional moving water caustics. |
 | `rockGeometry.ts` | Faceted, eroded boulders normalised to a unit box. |
 | `woodSurface.ts` | Sawn-timber grain (rings, figure, fibres, pores), optional shader-drawn boards, varnish clearcoat. |

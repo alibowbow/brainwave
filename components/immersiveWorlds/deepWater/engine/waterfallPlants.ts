@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { noise3, seeded } from '../../shared/render/noise';
+import { KEEP_DISTANCE } from './waterfallRock';
+import { LAYERS, type Crowd } from './waterfallStill';
 import { groundHeight, LIP, type GorgeWall } from './waterfallTerrain';
 
 /*
@@ -184,7 +186,7 @@ vec2 cardCell = vec2(mod(aCard.x, 2.0), floor(aCard.x * 0.5));
 vCardUv = (cardCell + uv) * 0.5;
 `;
 
-/** Plants for the whole gorge as one instanced draw. */
+/** Plants for the whole gorge, one instanced draw for each eye that sees them. */
 export function createPlants(wall: GorgeWall, maps: PlantMaps, time: { value: number }, toSun: THREE.Vector3) {
   const random = seeded(324912), cards: Card[] = [], up = new THREE.Vector3(0, 1, 0);
   const range = (a: number, b: number) => a + random() * (b - a);
@@ -265,21 +267,35 @@ export function createPlants(wall: GorgeWall, maps: PlantMaps, time: { value: nu
     else clump(at, up, size * 1.3, size, pick < .45 ? CELL.fern : CELL.grass, range(.72, 1.02), 3);
   }
 
-  const geometry = new THREE.PlaneGeometry(1, 1, 1, 2);
-  const data = new Float32Array(cards.length * 4), outward = new Float32Array(cards.length * 3);
   const material = new THREE.MeshStandardMaterial({ roughness: .72, metalness: 0, side: THREE.DoubleSide, alphaTest: .42 });
   material.alphaToCoverage = true;
-  const mesh = new THREE.InstancedMesh(geometry, material, cards.length), matrix = new THREE.Matrix4(), tint = new THREE.Color(), z = new THREE.Vector3();
-  cards.forEach((card, i) => {
-    z.crossVectors(card.right, card.up);
-    matrix.makeBasis(card.right.clone().multiplyScalar(card.size[0]), card.up.clone().multiplyScalar(card.size[1]), z).setPosition(card.at);
-    mesh.setMatrixAt(i, matrix);
-    tint.setRGB(1 + card.warm * .55, 1.04 + card.warm * .12, .86 - card.warm * .22).multiplyScalar(1.12);
-    mesh.setColorAt(i, tint);
-    data.set([card.cell, card.sway, card.shade, 0], i * 4); outward.set([card.outward.x, card.outward.y, card.outward.z], i * 3);
-  });
-  geometry.setAttribute('aCard', new THREE.InstancedBufferAttribute(data, 4));
-  geometry.setAttribute('aOutward', new THREE.InstancedBufferAttribute(outward, 3));
+  const matrix = new THREE.Matrix4(), tint = new THREE.Color(), z = new THREE.Vector3();
+  /** Cards as one instanced mesh; `arrange` thins and orders them for an eye. */
+  function crowd(name: string, layer: number) {
+    const geometry = new THREE.PlaneGeometry(1, 1, 1, 2), data = new THREE.InstancedBufferAttribute(new Float32Array(cards.length * 4), 4), outward = new THREE.InstancedBufferAttribute(new Float32Array(cards.length * 3), 3);
+    geometry.setAttribute('aCard', data); geometry.setAttribute('aOutward', outward);
+    const mesh = new THREE.InstancedMesh(geometry, material, cards.length);
+    mesh.name = name; mesh.layers.set(layer); mesh.frustumCulled = false; mesh.raycast = () => {};
+    const fill = (order: Card[]) => {
+      order.forEach((card, i) => {
+        z.crossVectors(card.right, card.up);
+        matrix.makeBasis(card.right.clone().multiplyScalar(card.size[0]), card.up.clone().multiplyScalar(card.size[1]), z).setPosition(card.at);
+        mesh.setMatrixAt(i, matrix);
+        tint.setRGB(1 + card.warm * .55, 1.04 + card.warm * .12, .86 - card.warm * .22).multiplyScalar(1.12);
+        mesh.setColorAt(i, tint);
+        data.setXYZW(i, card.cell, card.sway, card.shade, 0); outward.setXYZ(i, card.outward.x, card.outward.y, card.outward.z);
+      });
+      mesh.count = order.length;
+      for (const attribute of [mesh.instanceMatrix, mesh.instanceColor!, data, outward]) attribute.needsUpdate = true;
+    };
+    fill(cards);
+    const arrange: Crowd['arrange'] = (eye, sees) => {
+      // Nearest first, so a leaf behind another is never shaded. The wind moves a card less than its margin.
+      const near = new Map(cards.filter(card => sees(card.at, Math.hypot(card.size[0], card.size[1]) / 2 + .15)).map(card => [card, card.at.distanceToSquared(eye)]));
+      fill([...near.keys()].sort((a, b) => near.get(a)! - near.get(b)!));
+    };
+    return { mesh, arrange };
+  }
   const uniforms = { uWindTime: time, tPlant: { value: maps.color }, tPlantNormal: { value: maps.normal }, uPlantSun: { value: toSun.clone() } };
   const wind = (shader: THREE.WebGLProgramParametersWithUniforms) => {
     Object.assign(shader.uniforms, uniforms);
@@ -313,6 +329,8 @@ reflectedLight.directDiffuse *= vShade;
 reflectedLight.directDiffuse += reflectedLight.directDiffuse * vec3(0.55, 0.5, 0.1) * (1.0 - leaf.b);`);
   };
   material.customProgramCacheKey = () => 'gorge-plants-v2';
+  const view = crowd('gorge-plants', LAYERS.view), mirror = crowd('mirrored-plants', LAYERS.mirror), shadow = crowd('plant-shadows', LAYERS.shadow);
+  view.mesh.receiveShadow = mirror.mesh.receiveShadow = shadow.mesh.castShadow = true;
   const depth = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, side: THREE.DoubleSide, alphaTest: .42 });
   depth.onBeforeCompile = shader => {
     wind(shader);
@@ -322,19 +340,30 @@ reflectedLight.directDiffuse += reflectedLight.directDiffuse * vec3(0.55, 0.5, 0
       .replace('#include <map_fragment>', 'diffuseColor.a = texture2D(tPlant, vCardUv).a;');
   };
   depth.customProgramCacheKey = () => 'gorge-plants-depth-v1';
-  mesh.customDepthMaterial = depth;
-  mesh.castShadow = mesh.receiveShadow = true;
-  mesh.name = 'gorge-plants'; mesh.frustumCulled = false; mesh.raycast = () => {};
+  shadow.mesh.customDepthMaterial = depth;
 
   // Trunks: plain tapered posts, seen only between crowns.
-  const wood = new THREE.InstancedMesh(new THREE.CylinderGeometry(.55, 1, 1, 7, 1), new THREE.MeshStandardMaterial({ color: '#332d24', roughness: .95 }), trunks.length);
+  const bark = new THREE.MeshStandardMaterial({ color: '#332d24', roughness: .95 });
+  bark.onBeforeCompile = shader => {
+    shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkWorld;')
+      .replace('#include <project_vertex>', '#include <project_vertex>\nvBarkWorld = (modelMatrix * instanceMatrix * vec4(transformed, 1.0)).xyz;');
+    shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vBarkWorld;')
+      .replace('#include <dithering_fragment>', KEEP_DISTANCE('vBarkWorld'));
+  };
+  bark.customProgramCacheKey = () => 'gorge-bark-v1';
+  const wood = new THREE.InstancedMesh(new THREE.CylinderGeometry(.55, 1, 1, 7, 1), bark, trunks.length);
   trunks.forEach(({ base, top, radius }, i) => {
     const axis = top.clone().sub(base), length = axis.length();
     wood.setMatrixAt(i, matrix.compose(base.clone().lerp(top, .5), new THREE.Quaternion().setFromUnitVectors(up, axis.normalize()), new THREE.Vector3(radius, length, radius)));
   });
   wood.castShadow = true; wood.name = 'rim-trunks'; wood.frustumCulled = false; wood.raycast = () => {};
-  const group = new THREE.Group(); group.add(mesh, wood);
-  return { group, mesh, dispose() { depth.dispose(); } };
+  const group = new THREE.Group(); group.add(view.mesh, mirror.mesh, shadow.mesh, wood);
+  return {
+    group, trunks: wood, view, mirror,
+    /** The crowd that only casts the shadow is not needed once it is drawn. */
+    dropShadow() { shadow.mesh.removeFromParent(); shadow.mesh.geometry.dispose(); shadow.mesh.dispose(); },
+    dispose() { depth.dispose(); },
+  };
 }
 
 /** Ferns modelled leaflet by leaflet, for the ones within a few steps of the viewer. */

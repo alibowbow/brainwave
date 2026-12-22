@@ -42,6 +42,8 @@ export interface WoodSurfaceOptions {
   warp?: number;
   /** How unevenly the rings are spaced and coloured (default 0: regular). */
   uneven?: number;
+  /** Long fibres coarse enough to be seen from across a room (default 0). */
+  fibre?: number;
   /** Per-surface variation seed. */
   seed?: number;
   /** Shader-drawn boards: width across the grain, length along it, bevel width (metres). */
@@ -94,7 +96,8 @@ float wdStreak = bwNoise(vec3(wdQ.xy * 150.0, wdQ.z * 2.2)) * bwResolve(length(f
 float wdPore = smoothstep(0.62, 0.95, bwValue(vec3(wdQ.xy * 380.0, wdQ.z * 12.0))) * bwResolve(length(fwidth(wdQ)) * 380.0) * ${glslFloat(o.pores)};
 float wdTone = 0.9 + ${glslFloat(planks?.tone ?? 0.28)} * (${planks?.filtered ? 'wdShade' : 'wdBoard'} - 0.5) + 0.12 * bwFbm3(vec3(wdQ.xy * 0.9, wdQ.z * 0.15) + 1.3);
 vec3 wdColor = mix(diffuseColor.rgb * 1.16, ${latewood}, wdLate * ${glslFloat(o.figure)}) * wdTone * (0.94 + 0.08 * wdStreak);
-wdColor *= 1.0 - 0.4 * wdPore;
+${o.fibre ? `{ float wdAcross = length(fwidth(wdQ.xy)); wdColor *= 1.0 + ${glslFloat(o.fibre)} * (bwNoise(vec3(wdQ.xy * 34.0, wdQ.z * 0.8 + 3.0)) * bwResolve(wdAcross * 34.0) + 0.8 * bwNoise(vec3(wdQ.xy * 80.0, wdQ.z * 1.5 + 9.0)) * bwResolve(wdAcross * 80.0)); }
+` : ''}wdColor *= 1.0 - 0.4 * wdPore;
 wdColor *= mix(0.55, 1.0, wdSeam);
 float wdWear = smoothstep(0.3, 0.85, bwFbm3(vSurface * 1.1 + 4.0)) * ${glslFloat(o.wear)};
 wdColor = mix(wdColor, wdColor * 1.08 + 0.01, wdWear * 0.6);

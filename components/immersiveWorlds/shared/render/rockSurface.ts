@@ -57,6 +57,8 @@ export interface RockSurfaceOptions {
   chipDepth?: number;
   /** Broad planes struck off with a chisel, meeting in creases; their arrises worn pale, a rare hair crack (0..~1.5). */
   hewn?: number;
+  /** How strongly the fine grit stands in relief beside the broad form (default 1). */
+  grain?: number;
   /** Share of the hair cracks that `hewn` brings (0..1). */
   seams?: number;
   /** Unique key: each distinct option set compiles to its own program. */
@@ -119,7 +121,7 @@ float rockHewn(vec3 p) {
 ` : ''}float rockHeight(vec3 p) {
   float crack = rockCrackAt(p);
   float grit = bwNoise(p * 84.0) * bwResolve(${options.crisp ? 'sqrt(length(dFdx(p)) * length(dFdy(p)))' : 'length(fwidth(p))'} * 84.0);
-  return bwFbm3(p * 2.6) * .035 + bwNoise(p * 11.) * .006 + bwNoise(p * 37.) * .0018 + grit * .0009 - crack * .012${options.hewn ? ` + rockHewn(p) * ${f(0.052 * options.hewn)}` : ''};
+  return bwFbm3(p * 2.6) * .035 + ${options.grain ? `${f(options.grain)} * (bwNoise(p * 11.) * .006 + bwNoise(p * 37.) * .0018 + grit * .0009)` : 'bwNoise(p * 11.) * .006 + bwNoise(p * 37.) * .0018 + grit * .0009'} - crack * .012${options.hewn ? ` + rockHewn(p) * ${f(0.052 * options.hewn)}` : ''};
 }
 `)
       .replace('#include <color_fragment>', `#include <color_fragment>

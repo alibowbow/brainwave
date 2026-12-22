@@ -8,6 +8,7 @@ import { createBulbs, createEveningPane, createGarland, createSteam, createPouf,
 import { batchStatic, clothSheet, stoneBlock, withLocalFrame } from './geometry';
 import { captureRoomProbe, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
+import { createGrainWood, createWoodGrain, GRAIN_TAP } from './woodGrain';
 import { createStoneRelief, dressStone, layBricks } from './stoneRelief';
 import { createRockMaterial } from '../shared/render/rockSurface';
 import { createWoodMaterial } from '../shared/render/woodSurface';
@@ -84,67 +85,45 @@ export function createHearthWorld(): WorldBuild {
     sidePlaster.customProgramCacheKey = () => `${key()}|dusk`;
   }
   const ceilingPlaster = createPlasterMaterial('#a99a84', { key: 'hearth-ceiling', stains: 0.3 });
-  const floor = createWoodMaterial('#7d5739', { key: 'hearth-floor', axis: 'z', rings: 25, warp: 0.22, uneven: 1, figure: 0.66, pores: 0.28, fibre: 0.62, wear: 0.62, varnish: 0.8, roughness: 0.34, planks: { width: 0.20, length: 1.9, bevel: 0.005, tone: 0.72, filtered: true } });
+  const grain = createWoodGrain();
+  const floor = createGrainWood(grain, '#835b3b', { key: 'hearth-floor', axis: 'z', scale: 0.72, figure: 0.85, varnish: 0.7, roughness: 0.42, boards: { width: 0.17, length: 1.9, tone: 0.62 } });
   // Beams and posts: squared with an axe, so the grain runs out and drying has opened it.
   const timber = (key: string, along: 'xyz' | 'yxz') => patchSurface(new THREE.MeshStandardMaterial({ color: '#87705b', roughness: 0.84 }), {
-    key,
-    fragmentHeader: `
+    key, uniforms: { uWoodGrain: grain.uniform },
+    fragmentHeader: `${GRAIN_TAP}
 float tmV(vec3 q) { return q.y - q.z * 0.9; }
 float tmCheck(vec3 q) { return (1.0 - smoothstep(0.0, 0.045, abs(bwNoise(vec3(q.x * 0.55, tmV(q) * 8.0, 6.0))))) * smoothstep(-0.05, 0.30, bwNoise(vec3(q.x * 1.3, tmV(q) * 3.0, 9.0))); }`,
     color: `
 vec3 tmP = vSurface.${along};
-// A knot now and then pushes the grain aside.
-float tmCell = floor(tmP.x / 0.95), tmLuck = bwHash1(vec3(tmCell, 3.0, 5.0));
-vec2 tmKnot = vec2(tmP.x - (tmCell + 0.25 + 0.5 * bwHash1(vec3(tmCell, 7.0, 1.0))) * 0.95, mod(tmV(tmP), 0.34) - (0.17 + 0.16 * (bwHash1(vec3(tmCell, 9.0, 2.0)) - 0.5)));
-float tmNear = length(tmKnot * vec2(0.42, 1.0)), tmHeart = step(0.35, tmLuck) * (1.0 - smoothstep(0.012, 0.026, tmNear));
-float tmRing = tmV(tmP) * 27.0 + 5.2 * bwFbm3(vec3(tmP.x * 0.6, tmV(tmP) * 3.6, 1.0)) + 0.6 * bwNoise(vec3(tmP.x * 2.4, tmV(tmP) * 26.0, 2.0)) + step(0.35, tmLuck) * 2.6 * sign(tmKnot.y) * exp(-tmNear * tmNear * 420.0);
-float tmF = fract(tmRing), tmLate = mix(0.36, smoothstep(0.30, 0.86, tmF) * (1.0 - smoothstep(0.90, 1.0, tmF)), bwResolve(fwidth(tmRing) * 1.2));
+vec4 tmG = wgTap(vec2(tmP.x * 0.8, tmV(tmP) + 0.07 * tmP.x));
 vec3 tmN = abs(normalize(vSurfaceNormal)); float tmArris = 1.0 - smoothstep(0.80, 0.97, max(tmN.x, max(tmN.y, tmN.z)));
-diffuseColor.rgb *= mix(1.10, 0.70, tmLate) * (1.0 + 0.36 * bwFbm3(vec3(tmP.x * 0.9, tmP.yz * 5.0)) + 0.34 * bwNoise(vec3(tmP.x * 4.0, tmP.yz * 60.0)) + 0.18 * bwNoise(vec3(tmP.x * 9.0, tmP.yz * 130.0)));
-diffuseColor.rgb *= (1.0 + 0.34 * tmArris) * (1.0 - 0.80 * tmCheck(tmP)) * (1.0 - 0.62 * tmHeart);`,
-    relief: `vec3 q = p.${along}; return bwNoise(vec3(q.x * 5.5, tmV(q) * 8.0, 3.0)) * 0.0050 - tmCheck(q) * 0.0050 + bwNoise(vec3(q.x * 4.0, q.yz * 70.0)) * 0.0005;`,
+diffuseColor.rgb *= wgTone(tmG, 0.95, 0.34) * (1.0 + 0.36 * bwFbm3(vec3(tmP.x * 0.9, tmP.yz * 5.0)));
+diffuseColor.rgb *= (1.0 + 0.34 * tmArris) * (1.0 - 0.80 * tmCheck(tmP));`,
+    relief: `vec3 q = p.${along}; return bwNoise(vec3(q.x * 5.5, tmV(q) * 8.0, 3.0)) * 0.0050 - tmCheck(q) * 0.0050 + wgTap(vec2(q.x * 0.8, tmV(q) + 0.07 * q.x)).r * 0.0016;`,
   });
   const beam = timber('hearth-beam', 'xyz'), post = timber('hearth-post', 'yxz');
   // Mantel: a hewn oak beam with adze marks, running grain, knots and drying checks.
   const hewn = patchSurface(new THREE.MeshStandardMaterial({ color: '#84664c', roughness: 0.72 }), {
-    key: 'hearth-hewn',
-    fragmentHeader: `
-vec2 hewnGrain(vec3 p) {
-  float v = p.y - p.z * 0.9, knot = 9.0, bend = 0.0;
-  for (int i = 0; i < 6; i++) {
-    float k = float(i);
-    vec2 d = vec2((p.x + 1.93 - k * 0.76 - 0.21 * sin(k * 5.1)) * 0.42, v - 5.055 - 0.10 * sin(k * 2.3 + 0.6));
-    float r = length(d);
-    knot = min(knot, r); bend += 0.020 * sign(d.y) * exp(-r * r * 520.0);
-  }
-  float g = (v - bend) * 58.0 + 7.0 * bwFbm3(vec3(p.x * 0.42, v * 4.2, 1.0)) + 0.7 * bwNoise(vec3(p.x * 3.0, v * 30.0, 2.0));
-  return vec2(mix(knot * 330.0, g, smoothstep(0.013, 0.024, knot)), knot);
-}
+    key: 'hearth-hewn', uniforms: { uWoodGrain: grain.uniform },
+    fragmentHeader: `${GRAIN_TAP}
+// The grain runs out a little along the beam, as it does in anything squared by eye.
+vec2 hewnAt(vec3 p) { return vec2(p.x * 0.72 + 0.31, p.y - p.z * 0.9 + 0.075 * p.x); }
 float hewnAdze(vec3 p) { return bwNoise(vec3(p.x * 6.5, (p.y - p.z) * 9.0, 3.0)) * 0.0045 + bwNoise(vec3(p.x * 15.0, (p.y - p.z) * 14.0, 8.0)) * 0.0018; }
 float hewnCheck(vec3 p) { return (1.0 - smoothstep(0.0, 0.035, abs(bwNoise(vec3(p.x * 0.8, (p.y - p.z) * 11.0, 6.0))))) * smoothstep(0.0, 0.35, bwNoise(vec3(p.x * 1.7, (p.y - p.z) * 3.0, 9.0))); }`,
     color: `
-vec2 hwG = hewnGrain(vSurface);
-float hwF = fract(hwG.x), hwLate = smoothstep(0.35, 0.85, hwF) * (1.0 - smoothstep(0.90, 1.0, hwF));
-hwLate = mix(0.35, hwLate, bwResolve(fwidth(hwG.x) * 1.3));
-float hwKnot = 1.0 - smoothstep(0.010, 0.026, hwG.y), hwCheck = hewnCheck(vSurface);
+vec4 hwG = wgTap(hewnAt(vSurface));
+float hwCheck = hewnCheck(vSurface);
 float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0.0)) * 0.6 + 0.6 * bwFbm3(vSurface * 3.0));
-hwLate *= 0.30 + 1.1 * smoothstep(-0.45, 0.45, bwNoise(vec3(vSurface.x * 0.7, (vSurface.y - vSurface.z * 0.9) * 13.0, 15.0)));
-diffuseColor.rgb *= mix(1.10, 0.70, hwLate) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
-diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * vec3(0.42, 0.34, 0.30), hwKnot);
+diffuseColor.rgb *= wgTone(hwG, 1.0, 0.32) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
-// Fibres and open pores, as fine as the screen can show.
-float hwPx = sqrt(length(dFdx(vSurface)) * length(dFdy(vSurface)));
-float hwFibre = 0.7 * bwNoise(vec3(vSurface.x * 7.0, vSurface.yz * 120.0)) * bwResolve(hwPx * 120.0) + bwNoise(vec3(vSurface.x * 14.0, vSurface.yz * 260.0)) * bwResolve(hwPx * 260.0);
-float hwPore = smoothstep(0.16, 0.42, bwNoise(vec3(vSurface.x * 17.0, vSurface.yz * 170.0 + 7.0))) * bwResolve(hwPx * 170.0);
-diffuseColor.rgb *= (1.0 + 0.52 * hwFibre) * (1.0 - 0.46 * hwPore);
 diffuseColor.rgb *= 1.0 + 0.55 * exp(-pow((vSurface.y - 2.549) / 0.012, 2.0)) * smoothstep(0.30, 0.75, normalize(vSurfaceNormal).z) * (0.6 + 0.8 * bwNoise(vec3(vSurface.x * 6.0, 3.0, 8.0)));
 // Years of smoke have browned the underside, most of all over the fire.
 float hwUnder = smoothstep(0.35, 0.90, -normalize(vSurfaceNormal).y);
 float hwSmoke = 0.66 - 0.30 * smoothstep(0.4, 1.8, abs(vSurface.x)) + 0.30 * bwNoise(vec3(vSurface.x * 1.4, vSurface.z * 13.0, 4.0)) + 0.16 * bwNoise(vec3(vSurface.x * 5.0, vSurface.z * 46.0, 9.0));
 diffuseColor.rgb *= 1.0 - hwUnder * clamp(hwSmoke, 0.0, 0.92);
 diffuseColor.rgb *= 1.0 - 0.72 * smoothstep(0.15, 0.80, -normalize(vSurfaceNormal).y) * exp(-pow(max(abs(abs(vSurface.x) - 1.55) - 0.045, 0.0) / 0.055, 2.0));`,
-    relief: 'return 0.72 * hewnAdze(p) - hewnCheck(p) * 0.004 + bwNoise(vec3(p.x * 4.0, p.yz * 70.0)) * 0.0005;',
+    relief: 'return 0.72 * hewnAdze(p) - hewnCheck(p) * 0.004 + wgTap(hewnAt(p)).r * 0.0022;',
   });
   { // Waxed boards give the fire back as a broad, broken sheen, strongest where they are seen most flatly.
     const compile = floor.onBeforeCompile, key = floor.customProgramCacheKey.bind(floor);
@@ -154,46 +133,32 @@ diffuseColor.rgb *= 1.0 - 0.72 * smoothstep(0.15, 0.80, -normalize(vSurfaceNorma
 { vec3 flBack = reflect(normalize(vSurfaceWorld - cameraPosition), vec3(0.0, 1.0, 0.0));
   vec3 flHit = vSurfaceWorld + flBack * max((-3.4 - vSurfaceWorld.z) / min(flBack.z, -0.05), 0.0);
   float flSeen = exp(-pow(flHit.x / 2.3, 2.0) - pow((flHit.y - 0.7) / 1.1, 2.0)), flFlat = 0.10 + 0.90 * pow(1.0 - clamp(flBack.y, 0.0, 1.0), 3.0);
-  totalEmissiveRadiance += (0.35 * diffuseColor.rgb + vec3(0.030)) * vec3(1.0, 0.44, 0.15) * 0.85 * flSeen * flFlat * (0.45 + 0.75 * wdSeam) * (1.0 - 0.55 * wdWear) * (1.0 - 0.5 * wdLate); }`);
+  totalEmissiveRadiance += (0.35 * diffuseColor.rgb + vec3(0.030)) * vec3(1.0, 0.44, 0.15) * 0.85 * flSeen * flFlat * (0.20 + 0.90 * wgSeam) * (1.0 - 0.45 * wgWear) * (0.45 + 0.85 * wgG.a) * (1.0 - 0.7 * wgG.b); }`);
     };
     floor.customProgramCacheKey = () => `${key()}|sheen`;
   }
-  const oak = createWoodMaterial('#4c3322', { key: 'hearth-oak', axis: 'x', rings: 24, figure: 0.65, pores: 0.6, wear: 0.25, varnish: 0.3, roughness: 0.56 });
-  const oakAlongZ = createWoodMaterial('#4c3322', { key: 'hearth-oak-z', axis: 'z', rings: 24, figure: 0.65, pores: 0.6, wear: 0.25, varnish: 0.3, roughness: 0.56 });
-  const shelfOak = createWoodMaterial('#76523a', { key: 'hearth-shelf-oak', axis: 'x', rings: 24, figure: 0.65, pores: 0.6, wear: 0.4, varnish: 0.4, roughness: 0.5 });
+  const oak = createGrainWood(grain, '#553a27', { key: 'hearth-oak', axis: 'x', figure: 0.75, varnish: 0.3, roughness: 0.56 });
+  const oakAlongZ = createGrainWood(grain, '#553a27', { key: 'hearth-oak-z', axis: 'z', figure: 0.75, varnish: 0.3, roughness: 0.56 });
+  const shelfOak = createGrainWood(grain, '#845c41', { key: 'hearth-shelf-oak', axis: 'x', figure: 0.75, varnish: 0.4, roughness: 0.5 });
   const turned = createWoodMaterial('#5a3b26', { key: 'hearth-turned', axis: 'y', objectSpace: true, rings: 40, figure: 0.6, varnish: 0.45, roughness: 0.5 });
   // One slab of oiled walnut: uneven grain, no two bands alike.
   const mugAt = { value: new THREE.Vector2(1, 0) }, tableAt = { value: new THREE.Vector2(1, 0) }, bookAt = { value: new THREE.Vector3(1, 0, 0) };
-  const tabletop = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#9c6d4a', roughness: 0.52, clearcoat: 0.32, clearcoatRoughness: 0.38 }), {
-    key: 'hearth-tabletop', objectSpace: true, uniforms: { uMug: mugAt, uTable: tableAt, uBook: bookAt }, fragmentHeader: `uniform vec2 uMug, uTable; uniform vec3 uBook;
+  const tabletop = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#b27e57', roughness: 0.52, clearcoat: 0.32, clearcoatRoughness: 0.38 }), {
+    key: 'hearth-tabletop', objectSpace: true, uniforms: { uWoodGrain: grain.uniform, uMug: mugAt, uTable: tableAt, uBook: bookAt }, fragmentHeader: `${GRAIN_TAP}
+vec2 ttPlace(vec3 p) { float board = floor((p.z + 0.62) / 0.27); return vec2(p.x + 0.41 * board, p.z + 0.9 * (p.y - 0.655) + 0.137 * board * board) * 0.62; }
+uniform vec2 uMug, uTable; uniform vec3 uBook;
 float ttBook(vec2 at) { at -= uBook.xy; vec2 q = abs(vec2(cos(uBook.z) * at.x - sin(uBook.z) * at.y, sin(uBook.z) * at.x + cos(uBook.z) * at.y)) - vec2(0.114, 0.157); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }`,
     color: `
 vec3 ttP = vSurface;
 float ttPixel = max(sqrt(length(dFdx(ttP)) * length(dFdy(ttP))) * 1.15, 1e-5);
-// One flat-sawn board: rings crowd and open out, and run up to the edge and over it.
-float ttKnot = length((ttP.xz - vec2(-0.315, 0.085)) * vec2(0.72, 1.35));
-float ttV = ttP.z + 0.052 * bwFbm3(vec3(ttP.x * 1.5 + 7.0, ttP.z * 2.4, 7.0)) + 0.30 * ttP.x * ttP.x + 0.10 * (ttP.y - 0.655) + 0.030 * sign(ttP.z - 0.085) * exp(-ttKnot * ttKnot * 420.0) * smoothstep(0.0, 0.012, abs(ttP.z - 0.085));
-float ttZ = ttP.z + 0.010 * bwNoise(vec3(ttP.x * 2.4, ttP.z * 3.0, 4.0));
-float ttRing = ttV * 42.0 + 7.5 * bwFbm3(vec3(ttP.x * 0.45, ttV * 4.6, 7.0)) + 0.9 * bwNoise(vec3(ttP.x * 1.4, ttV * 21.0, 9.0));
-float ttStep = fwidth(ttRing), ttTurn = fract(ttRing), ttSharp = clamp(ttStep * 1.5, 0.07, 0.5);
-ttTurn = fract(ttRing + 0.10 * bwNoise(vec3(ttP.x * 21.0, ttZ * 210.0, 3.0)) * bwResolve(ttPixel * 210.0)); // its edge follows the fibres
-// Late wood darkens slowly and ends in a line, never one narrower than two pixels.
-float ttLate = smoothstep(0.15, 1.0 - ttSharp, ttTurn) * (1.0 - smoothstep(1.0 - ttSharp, 1.0, ttTurn));
-ttLate = mix(0.36, ttLate * ttLate * (0.66 + 0.46 * bwNoise(vec3(ttP.x * 0.9, ttV * 11.0, 13.0))), bwResolve(ttStep * 1.2));
+vec4 ttG = wgTap(ttPlace(ttP));
+float ttJoin = abs(fract((ttP.z + 0.62) / 0.27 + 0.5) - 0.5) * 0.27, ttBoard = bwHash1(vec3(floor((ttP.z + 0.62) / 0.27), 4.0, 2.0));
 // Round the edge the board shows its side: long quiet lines along x, close pores of end grain at its ends.
 float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y)), ttEnd = ttSide * smoothstep(0.45, 0.85, abs(normalize(vSurfaceNormal).x));
-float ttOver = 1.0 - pow(1.0 - ttSide, 14.0); // the figure has faded before the edge is fully turned
-ttLate = mix(ttLate, 0.40, 0.85 * smoothstep(0.425, 0.497, length(ttP.xz)));
-ttLate = mix(ttLate, 0.40 + 0.42 * bwNoise(vec3(ttP.xz * 2.2, ttP.y * 82.0)) + 0.26 * bwNoise(vec3(ttP.xz * 5.0, ttP.y * 190.0)) * bwResolve(ttPixel * 190.0), 0.94 * ttOver);
-float ttFibre = 0.24 * bwNoise(vec3(ttP.x * 8.0, ttZ * 90.0, 11.0)) * bwResolve(ttPixel * 90.0) + 0.70 * bwNoise(vec3(ttP.x * 12.0, ttZ * 220.0, 7.0)) * bwResolve(ttPixel * 220.0) + 0.50 * bwNoise(vec3(ttP.x * 22.0, ttZ * 440.0, 17.0)) * bwResolve(ttPixel * 440.0);
-ttOver = max(ttOver, smoothstep(0.425, 0.497, length(ttP.xz)));
-ttFibre *= 1.0 - 0.88 * ttOver;
-ttFibre += 0.35 * ttEnd * bwNoise(ttP * vec3(330.0, 380.0, 330.0)) * bwResolve(ttPixel * 330.0);
-// Figure: a faint shimmer lying across the grain.
-float ttFigure = bwNoise(vec3(ttP.x * 16.0 + 5.0 * ttV, ttV * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
-// Open pores: short dark flecks lying along the grain.
-float ttPore = smoothstep(0.10, 0.34, bwNoise(vec3(ttP.x * 44.0, ttZ * 430.0, 21.0))) * smoothstep(-0.35, 0.25, bwNoise(vec3(ttP.x * 4.0, ttZ * 40.0, 31.0))) * bwResolve(ttPixel * 330.0) * (1.0 - ttOver);
-diffuseColor.rgb *= mix(vec3(1.08, 1.05, 1.02), vec3(0.74, 0.66, 0.60), ttLate) * (1.0 + 0.56 * ttFibre + 0.26 * ttFigure * (1.0 - ttOver)) * (1.0 - 0.04 * ttPore) * (1.02 + 0.40 * bwFbm3(vec3(ttP.x * 1.2, ttV * 9.0, 3.0))) * (1.0 - 0.55 * (1.0 - smoothstep(0.004, 0.016, ttKnot)));
+// Late wood, fibres and open pores, all cut by the same plane.
+float ttLate = ttG.g, ttFibre = ttG.a - 0.5, ttPore = ttG.b, ttFigure = bwNoise(vec3(ttP.x * 16.0, ttP.z * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
+diffuseColor.rgb *= wgTone(ttG, 0.86 * (1.0 - 0.45 * ttSide) * (1.0 - 0.6 * ttEnd), 0.17 * (1.0 - 0.4 * ttSide)) * (0.90 + 0.20 * ttBoard) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.26 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
+diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(0.0004, 0.0008 + ttPixel, ttJoin)) * min(1.0, 0.0011 / ttPixel);
 // Soft contact under the saucer: the low fire grazes this top too flatly for a shadow map.
 // The mug stands before the fire: its soft shadow falls toward the viewer.
 vec2 ttAway = normalize(uMug - vec2(0.0, -3.3)), ttFrom = vSurfaceWorld.xz - uMug;
@@ -215,6 +180,23 @@ diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.
     { from: new THREE.Vector3(-1.75, 2.86, BREAST.front + 0.40), to: new THREE.Vector3(1.75, 2.86, BREAST.front + 0.40) },
     { from: new THREE.Vector3(-0.75, 0.42, BREAST.front + 0.85), to: new THREE.Vector3(0.75, 0.42, BREAST.front + 0.85) },
   ]);
+  // Lime plaster laid on by hand: the flats of the trowel at arm's length, the grain of the sand up close.
+  for (const [wall, plane, tilt] of [[plaster, 'xy', 'vec3(lwG, 0.0)'], [sidePlaster, 'zy', 'vec3(0.0, lwG.yx)']] as const) {
+    const compile = wall.onBeforeCompile, key = wall.customProgramCacheKey.bind(wall);
+    wall.onBeforeCompile = (shader, renderer) => {
+      compile.call(wall, shader, renderer);
+      shader.uniforms.uStoneTile = relief.uniforms.uStoneTile;
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nuniform sampler2D uStoneTile;')
+        .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+// Two readings turned against each other, so no repeat shows.
+const mat2 lwTurn = mat2(0.819, 0.574, -0.574, 0.819), lwBack = mat2(0.951, -0.309, 0.309, 0.951);
+vec4 lwBroad = texture2D(uStoneTile, lwBack * vSurface.${plane} / vec2(2.9, 2.2) + 0.2), lwSand = texture2D(uStoneTile, lwTurn * vSurface.${plane} / 0.83);
+vec2 lwG = 0.150 * ((lwBroad.xy * 2.0 - 1.0) * lwBack) + 0.085 * ((lwSand.xy * 2.0 - 1.0) * lwTurn);
+normal = normalize(normal - (viewMatrix * vec4(${tilt}, 0.0)).xyz);
+diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0.95, 1.01, smoothstep(0.1, 0.6, lwSand.z));`);
+    };
+    wall.customProgramCacheKey = () => `${key()}|lime`;
+  }
   const masonry = relief.material({ key: 'hearth-masonry', seeded: true });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
@@ -625,7 +607,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   };
   [[-2.35, -0.712], [-0.708, 0.788], [0.792, 2.14]].forEach(([a, b], i) => {
     // Soot and cinders have darkened the stone in front of the fire.
-    flags.push(tint(place(dressStone(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008, 0, 0.016, 0.02), 820 + i, { proud: 0.012, deep: 0.020, keep: true }), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
+    flags.push(tint(place(dressStone(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008, 0, 0.016, 0.02), 820 + i, { proud: 0.016, deep: 0.011, keep: true, clear: (x, y) => THREE.MathUtils.smoothstep((b - a) / 2 - Math.abs(x), 0.0, 0.10) * (0.2 + 0.8 * THREE.MathUtils.smoothstep(y, -0.045, 0.02)) }), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
   });
   add(mergeGeometries(flags, false)!, hearthStone).name = 'hearth-flags';
   // The bed the flags lie on, and the mortar that fills the joints between them.
@@ -1325,6 +1307,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       });
     },
     prepare(renderer) {
+      grain.prepare(renderer);
       relief.prepare(renderer, scene);
       // The room lights itself: capture its radiance once for reflections and bounce.
       // Without the table: its glazes would mirror the lamp straight into the capture,
@@ -1372,6 +1355,6 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       response = 1;
       return { type: 'ember', intensity: 0.2 };
     },
-    dispose() { probe?.dispose(); probe = null; relief.dispose(); },
+    dispose() { probe?.dispose(); probe = null; relief.dispose(); grain.dispose(); },
   };
 }

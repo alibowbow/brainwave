@@ -47,10 +47,14 @@ export interface RockSurfaceOptions {
   pitted?: number;
   /** Share of the sparse dark fractures (default 1): hair-thin ones break into dots on small stones. */
   cracks?: number;
+  /** Faces that run back from the plane `z` are only seen foreshortened: their grain is drawn out by `depth` (below 1) to match. */
+  receding?: { z: number; depth: number };
   /** Feature scale along z relative to the other axes (default 1): below 1 for faces only ever seen foreshortened. */
   depth?: number;
   /** Round pits, pale flecks and patches of tone on a slab seen at a low angle: drawn out along z so they read as round (0..1). */
   chips?: number;
+  /** How far the pits are drawn out along z (default 0.3, for a slab; 1 leaves them round). */
+  chipDepth?: number;
   /** Unique key: each distinct option set compiles to its own program. */
   key: string;
 }
@@ -103,7 +107,8 @@ float rockHeight(vec3 p) {
 }
 `)
       .replace('#include <color_fragment>', `#include <color_fragment>
-vec3 rockP = vRockWorld * ${options.depth ? `vec3(${f(o.scale)}, ${f(o.scale)}, ${f(o.scale * options.depth)})` : f(o.scale)};
+${options.receding ? `vec3 rockW = vec3(vRockWorld.xy, (vRockWorld.z - ${f(options.receding.z)}) * mix(${f(options.receding.depth)}, 1.0, smoothstep(0.20, 0.70, abs(normalize(vRockNormal).z))));` : 'vec3 rockW = vRockWorld;'}
+vec3 rockP = rockW * ${options.depth ? `vec3(${f(o.scale)}, ${f(o.scale)}, ${f(o.scale * options.depth)})` : f(o.scale)};
 float rockMacro = bwFbm3(rockP * 0.16 + 11.0);
 float rockMid = bwNoise(rockP * 0.9 + 4.0);
 float rockStrata = sin(rockP.y * 3.4 + bwFbm3(rockP * 0.22) * 5.0);
@@ -119,7 +124,7 @@ rockColor *= 1.0 - ${f(o.cavity)} * (0.35 * rockCrack + 0.22 * rockPit);
 ${options.pitted ? `float rockPixel = sqrt(length(dFdx(rockP)) * length(dFdy(rockP)));
 float rockHollow = 0.22 * smoothstep(0.10, -0.60, bwFbm3(rockP * 7.0)) + 0.62 * smoothstep(0.10, -0.60, 0.60 * bwNoise(rockP * 29.0) + 0.55 * bwNoise(BW_ROT * rockP * 53.0 + 3.0) * bwResolve(rockPixel * 53.0)) * bwResolve(rockPixel * 29.0) + 0.35 * bwNoise(rockP * 6.0 + 9.0);
 rockColor *= 1.0 - ${f(options.pitted)} * clamp(rockHollow, -0.3, 1.0);
-` : ''}${options.chips ? `vec3 chipAt = vRockWorld * vec3(1.0, 1.0, 0.30);
+` : ''}${options.chips ? `vec3 chipAt = rockW * vec3(1.0, 1.0, ${f(options.chipDepth ?? 0.3)});
 float chipSeen = bwResolve(length(dFdx(vRockWorld)) * 62.0);
 rockColor *= (1.0 + ${f(options.chips)} * 0.42 * bwFbm3(chipAt * 5.0 + 3.0)) * (1.0 - ${f(options.chips)} * chipSeen * (0.30 * smoothstep(0.05, 0.62, bwNoise(chipAt * 41.0 + 2.0) + 0.45 * bwNoise(chipAt * 97.0) + 0.55 * bwFbm3(chipAt * 9.0)) + 0.16 * smoothstep(0.0, 0.55, bwNoise(chipAt * 83.0 + 5.0)))) * (1.0 + ${f(options.chips)} * 0.20 * chipSeen * smoothstep(0.05, 0.60, bwNoise(chipAt * 71.0 + 9.0)));
 ` : ''}float rockAbove = vRockWorld.y - ${f(o.waterY)};

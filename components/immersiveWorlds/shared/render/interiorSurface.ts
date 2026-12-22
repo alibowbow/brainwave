@@ -214,3 +214,27 @@ diffuseColor.rgb = glColor;`,
     lights: o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim;' : undefined,
   });
 }
+
+/**
+ * Samples the normal of every lit material under `root` inside the covered part of each pixel.
+ * Where triangles are about as small as pixels, a normal taken at the pixel's centre is
+ * extrapolated past the edge and comes out as a string of dark or bright dots.
+ */
+export function steadyNormals(root: THREE.Object3D) {
+  const seen = new Set<THREE.Material>();
+  root.traverse(object => {
+    const held = (object as THREE.Mesh).material;
+    for (const material of Array.isArray(held) ? held : held ? [held] : []) {
+      if (seen.has(material) || !(material instanceof THREE.MeshStandardMaterial)) continue;
+      seen.add(material);
+      const previous = material.onBeforeCompile, base = material.customProgramCacheKey.bind(material);
+      const within = (chunk: string) => chunk.replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
+      material.onBeforeCompile = (shader, renderer) => {
+        previous.call(material, shader, renderer);
+        shader.vertexShader = shader.vertexShader.replace('#include <normal_pars_vertex>', within(THREE.ShaderChunk.normal_pars_vertex));
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', within(THREE.ShaderChunk.normal_pars_fragment));
+      };
+      material.customProgramCacheKey = () => `${base()}|bw-steady`;
+    }
+  });
+}

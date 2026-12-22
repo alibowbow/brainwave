@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { BOATS } from './boats';
 import { LIGHTHOUSE } from './buildings';
-import { CAMERA, cliffTop, coastDistance, farCoastX, fieldAt, headlandFall, headlandFrame, headlandPoint, SLOPE_RUN, seaDepth, shoreX, terrainHeight, woodsDensity } from './world';
+import { islandHeight } from './islands';
+import { CAMERA, CASTLE, cleared, cliffTop, coastDistance, farCoastX, fieldAt, headlandFall, headlandFrame, headlandPoint, HAMLETS, ISLANDS, SLOPE_RUN, seaDepth, shoreX, terrainHeight, WINDMILLS, woodsDensity } from './world';
 
 /** Whether the ground anywhere between the viewer and a point rises above the line of sight. */
 function inView(x: number, y: number, z: number) {
@@ -78,6 +79,29 @@ describe('seaside world', () => {
     // Its lantern, and the tower well down from it.
     expect(inView(x, ground + 40, z)).toBe(true);
     expect(inView(x, ground + 15, z)).toBe(true);
+  });
+
+  it('sets the landmarks where the viewer sees them', () => {
+    for (const { x, z } of [CASTLE, ...WINDMILLS, ...HAMLETS]) {
+      const ground = terrainHeight(x, z);
+      expect(coastDistance(x, z)).toBeLessThan(-60);
+      expect(inView(x, ground + 15, z)).toBe(true);
+    }
+    // The castle crowns its hill, and no trees grow through it or the mills.
+    for (const [dx, dz] of [[-90, 0], [90, 0], [0, -90], [0, 90]]) expect(terrainHeight(CASTLE.x + dx, CASTLE.z + dz)).toBeLessThan(terrainHeight(CASTLE.x, CASTLE.z));
+    for (const { x, z } of [CASTLE, ...WINDMILLS]) expect(cleared(x, z)).toBe(true);
+  });
+
+  it('stands the islands in open water, clear of the boats', () => {
+    ISLANDS.forEach((island, i) => {
+      expect(coastDistance(island.x, island.z)).toBeGreaterThan(island.radius);
+      expect(islandHeight(i, 0, 0)).toBeGreaterThan(island.height * 0.4);
+      expect(islandHeight(i, island.radius * 1.4, 0)).toBeLessThan(0);
+      for (const boat of BOATS) {
+        const nearest = Math.max(boat.x - boat.range, Math.min(boat.x + boat.range, island.x));
+        expect(Math.hypot(nearest - island.x, boat.z - island.z)).toBeGreaterThan(island.radius * 1.4);
+      }
+    });
   });
 
   it('gives the cliffs a level top and none elsewhere', () => {

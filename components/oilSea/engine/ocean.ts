@@ -82,25 +82,25 @@ export function createSeaBase(sunDirection: THREE.Vector3) {
         }
         float dist = cameraPosition.y / -dir.y;
         vec2 p = cameraPosition.xz + dir.xz * dist;
-        float d = coastDistance(p);
+        float d = min(coastDistance(p), islandDistance(p));
         float depth = seaDepth(d);
         vec2 across = vec2(SWELL_DIR.y, -SWELL_DIR.x);
         // Cobalt where it runs deep, azure, then turquoise and a milky
         // emerald over the shallows, each colour clear of the next.
         vec3 water = mix(vec3(0.05, 0.31, 0.68), vec3(0.05, 0.5, 0.8), exp(-depth / 17.0));
-        water = mix(water, vec3(0.16, 0.78, 0.8), exp(-depth / 6.5));
+        water = mix(water, vec3(0.18, 0.84, 0.87), exp(-depth / 6.5));
         // Broad patches where the bottom rises or the wind changes the colour.
         float tide = fbm3(vec2(dot(p, across) * 0.0035, dot(p, SWELL_DIR) * 0.0055) + 13.0);
-        water = mix(water, water * vec3(0.8, 1.16, 1.06) + vec3(0.0, 0.05, 0.03), smoothstep(0.48, 0.6, tide) * 0.6);
-        water = mix(water, water * vec3(0.9, 0.9, 1.0), smoothstep(0.42, 0.34, tide) * 0.6);
+        // (Only out where it is deep: the shallows stay one clear colour.)
+        float deep = smoothstep(5.0, 16.0, depth);
+        water = mix(water, water * vec3(0.8, 1.16, 1.06) + vec3(0.0, 0.05, 0.03), smoothstep(0.48, 0.6, tide) * 0.6 * deep);
+        water = mix(water, water * vec3(0.9, 0.9, 1.0), smoothstep(0.42, 0.34, tide) * 0.6 * deep);
         vec3 body = water;
         if (depth < 14.0) {
-          // Pale rippled sand under clear water, with weed and stones here and there.
+          // Clean pale sand under clear water, barely rippled.
           float ripples = sin(dot(p, vec2(0.52, 0.85)) * 1.7 + 3.0 * vnoise(p * 0.2));
-          vec3 sand = vec3(0.97, 0.98, 0.82) * (0.95 + 0.05 * ripples) * (0.94 + 0.12 * fbm3(p * 0.05 + 2.0));
-          float weed = smoothstep(0.56, 0.62, fbm3(p * 0.035 + 11.0)) * smoothstep(1.2, 3.0, depth);
-          sand = mix(sand, vec3(0.08, 0.56, 0.58), weed * 0.6);
-          body = mix(water, sand, exp(-depth * vec3(0.62, 0.16, 0.14)));
+          vec3 sand = vec3(0.9, 1.02, 0.97) * (0.985 + 0.015 * ripples);
+          body = mix(water, sand, exp(-depth * vec3(0.42, 0.16, 0.16)));
         }
         // The sky lies on the water where it is seen edge on, and far water sinks into the haze.
         float fresnel = 0.02 + 0.55 * pow(1.0 + dir.y, 7.0);
@@ -174,7 +174,9 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
   float chop = textureLod(tNoise, vec2(sea.x * 0.0052 + uTime * 0.004, sea.y * 0.017 - uTime * 0.034), blur - 5.3).g;
   float swell = bands * 0.55 + chop * 0.45 - 0.5;
   float open = smoothstep(6.0, 60.0, d);
-  col *= 1.0 + 0.62 * swell * clear * open;
+  // Over the shallows the swell only ever brightens the water, so the bottom stays clean.
+  float offshore = smoothstep(50.0, 260.0, d);
+  col *= 1.0 + 0.62 * mix(max(swell, 0.0) * 0.5, swell, offshore) * clear * open;
   col += vec3(0.06, 0.12, 0.07) * smoothstep(0.02, 0.2, swell) * clear * open;
   float stroke = smoothstep(0.54, 0.66, chop) * smoothstep(0.46, 0.62, bands);
   col = mix(col, vec3(0.5, 0.86, 0.98), stroke * 0.36 * clear * open * smoothstep(16.0, 4.0, fade));
@@ -195,7 +197,7 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
     // The surf under the farthest cliffs is finer than a pixel: leave it to the kept picture.
     float seen = smoothstep(26.0, 9.0, fade);
     float zone = smoothstep(330.0, 190.0, d) * seen;
-    float inner = smoothstep(80.0, 20.0, d);
+    float inner = smoothstep(80.0, 20.0, d) * seen;
     float progress = smoothstep(breakLine + 10.0, breakLine - 100.0, d);
     // The crests come in sets, and each breaks in stretches that spread along it.
     vec4 crest = textureLod(tNoise, vec2(along * 0.0016, wave * 0.137), 0.0);
@@ -208,7 +210,7 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
     float energy = 0.8 + 0.25 * uEnergy;
     float trail = broken * exp(-cycle / (0.07 + 0.3 * size)) * 1.05;
     float patches = smoothstep(0.4, 0.75, bands + 0.5 * (crest.r - 0.5));
-    float amount = max(trail, max(inner * 0.5, zone * 0.3) * patches) * energy;
+    float amount = max(trail, max(inner * 0.4, zone * 0.24) * patches) * energy;
     float sharp = 0.05 + 0.05 * smoothstep(0.3, 2.0, fade);
     float cut = 0.97 - 0.62 * amount;
     float there = smoothstep(0.03, 0.12, amount);
@@ -226,7 +228,8 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
     foamShade = smoothstep(cut - sharp, cut + sharp, thrown) * there;
     // Each wave's face stands up glassy and green, darkest at its foot.
     float face = smoothstep(-0.34, -0.03, behind) * smoothstep(0.01, -0.01, behind) * smoothstep(0.1, 0.5, size) * zone;
-    col = mix(col, mix(vec3(0.0, 0.46, 0.76), vec3(0.2, 0.9, 0.86), smoothstep(-0.2, -0.02, behind)), face * 0.6);
+    vec3 foot = mix(vec3(0.16, 0.76, 0.84), vec3(0.0, 0.46, 0.76), offshore);
+    col = mix(col, mix(foot, vec3(0.3, 0.95, 0.9), smoothstep(-0.2, -0.02, behind)), face * mix(0.35, 0.6, offshore));
     // The crest itself: a crisp white lip with a scalloped edge, thin where
     // the wave runs whole and thick where it breaks. It never drops below a pixel or two.
     float scallop = (web - 0.55) * 0.055 + (edge.g - 0.5) * 0.03;
@@ -244,7 +247,7 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
     if (shallow > 0.01) {
       float net1 = textureLod(tNoise, p * 0.014 + vec2(uTime * 0.006, uTime * 0.004), blur - 6.2).b;
       float net2 = textureLod(tNoise, p * 0.017 + vec2(-uTime * 0.005, uTime * 0.007) + 0.4, blur - 5.9).b;
-      col += vec3(0.3, 0.32, 0.22) * smoothstep(0.62, 0.95, min(net1, net2) + 0.1) * shallow;
+      col += vec3(0.08, 0.06, 0.05) * smoothstep(0.45, 1.05, min(net1, net2) + 0.1) * shallow;
     }
   } else {
     // A few soft whitecaps along the crests of the open sea.
@@ -256,8 +259,9 @@ vec3 movingSea(vec3 col, vec3 ray, vec4 field, float shadow) {
   float glint = smoothstep(0.5, 0.72, chop) * smoothstep(300.0, 1500.0, dist) * 0.16 * (1.0 - shadow);
 
   // Under a cloud the water goes deep blue and stops glinting.
-  col *= mix(vec3(1.0), vec3(0.7, 0.84, 0.95), shadow * (0.25 + 0.75 * clear));
-  col *= 1.0 - 0.2 * foamShade * (1.0 - foam);
+  col *= mix(vec3(1.0), vec3(0.7, 0.84, 0.95), shadow * (0.25 + 0.75 * clear) * mix(0.45, 1.0, offshore));
+  // The foam's own shadow, out on deep water only: over the pale bottom it would read as stains.
+  col *= 1.0 - 0.2 * foamShade * (1.0 - foam) * offshore;
   // White on top, pale blue in its hollows and on the side turned from the light.
   float hollow = smoothstep(0.7, 0.56, lace) * smoothstep(4.0, 1.0, fade);
   vec3 white = mix(vec3(1.0, 1.0, 0.985), vec3(0.6, 0.9, 1.0), max(hollow * 0.8, 0.5 * smoothstep(0.1, 0.5, foamShade - foam))) * mix(vec3(1.0), vec3(0.9, 0.96, 1.0), shadow);

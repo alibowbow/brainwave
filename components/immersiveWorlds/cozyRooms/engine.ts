@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
 import type { CozyWorldId, WorldBuild, WorldFactory } from './contracts';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
+import { renderScale } from '../shared/render/targets';
 
 let serial=0;
 const lifetime={created:0,disposed:0};
@@ -59,6 +60,7 @@ export class CozyEngine implements LiveSceneEngine {
       this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();this.world=this.factory();this.phases.factoryEnd=performance.now();
       this.gpu.phase='init';this.world.resize(this.aspect);this.rotation.copy(this.world.camera.quaternion);this.world.update(this.time,0);
       this.gpu.phase='post';this.preparePost(this.world);
+      if(this.world.settle){this.gpu.phase='settle';this.applySize();await this.settleFirst(this.world);if(this.dead||this.failure)return;}
       this.gpu.phase='initialized';this.phases.initEnd=performance.now();
     }catch(error){this.fail(error,false);throw error;}
   }
@@ -75,6 +77,29 @@ export class CozyEngine implements LiveSceneEngine {
     world.setPostActive?.(!!this.post);
     world.prepare?.(this.renderer);
     this.canvas.dataset.post=this.post?JSON.stringify(this.post.report):'direct';
+  }
+  /** Pixels the scene is rendered at before any thermal step down, which only resamples settled light. */
+  private settleStep(world:WorldBuild){
+    this.renderer.getDrawingBufferSize(this.rendererSize);
+    const {x,y}=this.rendererSize,scale=this.post?renderScale(x,y):1;
+    return world.settle!(this.renderer,Math.max(1,Math.round(x*scale)),Math.max(1,Math.round(y*scale)));
+  }
+  /** Works through a world's settled light in small batches, letting the page and the GPU breathe between them. */
+  private async settleFirst(world:WorldBuild){
+    for(let done=false;!done;){
+      done=this.settleStep(world);
+      const sync=this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync)throw new Error('Cozy GPU fenceSync returned null');
+      try{
+        this.gl.flush();
+        for(const started=performance.now();;){
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(this.dead||this.failure)return;
+          const status=this.gl.clientWaitSync(sync,0,0);
+          if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED)break;
+          if(status!==this.gl.TIMEOUT_EXPIRED||performance.now()-started>=120000)throw new Error('Cozy GPU settling did not complete');
+        }
+      }finally{this.gl.deleteSync(sync);}
+    }
   }
   setSize(width:number,height:number,dpr:number){
     if(this.dead||this.failure)return;
@@ -173,6 +198,7 @@ export class CozyEngine implements LiveSceneEngine {
     this.time+=delta;
     this.look.lerp(this.aim,delta===0?1:1-Math.exp(-delta*5));
     this.world.update(this.time,delta);
+    const settled=!this.world.settle||this.settleStep(this.world);
     this.world.camera.quaternion.copy(this.rotation).multiply(new THREE.Quaternion().setFromEuler(new THREE.Euler(this.look.y,this.look.x,0,'YXZ')));
     this.gpu.phase='render';this.gpu.submitted++;
     this.gpu.maxInFlight=Math.max(this.gpu.maxInFlight,this.gpu.submitted-this.gpu.completed);
@@ -196,6 +222,8 @@ export class CozyEngine implements LiveSceneEngine {
     }finally{this.submitting=false;}
     this.frames++;this.canvas.dataset.frames=String(this.frames);this.canvas.dataset.instance=String(this.instance);
     this.staticFrameCurrent=delta===0;this.gpu.phase='submitted';
+    // A new size settles over the next frames, at rest as well as in motion.
+    if(!settled)this.requestImage(!this.animating);
     this.schedulePoll();
   }
   private fail(error:unknown,notify=true){

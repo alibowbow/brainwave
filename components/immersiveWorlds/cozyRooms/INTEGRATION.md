@@ -68,3 +68,15 @@ Daylight: a strong warm key sun (8.4) against the sky's fill, so sunlit and shad
 ## Source / rights
 
 All meshes, GLSL and CanvasTexture maps are authored for this group. No generated-image service was used and no external scene assets were downloaded. The public asset folder is intentionally empty. Both requested JEV galleries were actually inspected; concrete adopted and rejected principles, observations and rights limitations are recorded in `REFERENCES.md`. Existing installed Three.js/React are reused under the repository dependency licenses.
+
+## Sleep Room: light worked out on the way in
+
+`sleepRoom.ts` and `sleep/` no longer light the room every frame. `sleep/stillRoom.ts` draws everything that never moves (walls, floor, bed, furniture, tabletop) into geometry pictures at four sub-pixel offsets, then adds about two hundred small soft lights to them, giving three half-float pictures of the resting view plus the margin the camera may turn: lamplight, night sky and moonlight. Each frame then draws those triangles bare and looks the colours up, so the lamp level, the curtain gap and passing cloud stay live numbers. The lake, branch, sheers, lampshade, steam and dust are ordinary live materials.
+
+- `WorldBuild.settle?(renderer, width, height)` is the engine hook for this. It does one slice of work per call and returns `true` when there is nothing left. The engine finishes it before `ready` and, after a resize, spends one slice per frame until it is done. Worlds without the hook are unaffected.
+- The pictures cost at most `PICTURE_LIMIT` pixels each, whatever the screen.
+- Without float render targets the same meshes fall back to three ordinary lights (`lightPlainly`).
+- Nothing that casts or receives the still light may move. A new moving object needs its own live material.
+- `sleep/plan.ts` holds the room's measurements; `sleep/cloth.ts` drapes the quilt and throw over the mattress and legs, and the result is kept for the life of the page.
+
+`qa/SLEEP_PREP_CRITERIA.md` lists what the scene is judged on and the latest scores. `qa/sleep-review.mjs [output] [view,view]` takes the pictures and the measurements, including one run with undefined shader maths made visible (`SLEEP_STRICT=1`).

@@ -26,7 +26,7 @@ const BED = { y: 0.115, z: -3.49, width: 1.6, depth: 0.86 };
 const LOGS: Firewood[] = [
   { radius: 0.112, from: [-0.462, 0.292, -3.315], to: [-0.100, 0.275, -3.80], sawn: true },
   { radius: 0.104, from: [0.478, 0.284, -3.330], to: [0.105, 0.270, -3.80], roll: 0.35, sawn: true },
-  { radius: 0.088, from: [-0.47, 0.474, -3.47], to: [0.40, 0.482, -3.62], roll: 0.9, splits: [[1.5, 0.4]] },
+  { radius: 0.088, from: [-0.47, 0.474, -3.47], to: [0.40, 0.482, -3.62], roll: 0.9 },
   { radius: 0.074, from: [-0.13, 0.755, -3.585], to: [0.51, 0.430, -3.43], roll: 0.4, splits: [[2.6, 0.92]] },
   // The backlog: it lies against the wall, half burnt, and closes the stack from behind.
   { radius: 0.098, from: [-0.50, 0.322, -3.850], to: [0.47, 0.306, -3.862], roll: 1.7 },
@@ -211,15 +211,16 @@ void main() {
   // Near the wood the flow is still ragged: feet of flame step sideways as they catch.
   x += 0.075 * broad(vec3(seed * 2.0 + p.x * 0.4, p.y * 0.9 - t * 0.16, 0.77)) * (1.0 - smoothstep(0.15, 0.75, p.y));
   // The burning stretch of wood wanders, so the foot of the fire never sits still.
-  float s = abs(x - 0.17 * broad(vec3(seed * 2.0, t * 0.085, 0.37))) / (halfWidth * (1.0 + 0.24 * broad(vec3(0.61, t * 0.08, seed))));
+  float middle = x - 0.17 * broad(vec3(seed * 2.0, t * 0.085, 0.37)), flankOf = 2.0 * smoothstep(-0.07, 0.07, middle) - 1.0;
+  float s = abs(middle) / (halfWidth * (1.0 + 0.24 * broad(vec3(0.61, t * 0.08, seed))));
   // Drawn in at the foot, where the draught feeds it, so no flame starts from a straight edge.
   float lick = 1.0 - step(0.8, tall); // the small flames in front of the billets
   s *= mix(1.17 + 0.32 * (1.0 - smoothstep(0.08, 0.40, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h) + 0.46 * smoothstep(0.26, 0.62, p.y),
     1.0 + 0.36 * (1.0 - smoothstep(0.10, 0.62, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.62 * smoothstep(0.02, 0.60, h), lick);
   // Its sides are never a wall: lobes of air climb along them and peel wisps away.
-  s += (1.0 - lick) * 0.52 * smoothstep(0.24, 0.85, s) * smoothstep(0.10, 0.36, p.y) * mid(vec3(seed * 3.0 + 0.31 * sign(x), rise * 1.02 - t * 0.33, seed + 0.53));
+  s += (1.0 - lick) * 0.52 * smoothstep(0.24, 0.85, s) * smoothstep(0.10, 0.36, p.y) * mid(vec3(seed * 3.0 + 0.31 * flankOf, rise * 1.02 - t * 0.33, seed + 0.53));
   // A flame is a drop, fullest a hand above the wood: where the great ones stand behind the billet they lean in.
-  s += (1.0 - lick) * 0.34 * (1.0 - smoothstep(0.22, 0.86, p.y + 0.22 * mid(vec3(seed * 5.0 + 0.27 * sign(x), t * 0.11, 0.83)))) * smoothstep(0.30, 0.90, s);
+  s += (1.0 - lick) * 0.34 * (1.0 - smoothstep(0.22, 0.86, p.y + 0.22 * mid(vec3(seed * 5.0 + 0.27 * flankOf, t * 0.11, 0.83)))) * smoothstep(0.30, 0.90, s);
   float fold = mix(1.0, 0.98, lick); // small flames carry smaller folds
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
@@ -244,10 +245,11 @@ void main() {
   body -= (1.0 - lick) * 0.62 * smoothstep(0.62, 0.10, reach) * (1.0 - smoothstep(0.50, 0.95, p.y));
   // The foot of the fire is several fires: each root burns by itself, with dark between.
   float low = (1.0 - lick) * (1.0 - smoothstep(0.36, 1.00, p.y));
-  float roots = mid(vec3(x * 1.75 + seed * 11.0, p.y * 0.22 - t * 0.050, seed + 0.66));
+  float bent = x + 0.075 * mid(vec3(seed * 3.0, p.y * 1.05 - t * 0.24, 0.91)); // no root stands up straight
+  float roots = mid(vec3(bent * 1.75 + seed * 11.0, p.y * 0.22 - t * 0.050, seed + 0.66));
   // Each narrows as it climbs: away from the heart of the fire nothing stands up like a wall.
   float lean = 1.6 * max(p.y - 0.18, 0.0) * (1.0 - smoothstep(0.80, 0.98, reach));
-  body -= 0.86 * low * smoothstep(-0.02, 0.40, roots + lean);
+  body -= 0.84 * low * smoothstep(-0.14, 0.50, roots + lean);
   // Seen from the room the great flames rise from behind the billets. Just over the wood the gas is thin and
   // dark orange, and burns up yellow a hand higher: no pale sheet ends in the wood's own outline.
   float rooted = 1.0;
@@ -274,7 +276,7 @@ void main() {
   heat = clamp(heat, 0.0, 1.0) * mix(0.10, 1.0, smoothstep(mix(0.02, -0.04, lick), mix(0.46, 0.13, lick), p.y + 0.10 * threads)) * mix(0.86, 1.0, smoothstep(0.55, 0.9, vSheet.w));
   heat = clamp(heat + lick * (0.17 * smoothstep(0.34, 0.80, depth) - 0.22 * (1.0 - smoothstep(0.05, 0.48, depth)) - 0.24 * smoothstep(0.30, 0.95, h)), 0.0, 1.0) * mix(1.0, 0.94, lick);
   heat *= mix(1.0, 0.58 + 0.42 * smoothstep(0.25, 0.75, reach), low); // starved at the sides, it burns red
-  heat *= 0.40 + 0.60 * rooted;
+  heat *= 0.55 + 0.45 * rooted;
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.180, 0.014), smoothstep(0.03, 0.34, heat));
   color = mix(color, vec3(1.0, 0.375, 0.050), smoothstep(0.32, 0.68, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.66, 1.0, heat));
@@ -299,7 +301,7 @@ void main() {
   opacity *= mix(1.0, (0.16 + 0.95 * strand * strand) * smoothstep(0.17, 0.50, p.y + 0.16 * threads + 0.10 * wisps), 0.92 * flank);
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
-  opacity *= 0.34 + 0.66 * rooted;
+  opacity *= rooted; // no veil of gas hangs there: the small tongues fill it
   // High up the cool skin of a tongue is all but clear: its tip has no outline.
   opacity *= mix(1.0, smoothstep(0.02, 0.30, heat + 0.10 * wisps), 0.72 * (1.0 - lick) * smoothstep(0.42, 0.85, h));
   // A sheet thins to nothing where it meets a billet, so no cut line shows on the wood.
@@ -332,6 +334,13 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [-0.17, -3.72, 0.421, 0.73, 2.04, 0.84],
   [0.17, -3.68, 0.733, 0.68, 1.90, 0.90],
   [0.02, -3.62, 0.287, 0.81, 1.78, 0.98],
+  // Two lesser fires at its sides, so it stands broad and uneven.
+  [-0.31, -3.78, 0.291, 0.50, 1.22, 0.88],
+  [0.35, -3.76, 0.867, 0.47, 1.10, 0.90],
+  // Tongues that rise from just behind the billets: the great flames have their roots in these.
+  [-0.22, -3.69, 0.377, 0.44, 0.74, 0.92, 0.42],
+  [0.10, -3.71, 0.569, 0.46, 0.78, 0.92, 0.40],
+  [0.14, -3.51, 0.713, 0.27, 0.52, 0.84, 0.43],
   // Licks that come round the front of the billets.
   // In the hollow of the stack, and climbing out of it round the billet across.
   [0.02, -3.66, 0.353, 0.36, 0.70, 0.86],
@@ -467,7 +476,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.84
   float wood = mix(bwNoise(vec3(p.x * 9.0, p.yz * 85.0)) * 0.0006 * fibreSeen, barkFissures(p) * 0.0013 + smoothstep(0.0, 0.40, blocks(p, 5.2, 9.0).x) * 0.0042 + bwNoise(p * 60.0) * 0.0007, smoothstep(0.15, 0.85, reliefBark));
   return mix(wood, bwNoise(BW_ROT * p * 40.0) * 0.0008 + smoothstep(0.0, 0.52, charBlocks(p).x) * 0.0031 + bwNoise(vec3(p.x * 9.0, p.yz * 90.0)) * 0.00012 * fibreSeen, reliefChar);`,
     // Last term: the flames behind catch the upper edges of the wood.
-    emissive: 'totalEmissiveRadiance = diffuseColor.rgb * vec3(1.0, 0.46, 0.17) * 0.78 * uFireHeat * fwBreath * fwSawn * (1.0 - fwChar) + emberGlow(fwChar * (0.62 * smoothstep(-0.45, 0.75, bwFbm3(vSurfaceWorld * 15.0 + 4.0) + 6.0 * (0.236 - vSurfaceWorld.y)) + 0.16 * fwCheck)) * 0.9 * uFireHeat * fwBreath * fwSawn * (0.55 + 0.45 * smoothstep(0.0, 0.30, fwBlock.x)) + vec3(1.0, 0.17, 0.016) * 1.0 * uFireHeat * fwBreath * step(8.4, fwP.x) * exp(-max(fwP.x - 8.935, 0.0) / 0.013) * smoothstep(-0.20, 0.35, bwNoise(fwP * 31.0)) + vec3(1.0, 0.125, 0.009) * 0.80 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.10 + 1.9 * exp(-fwBlock.z / sqrt(0.0196 + fwBlur * fwBlur)) * smoothstep(-0.25, 0.30, bwNoise(BW_ROT * fwP * 13.0 + 2.0))) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + mix(emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95, vec3(1.0, 0.150, 0.012) * uFireHeat * fwBreath * (0.30 + 0.62 * smoothstep(-0.30, 0.40, fwTone + 0.6 * bwNoise(BW_ROT * fwP * 17.0 + 4.0))) * clamp(fwHeat * 1.3, 0.0, 1.0), fwHigh) * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.50, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, mix(0.85, 2.0, smoothstep(0.50, 0.92, fwUnder)), fwHigh) * fwOpen + vec3(1.0, 0.24, 0.030) * 0.74 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 3.4) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
+    emissive: 'totalEmissiveRadiance = diffuseColor.rgb * vec3(1.0, 0.46, 0.17) * 0.78 * uFireHeat * fwBreath * fwSawn * (1.0 - fwChar) + emberGlow(fwChar * (0.62 * smoothstep(-0.45, 0.75, bwFbm3(vSurfaceWorld * 15.0 + 4.0) + 6.0 * (0.236 - vSurfaceWorld.y)) + 0.16 * fwCheck)) * 0.9 * uFireHeat * fwBreath * fwSawn * (0.55 + 0.45 * smoothstep(0.0, 0.30, fwBlock.x)) + vec3(1.0, 0.17, 0.016) * 1.0 * uFireHeat * fwBreath * step(8.4, fwP.x) * exp(-max(fwP.x - 8.935, 0.0) / 0.013) * smoothstep(-0.20, 0.35, bwNoise(fwP * 31.0)) + vec3(1.0, 0.125, 0.009) * 0.80 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.10 + 1.9 * exp(-fwBlock.z / sqrt(0.0196 + fwBlur * fwBlur)) * smoothstep(-0.25, 0.30, bwNoise(BW_ROT * fwP * 13.0 + 2.0))) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + mix(emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95, vec3(1.0, 0.150, 0.012) * uFireHeat * fwBreath * (0.30 + 0.62 * smoothstep(-0.30, 0.40, fwTone + 0.6 * bwNoise(BW_ROT * fwP * 17.0 + 4.0))) * clamp(fwHeat * 1.3, 0.0, 1.0), fwHigh) * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.50, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, mix(0.85, 2.0, smoothstep(0.50, 0.92, fwUnder)), fwHigh) * fwOpen + vec3(1.0, 0.24, 0.030) * 0.44 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 3.4) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
     lights: FLAME_FACING.replace('SHEEN', '0.015').replace('BILLET_FLOOR', '(0.12 + 0.10 * (1.0 - reliefChar) + 0.20 * billetEnd * (1.0 - 0.7 * reliefChar))'),
   });
   const compile = wood.onBeforeCompile;

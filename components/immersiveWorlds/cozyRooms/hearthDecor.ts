@@ -252,18 +252,18 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `precision highp sampler3D; uniform sampler3D uNoise; uniform float uTime; varying vec2 vUv;
       void main() {
-        vec2 p = vec2(vUv.x - 0.5, vUv.y); float t = uTime, a = 0.0;
+        vec2 p = vec2((vUv.x - 0.5) * 1.8, vUv.y); float t = uTime, a = 0.0;
         // Two strands wind about each other as one soft curl that widens and is gone.
         for (int i = 0; i < 2; i++) {
           float k = float(i), up = p.y;
           float drift = (texture(uNoise, vec3(0.2 + k * 0.31, up * 0.30 - t * 0.045, t * 0.012 + k * 0.17)).r - 0.5) * 1.05 * up
-            + 0.150 * sin(up * (6.4 + 1.1 * k) - t * (0.46 + 0.05 * k) + k * 1.5) * smoothstep(0.0, 0.5, up);
-          float off = p.x - (k - 0.5) * 0.075 * (1.0 - 0.3 * up) - drift, wide = 0.056 + 0.175 * up;
+            + 0.215 * sin(up * (7.4 + 1.3 * k) - t * (0.46 + 0.05 * k) + k * 1.5) * smoothstep(0.0, 0.30, up);
+          float off = p.x - (k - 0.5) * 0.075 * (1.0 - 0.3 * up) - drift, wide = 0.070 + 0.25 * up;
           float dense = texture(uNoise, vec3(off * 0.6 + k * 0.37, up * 0.36 - t * 0.066, 0.3 + t * 0.01)).g;
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
           a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
-        a *= 0.66 * smoothstep(0.5, 0.36, abs(p.x));
+        a *= 0.62 * smoothstep(0.88, 0.60, abs(p.x));
         gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

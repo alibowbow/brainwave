@@ -57,6 +57,8 @@ export interface RockSurfaceOptions {
   chipDepth?: number;
   /** Broad planes struck off with a chisel, meeting in creases; their arrises worn pale, a rare hair crack (0..~1.5). */
   hewn?: number;
+  /** Share of the hair cracks that `hewn` brings (0..1). */
+  seams?: number;
   /** Unique key: each distinct option set compiles to its own program. */
   key: string;
 }
@@ -150,7 +152,7 @@ rockColor *= (1.0 + ${f(options.chips)} * 0.42 * bwFbm3(chipAt * 5.0 + 3.0)) * (
   rockColor *= 1.0 + ${f(0.075 * options.hewn)} * dot(share, vec3(1.0, -0.15, -1.0)) / (share.x + share.y + share.z);
   // A hair crack in one stone out of several, never finer than the pixels.
   float line = abs(bwNoise(rockP * 0.72 + 21.0) + 0.10 * bwNoise(rockP * 5.0 + 2.0)), wide = 0.010 + 1.3 * fwidth(line);
-  rockColor *= 1.0 - ${f(0.55 * options.hewn)} * (0.010 / wide) * 1.6 * (1.0 - smoothstep(0.0, wide, line)) * smoothstep(0.10, 0.34, bwNoise(rockP * 0.42 + 33.0));
+  rockColor *= 1.0 - ${f(0.55 * options.hewn * (options.seams ?? 1))} * (0.010 / wide) * 1.6 * (1.0 - smoothstep(0.0, wide, line)) * smoothstep(0.10, 0.34, bwNoise(rockP * 0.42 + 33.0));
 }
 ` : ''}float rockAbove = vRockWorld.y - ${f(o.waterY)};
 float rockBand = 1.0 - smoothstep(0.0, ${f(o.wetBand)}, rockAbove + 0.12 * bwNoise(rockP * 1.7));

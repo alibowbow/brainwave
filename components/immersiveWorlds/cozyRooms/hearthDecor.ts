@@ -221,13 +221,18 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: `precision highp sampler3D; uniform sampler3D uNoise; uniform float uTime; varying vec2 vUv;
       void main() {
-        vec2 p = vec2(vUv.x - 0.5, vUv.y); float t = uTime;
-        p.x += (texture(uNoise, vec3(0.2, p.y * 0.28 - t * 0.045, t * 0.012)).r - 0.5) * 0.85 * p.y;
-        p.x += (texture(uNoise, vec3(p.x * 0.5, p.y * 0.5 - t * 0.085, 0.6)).g - 0.5) * 0.22 * p.y;
-        float body = exp(-pow(abs(p.x + 0.15 * sin(p.y * 8.5 - t * 0.5) * p.y) / (0.055 + 0.17 * p.y), 2.0) * 1.6);
-        float n = texture(uNoise, vec3(p.x * 0.9, p.y * 0.34 - t * 0.07, 0.3 + t * 0.01)).g;
-        float veil = 1.0 - smoothstep(0.02, 0.24, abs(n - 0.5));
-        float a = body * (0.06 + 0.94 * veil) * smoothstep(0.0, 0.10, p.y) * pow(1.0 - p.y, 1.9) * 0.29;
+        vec2 p = vec2(vUv.x - 0.5, vUv.y); float t = uTime, a = 0.0;
+        // Three wisps leave the surface apart, lean on one another, widen and are gone.
+        for (int i = 0; i < 3; i++) {
+          float k = float(i), up = p.y;
+          float drift = (texture(uNoise, vec3(0.2 + k * 0.31, up * 0.30 - t * 0.045, t * 0.012 + k * 0.17)).r - 0.5) * 1.05 * up
+            + 0.085 * sin(up * (7.0 + 1.7 * k) - t * (0.46 + 0.07 * k) + k * 2.1) * smoothstep(0.0, 0.5, up);
+          float off = p.x - (k - 1.0) * 0.17 * (1.0 - 0.45 * up) - drift, wide = 0.030 + 0.105 * up;
+          float dense = texture(uNoise, vec3(off * 0.6 + k * 0.37, up * 0.36 - t * 0.066, 0.3 + t * 0.01)).g;
+          float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
+          a += exp(-off * off / (wide * wide)) * smoothstep(0.34, 0.66, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
+        }
+        a *= 0.46 * smoothstep(0.5, 0.36, abs(p.x));
         gl_FragColor = vec4(vec3(0.62, 0.42, 0.27) * a, a * 0.25);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

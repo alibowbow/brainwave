@@ -222,7 +222,7 @@ diffuseColor.rgb *= (0.74 + 0.26 * smoothstep(0.02, 0.30, leSwell)) * (1.0 + 0.5
   const piping = new THREE.MeshStandardMaterial({ color: '#8a6748', roughness: 0.7 });
   // Hand-knotted wool: rosettes on a lattice of vines, inside a running-leaf border.
   const rug = createFabricMaterial('#7b3326', {
-    key: 'hearth-rug', weave: 'plain', threads: [240, 240], heather: 1, threadContrast: 0.9, fuzz: 1, depth: 0.0016, sheen: 0.42, sheenColor: '#d79a78', roughness: 0.97, lift: '0.0030 * rugLift + 0.0011 * rugNap',
+    key: 'hearth-rug', weave: 'plain', threads: [240, 240], heather: 1, threadContrast: 0.9, fuzz: 1, depth: 0.0016, sheen: 0.42, sheenColor: '#d79a78', roughness: 0.97, lift: '0.0034 * rugLift + 0.0008 * rugNap',
     patternHeader: `
 float rugLift = 0.0, rugNap = 0.0; // what stands proud of the ground, and the lie of the wool
 const vec3 RUG_MADDER = vec3(0.240, 0.066, 0.044), RUG_WINE = vec3(0.175, 0.032, 0.028), RUG_NAVY = vec3(0.030, 0.050, 0.085);
@@ -232,7 +232,7 @@ vec3 rugFlower(vec3 base, vec2 p, float size, float w, vec3 outer, vec3 inner) {
   float r = length(p) / size, a = atan(p.y, p.x); w /= size;
   float petals = 0.74 + 0.20 * cos(a * 8.0), ring = 0.47 + 0.09 * cos(a * 8.0 + 3.14159);
   base = mix(base, RUG_WINE, rugFill(r - petals - 0.12, w));
-  base = mix(base, outer, rugFill(r - petals, w)); rugLift = max(rugLift, rugFill(r - petals, w));
+  base = mix(base, outer, rugFill(r - petals, w)); rugLift = max(rugLift, rugFill(r - petals, 2.4 * w));
   base = mix(base, inner, rugFill(r - ring, w));
   base = mix(base, RUG_IVORY, rugFill(r - 0.22 - 0.03 * cos(a * 4.0), w));
   return mix(base, RUG_MADDER, rugFill(r - 0.11, w));
@@ -259,9 +259,9 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   // Vines run diagonally from flower to flower with a leaf either side.
   vec2 d = abs(cell);
   float vine = abs(d.y - d.x * 2.0 + 0.018 * sin(d.x * 60.0)) * 0.447;
-  fbBase = mix(fbBase, RUG_GOLD, rugFill(vine - 0.0055, w) * 0.85); rugLift = 0.8 * rugFill(vine - 0.0055, w);
+  fbBase = mix(fbBase, RUG_GOLD, rugFill(vine - 0.0055, w) * 0.85); rugLift = 0.8 * rugFill(vine - 0.0055, 2.0 * w);
   float leaves = min(rugLeaf(d, vec2(0.112, 0.176), 0.55, 0.040), rugLeaf(d, vec2(0.092, 0.236), 1.65, 0.040));
-  fbBase = mix(fbBase, RUG_SAGE, rugFill(leaves, w)); rugLift = max(rugLift, 0.8 * rugFill(leaves, w));
+  fbBase = mix(fbBase, RUG_SAGE, rugFill(leaves, w)); rugLift = max(rugLift, 0.8 * rugFill(leaves, 2.4 * w));
   float kind = mod(id.x + id.y * 2.0, 3.0);
   // Only whole flowers: none is cut by the border.
   vec2 at = rp - cell, room = min(at, size - at);
@@ -279,7 +279,7 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   edge = mix(edge, RUG_SAGE * 1.3, rugFill(rugLeaf(b2, vec2(0.0), 0.5, 0.040), w));
   fbBase = mix(edge, fbBase, smoothstep(0.330 - w, 0.330 + w, border));
   float lines = min(abs(border - 0.330), abs(border - 0.100)) - 0.013;
-  fbBase = mix(fbBase, RUG_IVORY, rugFill(lines, w)); rugLift = max(rugLift, rugFill(lines, w));
+  fbBase = mix(fbBase, RUG_IVORY, rugFill(lines, w)); rugLift = max(rugLift, rugFill(lines, 2.0 * w));
   fbBase = mix(fbBase, RUG_WINE, 1.0 - smoothstep(0.085 - w, 0.085 + w, border));
   // Walked paler and flatter toward the chairs, so the drawing never outshines the fire.
   fbBase = mix(fbBase, RUG_MADDER * 0.92, 0.40 * smoothstep(2.9, 0.9, fbUv.y) * smoothstep(0.330, 0.40, border));
@@ -913,10 +913,14 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     relief: 'return bwNoise(vec3(p.x * 40.0, p.y * 90.0, 1.0)) * 0.0004;',
   });
   add(place(new THREE.PlaneGeometry(paintW, paintH), paintX, paintY, -3.966), canvas, false);
-  for (const side of [-1, 1]) {
-    add(place(stoneBlock(paintW + 0.14, 0.07, 0.045, 610 + side, 0, 0.01), paintX, paintY + side * (paintH / 2 + 0.03), -3.965), oak);
-    add(place(stoneBlock(0.07, paintH + 0.02, 0.045, 612 + side, 0, 0.01), paintX + side * (paintW / 2 + 0.03), paintY, -3.965), oak);
-  }
+  const moulding = (outer: number, inner: number, depth: number, round: number) => {
+    const w = paintW / 2, h = paintH / 2, shape = new THREE.Shape(), hole = new THREE.Path();
+    shape.moveTo(-w - outer, -h - outer).lineTo(w + outer, -h - outer).lineTo(w + outer, h + outer).lineTo(-w - outer, h + outer).closePath();
+    hole.moveTo(-w - inner, -h - inner).lineTo(-w - inner, h + inner).lineTo(w + inner, h + inner).lineTo(w + inner, -h - inner).closePath();
+    shape.holes.push(hole);
+    return place(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: true, bevelSize: round, bevelThickness: round, bevelSegments: 5, curveSegments: 1 }), paintX, paintY, -3.985);
+  };
+  add(moulding(0.058, 0.022, 0.026, 0.011), oak); add(moulding(0.016, 0.004, 0.018, 0.006), oak);
 
   // --- Window onto the blue evening, left of the breast ----------------------------
   const win = { x: -3.34, y: 2.06, w: 1.02, h: 1.4 };
@@ -942,9 +946,9 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   add(place(new THREE.CylinderGeometry(0.013, 0.013, 1.525, 12), -3.4075, 2.95, -3.82, 0, 0, Math.PI / 2), brass);
   for (const x of [-4.17, -2.645]) add(place(new THREE.SphereGeometry(0.024, 18, 12), x, 2.95, -3.82), brass, false);
   // A little pale stoneware on the sill, against the evening.
-  add(place(thrown([[0, 0], [0.05, 0.004], [0.062, 0.04], [0.058, 0.1], [0.032, 0.135], [0.026, 0.17], [0.034, 0.18], [0.026, 0.18], [0.02, 0.16], [0, 0.15]], 64), win.x + 0.2, win.y - win.h / 2 - 0.063, -3.92), creamGlaze);
+  add(place(thrown([[0, 0], [0.05, 0.004], [0.062, 0.04], [0.058, 0.1], [0.032, 0.135], [0.026, 0.17], [0.034, 0.18], [0.026, 0.18], [0.02, 0.16], [0, 0.15]], 64), win.x - 0.17, win.y - win.h / 2 - 0.063, -3.92), creamGlaze);
   // Skylight reaches a little way in: a cool edge on the sill, curtains and log store.
-  const dusk = new THREE.PointLight('#a3b6e6', 0.30, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
+  const dusk = new THREE.PointLight('#a3b6e6', 0.46, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
 
   // --- Foreground: rug, pouf and side table ----------------------------------------
   const rugGeometry = clothSheet(90, 90, (u, v, target) => {
@@ -1057,7 +1061,7 @@ gdGold = max(gdGold, gildLine(abs(gdP.x) + abs(gdP.y + 0.03) - 0.006, 0.0135)) *
 float gdCloth = bwNoise(vSurface * 420.0) * bwResolve(length(fwidth(vSurface)) * 420.0);
 float gdSeen = bwResolve(length(fwidth(vSurface)) * 330.0) * smoothstep(0.975, 0.998, abs(vSurfaceNormal.y)), gdWeave = sin(vSurface.x * 1700.0 + 0.6 * bwNoise(vSurface * 60.0)) * sin(vSurface.z * 1700.0 + 0.6 * bwNoise(vSurface * 60.0 + 4.0)) * gdSeen;
 // Cloth lightens where hands have rubbed it, along the edges most.
-float gdRub = smoothstep(-0.010, 0.0, gildFrame(vSurface.xz, vec2(0.135, 0.185)) + 0.006 * bwNoise(vSurface * 45.0)) + 0.35 * smoothstep(0.05, 0.55, bwFbm3(vSurface * 13.0));
+float gdRub = smoothstep(-0.010, 0.0, gildFrame(vSurface.xz, vec2(0.135, 0.185)) + 0.006 * bwNoise(vSurface * 45.0)) + 0.08 * smoothstep(0.05, 0.55, bwFbm3(vSurface * 13.0));
 diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * gdRub) * (1.0 + 0.36 * gdWeave + 0.12 * gdCloth + 0.12 * bwNoise(vSurface * 19.0)), vec3(0.62, 0.40, 0.13), gdGold * (0.86 + 0.14 * gdWeave));`,
     height: 'gdWeave * 0.00010',
     roughness: 'roughnessFactor = mix(roughnessFactor, 0.38, gdGold);',
@@ -1081,7 +1085,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   readingLamp.shadow.autoUpdate = false; readingLamp.shadow.needsUpdate = true;
   scene.add(readingLamp, readingLamp.target);
   // Candles and bulbs together: a low, raking glow that finds the relief of the stone.
-  for (const x of [-0.98, 0.92]) { const glow = new THREE.PointLight('#ffc48a', 1.06, 0, 2); glow.position.set(x, 3.02, -2.60); scene.add(glow); }
+  for (const x of [-0.98, 0.92]) { const glow = new THREE.PointLight('#ffc48a', 1.10, 0, 2); glow.position.set(x, 2.96, -2.72); scene.add(glow); }
 
   batchStatic(scene);
 
@@ -1142,8 +1146,8 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       footrest.visible = footrestShade.visible = aspect >= 0.8;
       if (aspect < 0.8) { tableBook.position.set(-0.24, 0.655, 0.25); tableBook.rotation.y = -0.62; } else { tableBook.position.set(-0.075, 0.655, 0.215); tableBook.rotation.y = -0.2; }
       readingLamp.angle = aspect < 0.8 ? 0.78 : 0.50; readingLamp.intensity = aspect < 0.8 ? 12 : 16; readingLamp.position.set(aspect < 0.8 ? -2.55 : 1.35, 2.25, aspect < 0.8 ? 2.7 : 3.7); readingLamp.target.position.set(aspect < 0.8 ? 0.25 : 0.85, 0.5, aspect < 0.8 ? 0.4 : 1.0); readingLamp.target.updateMatrixWorld();
-      if (aspect < 0.8) { table.position.set(0.42, 0, 0.58); table.rotation.y = 0.45; legs.rotation.y = cup.rotation.y = 0; } else { table.position.set(1.12, 0, 0.20); table.rotation.y = 0.9; legs.rotation.y = -1.22; cup.rotation.y = -1.2; } // the mug stands clear of the bookcase
-      steam.scale.y = aspect < 0.8 ? 0.62 : 1; // on a phone it would reach across the coals
+      if (aspect < 0.8) { table.position.set(0.42, 0, 0.66); table.rotation.y = 0.45; legs.rotation.y = cup.rotation.y = 0; } else { table.position.set(1.12, 0, 0.20); table.rotation.y = 0.9; legs.rotation.y = -1.22; cup.rotation.y = -1.2; } // the mug stands clear of the bookcase
+      steam.scale.y = aspect < 0.8 ? 0.78 : 1; // on a phone it would reach across the coals
       mantelLeft.position.x = aspect < 0.8 ? 0.42 : 0; mantelRight.position.x = aspect < 0.8 ? -0.3 : 0;
       table.updateMatrixWorld(); { const at = cup.getWorldPosition(new THREE.Vector3()); mugAt.value.set(at.x, at.z); tableAt.value.set(table.position.x, table.position.z); }
       // Moved furniture needs its shadows redrawn once.

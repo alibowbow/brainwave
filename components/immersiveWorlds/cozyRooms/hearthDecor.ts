@@ -159,7 +159,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float fray = n2(vec2(dx * 26.0, q.y * 26.0) + seed);
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
-          if (tree > cover) snow = smoothstep(0.10, 0.18, whorl) * smoothstep(0.66, 0.50, whorl + 0.24 * (fray - 0.5)) * smoothstep(0.30, 0.55, fray + 0.25 * lot) * smoothstep(0.22, 0.45, far / max(spread, 0.02)) * 0.90;
+          if (tree > cover) snow = smoothstep(0.08, 0.24, whorl) * smoothstep(0.68, 0.44, whorl + 0.24 * (fray - 0.5)) * smoothstep(0.30, 0.55, fray + 0.25 * lot) * smoothstep(0.22, 0.45, far / max(spread, 0.02)) * 0.90;
           cover = max(cover, tree);
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
@@ -182,11 +182,11 @@ export function createEveningPane(width: number, height: number, time: { value: 
         color = mix(color, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
         color = mix(color, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((p.y - 0.105) * 14.0, 2.0)));
         stand = pines(p + vec2(0.13, 0.0), 19.0, 0.092, 8.0, 0.030);
-        color = mix(color, mix(vec3(0.052, 0.088, 0.162), vec3(0.215, 0.275, 0.385), stand.y * 0.90), stand.x * 0.90);
+        color = mix(color, mix(vec3(0.052, 0.088, 0.162), vec3(0.180, 0.238, 0.350), stand.y * 0.85), stand.x * 0.90);
         color = mix(color, vec3(0.150, 0.205, 0.315), stand.z);
         color = mix(color, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((p.y - 0.080) * 22.0, 2.0)));
         stand = pines(p + vec2(0.405, 0.0), 11.0, 0.062, 21.0, 0.010);
-        color = mix(color, mix(vec3(0.018, 0.034, 0.068), vec3(0.300, 0.360, 0.470), stand.y), stand.x * 0.97);
+        color = mix(color, mix(vec3(0.018, 0.034, 0.068), vec3(0.225, 0.285, 0.400), stand.y), stand.x * 0.97);
         color = mix(color, vec3(0.225, 0.285, 0.400) * (0.86 + 0.28 * n1(p.x * 9.0 + 4.0)), stand.z);
         // A few flakes drifting down, near and far.
         for (int k = 0; k < 3; k++) {
@@ -222,15 +222,15 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
     fragmentShader: `precision highp sampler3D; uniform sampler3D uNoise; uniform float uTime; varying vec2 vUv;
       void main() {
         vec2 p = vec2(vUv.x - 0.5, vUv.y); float t = uTime, a = 0.0;
-        // Three wisps leave the surface apart, lean on one another, widen and are gone.
-        for (int i = 0; i < 3; i++) {
+        // Two strands wind about each other as one soft curl that widens and is gone.
+        for (int i = 0; i < 2; i++) {
           float k = float(i), up = p.y;
           float drift = (texture(uNoise, vec3(0.2 + k * 0.31, up * 0.30 - t * 0.045, t * 0.012 + k * 0.17)).r - 0.5) * 1.05 * up
-            + 0.085 * sin(up * (7.0 + 1.7 * k) - t * (0.46 + 0.07 * k) + k * 2.1) * smoothstep(0.0, 0.5, up);
-          float off = p.x - (k - 1.0) * 0.17 * (1.0 - 0.45 * up) - drift, wide = 0.030 + 0.105 * up;
+            + 0.115 * sin(up * (6.4 + 1.1 * k) - t * (0.46 + 0.05 * k) + k * 1.5) * smoothstep(0.0, 0.5, up);
+          float off = p.x - (k - 0.5) * 0.11 * (1.0 - 0.45 * up) - drift, wide = 0.042 + 0.150 * up;
           float dense = texture(uNoise, vec3(off * 0.6 + k * 0.37, up * 0.36 - t * 0.066, 0.3 + t * 0.01)).g;
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
-          a += exp(-off * off / (wide * wide)) * smoothstep(0.34, 0.66, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
+          a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
         a *= 0.46 * smoothstep(0.5, 0.36, abs(p.x));
         gl_FragColor = vec4(vec3(0.56, 0.36, 0.22) * a, a * 0.18);

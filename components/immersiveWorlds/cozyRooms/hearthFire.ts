@@ -18,15 +18,16 @@ import { fireFlicker } from './fireDetail';
  */
 
 type Triple = [number, number, number];
-interface Firewood { radius: number; /** Axis end points. */ from: Triple; to: Triple; roll?: number; /** Split faces: outward angle and distance as a share of the radius. */ splits?: Array<[number, number]> }
+interface Firewood { radius: number; /** Axis end points. */ from: Triple; to: Triple; roll?: number; /** Split faces: outward angle and distance as a share of the radius. */ splits?: Array<[number, number]>; /** The end at `from` was sawn: a clean round face. */ sawn?: boolean }
 
 const BED = { y: 0.115, z: -3.49, width: 1.6, depth: 0.86 };
-// Two billets on the coals, two laid across them: every one rests on another.
+// Two billets lie in the coals with their sawn ends toward the room, meeting behind;
+// two more are laid across them, so there is a glowing hollow at the heart of the stack.
 const LOGS: Firewood[] = [
-  { radius: 0.118, from: [-0.56, 0.3, -3.76], to: [0.68, 0.315, -3.83] },
-  { radius: 0.104, from: [-0.575, 0.287, -3.4], to: [0.495, 0.237, -3.52], roll: 0.35, splits: [[-0.9, 0.62]] },
-  { radius: 0.088, from: [-0.49, 0.468, -3.45], to: [0.285, 0.525, -3.748], roll: 0.9, splits: [[1.5, 0.4]] },
-  { radius: 0.074, from: [-0.14, 0.745, -3.585], to: [0.5, 0.425, -3.42], roll: 0.4, splits: [[2.6, 0.92]] },
+  { radius: 0.112, from: [-0.462, 0.292, -3.315], to: [-0.100, 0.275, -3.80], sawn: true },
+  { radius: 0.104, from: [0.478, 0.284, -3.330], to: [0.105, 0.270, -3.80], roll: 0.35, sawn: true },
+  { radius: 0.088, from: [-0.47, 0.474, -3.47], to: [0.40, 0.482, -3.62], roll: 0.9, splits: [[1.5, 0.4]] },
+  { radius: 0.074, from: [-0.13, 0.755, -3.585], to: [0.51, 0.430, -3.43], roll: 0.4, splits: [[2.6, 0.92]] },
 ];
 const axisOf = (log: Firewood) => new THREE.Vector3(...log.to).sub(new THREE.Vector3(...log.from));
 
@@ -54,9 +55,10 @@ function firewood(log: Firewood, index: number) {
     return [r, bark] as const;
   };
   // Ends gnawed by the fire: unevenly rounded, more on the burnt billets than on the fresh one.
-  const burnt = (a: number, x: number) => 1 - (index ? 0.30 : 0.16) * Math.exp(-((length / 2 - Math.abs(x)) / (index ? 0.038 : 0.026))) * (0.75 + 0.55 * noise3(Math.cos(a) * 1.7 + s, Math.sign(x) * 3, Math.sin(a) * 1.7));
+  const clean = (end: number) => log.sawn && end < 0 ? 0.16 : 1;
+  const burnt = (a: number, x: number) => 1 - clean(x) * (index ? 0.30 : 0.16) * Math.exp(-((length / 2 - Math.abs(x)) / (index ? 0.038 : 0.026))) * (0.75 + 0.55 * noise3(Math.cos(a) * 1.7 + s, Math.sign(x) * 3, Math.sin(a) * 1.7));
   // Broken, not sawn, ends: each rim runs in and out as it goes round.
-  const torn = (a: number, end: number) => 0.026 * noise3(Math.cos(a) * 1.3 + s, end * 4, Math.sin(a) * 1.3) + 0.008 * noise3(Math.cos(a) * 6 + s, end * 4, Math.sin(a) * 6);
+  const torn = (a: number, end: number) => clean(end) * 0.026 * noise3(Math.cos(a) * 1.3 + s, end * 4, Math.sin(a) * 1.3) + clean(end) * 0.008 * noise3(Math.cos(a) * 6 + s, end * 4, Math.sin(a) * 6);
   const push = (x: number, a: number, r: number, bark: number, end: number) => {
     const bend = Math.sin((x / length + 0.5) * Math.PI) * log.radius * 0.14;
     positions.push(x, Math.cos(a) * r + bend, Math.sin(a) * r);
@@ -219,6 +221,7 @@ void main() {
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.03 + 0.30 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
   // Small flames neither match in height nor keep in step.
   top *= mix(1.0, 0.38 + 0.70 * smoothstep(-0.40, 0.50, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
+  top *= mix(1.0, 0.34 + 0.92 * pow(ridge(mid(vec3(x * 1.9 + seed * 9.0, p.y * 0.35 - t * 0.09, seed + 0.2))), 3.5), lick);
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
@@ -254,7 +257,7 @@ void main() {
   float streams = smoothstep(0.42, 0.92, 1.0 - abs(mid(vec3(x * 1.45 + seed * 2.3, rise * 0.16 - t * 0.12, seed + 0.27))));
   float opacity = cover * mix(0.04, 1.0, root * root) * mix(streams, 1.0, max(lick, smoothstep(0.16, 0.52, p.y)));
   // A sheet thins to nothing where it meets a billet, so no cut line shows on the wood.
-  float fray = 0.055 + 0.13 * smoothstep(-0.35, 0.45, threads + 0.5 * wisps), veil = 0.27 + 0.50 * smoothstep(0.45, 0.95, streams) + 0.22 * lick;
+  float fray = 0.055 + 0.13 * smoothstep(-0.35, 0.45, threads + 0.5 * wisps), veil = 0.27 + 0.50 * smoothstep(0.45, 0.95, streams) + 0.45 * lick;
   for (int i = 0; i < 4; i++) {
     vec3 along = uLogEnd[i] - uLogStart[i].xyz, off = vPlace - uLogStart[i].xyz;
     float share = clamp(dot(off, along) / dot(along, along), 0.0, 1.0);
@@ -279,11 +282,14 @@ void main() {
 
 /** Back to front: x, z, seed, half-width, height, brightness. */
 const SHEETS: Array<[number, number, number, number, number, number]> = [
-  [-0.05, -3.88, 0.137, 0.83, 1.66, 0.84],
-  [-0.20, -3.72, 0.421, 0.66, 1.84, 0.84],
-  [0.18, -3.68, 0.733, 0.56, 1.68, 0.90],
-  [0.0, -3.62, 0.287, 0.77, 1.48, 0.98],
+  [-0.04, -3.88, 0.137, 0.89, 1.76, 0.84],
+  [-0.20, -3.72, 0.421, 0.71, 1.93, 0.84],
+  [0.17, -3.68, 0.733, 0.61, 1.78, 0.90],
+  [0.0, -3.62, 0.287, 0.82, 1.66, 0.98],
   // Licks that come round the front of the billets.
+  // In the hollow of the stack, and climbing out of it round the billet across.
+  [0.02, -3.66, 0.353, 0.36, 0.70, 0.86],
+  [0.0, -3.42, 0.527, 0.40, 0.78, 0.80],
   [0.12, -3.27, 0.911, 0.42, 0.47, 0.70],
   [-0.22, -3.23, 0.613, 0.36, 0.40, 0.66],
   [-0.12, -3.25, 0.189, 0.62, 0.33, 0.60],
@@ -345,6 +351,14 @@ vec3 fwColor = mix(vec3(0.062, 0.042, 0.030), vec3(0.128, 0.094, 0.070), 0.25 + 
 fwColor = mix(fwColor, vec3(0.200, 0.175, 0.150), 0.30 * fwLift) * (1.0 - 0.50 * fwFurrow);
 fwColor = mix(vec3(0.215, 0.130, 0.074) * (0.78 + 0.42 * fwFibre + 0.16 * bwNoise(fwP * 9.0)), fwColor, fwBark);
 fwColor = mix(fwColor, vec3(0.115, 0.076, 0.050) * (0.46 + 0.62 * fwRing), fwEnd);
+// The two lower billets show the saw's clean face, checked from the pith and paler toward the bark.
+float fwSawn = fwEnd * step(fwP.x, 4.2), fwRim = fwRadius / 0.108 + 0.10 * bwNoise(fwP * 26.0), fwTurn = atan(fwP.z, fwP.y);
+float fwYears = 0.5 + 0.5 * sin((length(fwP.yz - vec2(0.012, -0.008)) + 0.0035 * bwNoise(fwP * 30.0)) * 620.0);
+// Hair checks run out from the pith, a few long and the rest short.
+float fwSpoke = fwTurn * 1.114 + 0.16 * bwNoise(fwP * 34.0), fwRay = floor(fwSpoke), fwOff = abs(fract(fwSpoke) - 0.5 - 0.5 * (bwHash1(vec3(fwRay, floor(fwP.x), 3.0)) - 0.5)) / 1.114 * fwRadius;
+float fwLong = 0.35 + 0.55 * bwHash1(vec3(fwRay, floor(fwP.x), 8.0)), fwFine = length(fwidth(fwP)) * 0.6;
+float fwCheck = fwEnd * (1.0 - smoothstep(0.0006, 0.0022 + fwFine, fwOff)) * smoothstep(0.02, 0.10, fwRim) * smoothstep(fwLong + 0.10, fwLong, fwRim);
+fwColor = mix(fwColor, mix(vec3(0.225, 0.125, 0.066), vec3(0.40, 0.255, 0.148), smoothstep(0.10, 0.70, fwRim + 0.18 * bwNoise(fwP * 18.0))) * mix(0.88, 0.52 + 0.56 * fwYears, bwResolve(length(fwidth(fwP)) * 100.0)) * (0.88 + 0.3 * bwNoise(fwP * 60.0) + 0.24 * bwFbm3(fwP * 12.0)) * (1.0 - 0.72 * fwCheck), fwSawn);
 // Where it meets the coals and the flames it is charcoal, then a skin of ash.
 float fwLow = 1.0 - smoothstep(0.20, 0.44, vSurfaceWorld.y + 0.05 * bwNoise(vSurfaceWorld * 8.0));
 float fwReach = abs(vSurfaceWorld.x) + 0.14 * bwFbm3(vSurfaceWorld * 5.0);
@@ -357,6 +371,8 @@ float fwUpper = step(8.4, fwP.x) * (1.0 - smoothstep(0.02, 0.40, fwP.x - 9.3 + 0
 // So is the far end of the billet behind it, and every face that looks down into the coals.
 float fwStub = smoothstep(6.36, 6.52, fwP.x) * step(fwP.x, 7.4), fwFacing = step(5.4, fwP.x) * step(fwP.x, 7.4) * smoothstep(0.40, 0.78, fwUnder + 0.16 * bwFbm3(vSurfaceWorld * 9.0)) * (1.0 - smoothstep(0.30, 0.62, fwReach));
 fwChar = smoothstep(0.25, 0.72, fwChar + 0.62 * fwUpper + 0.8 * fwStub + 0.55 * fwFacing);
+// Fire eats into the sawn face from its rim, deepest where it lies in the coals.
+fwChar = mix(fwChar, smoothstep(0.52, 1.02, fwRim + 3.4 * max(0.0, 0.295 - vSurfaceWorld.y) + 0.34 * bwFbm3(vSurfaceWorld * 12.0)), fwSawn);
 vec3 fwBlock = charBlocks(fwP);
 // Cracks narrower than a pixel dim and widen instead of breaking into dots.
 float fwBlur = length(fwidth(fwP)) * 14.0, fwCrackSeen = 0.17 / (0.17 + fwBlur);
@@ -377,7 +393,7 @@ float fwDeep = (1.0 - smoothstep(0.14, 0.53, vSurfaceWorld.y - 0.09 * fwPool)) *
 vec3 fwTo = (vSurfaceWorld - vec3(0.04, 0.44, -3.60)) * vec3(1.0, 1.25, 1.0);
 float fwCore = 1.10 * exp(-dot(fwTo, fwTo) * 8.5) * smoothstep(0.10, 0.75, fwUnder) * (0.70 + 1.0 * fwPool) * smoothstep(0.36, 0.42, vSurfaceWorld.y);
 // Deep in the stack, where billet meets billet, the wood glows right through its crust.
-float fwNest = exp(-dot(fwTo * vec3(0.62, 1.7, 1.0), fwTo * vec3(0.62, 1.7, 1.0)) * 11.0) * smoothstep(0.42, 0.88, fwUnder) * (0.62 + 0.9 * fwPool + 0.35 * fwTone);
+float fwNest = exp(-dot(fwTo * vec3(0.62, 1.7, 1.0), fwTo * vec3(0.62, 1.7, 1.0)) * 11.0) * smoothstep(0.42, 0.88, fwUnder) * clamp(0.42 + 1.7 * fwPool + 0.35 * fwTone, 0.0, 1.5);
 float fwHeat = fwChar * uFireHeat * fwBreath * clamp(fwDeep * fwDeep * (1.06 + 0.46 * fwPool) + 0.46 * fwUnder * fwDeep + fwCore + fwUpper * (0.40 + 0.60 * smoothstep(0.30, 0.90, fwUnder)) * (0.70 + 1.1 * fwPool), 0.0, 1.0);
 // The glow sits down in the gaps and spills onto the flanks of the hottest blocks.
 float fwGap = mix(0.040, 0.22, fwHeat * fwHeat), fwGapSeen = sqrt(fwGap * fwGap + fwBlur * fwBlur);
@@ -395,7 +411,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
   float wood = mix(bwNoise(vec3(p.x * 9.0, p.yz * 85.0)) * 0.0006 * fibreSeen, barkFissures(p) * 0.0013 + smoothstep(0.0, 0.40, blocks(p, 5.2, 9.0).x) * 0.0042 + bwNoise(p * 60.0) * 0.0007, smoothstep(0.15, 0.85, reliefBark));
   return mix(wood, bwNoise(BW_ROT * p * 40.0) * 0.0008 + smoothstep(0.0, 0.52, charBlocks(p).x) * 0.0031 + bwNoise(vec3(p.x * 9.0, p.yz * 90.0)) * 0.0003 * fibreSeen, reliefChar);`,
     // Last term: the flames behind catch the upper edges of the wood.
-    emissive: 'totalEmissiveRadiance = vec3(1.0, 0.24, 0.028) * 1.5 * uFireHeat * fwBreath * step(8.4, fwP.x) * exp(-max(fwP.x - 8.935, 0.0) / 0.013) * smoothstep(-0.20, 0.35, bwNoise(fwP * 31.0)) + vec3(1.0, 0.125, 0.009) * 0.80 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.10 + 1.9 * exp(-fwBlock.z / sqrt(0.0196 + fwBlur * fwBlur)) * smoothstep(-0.25, 0.30, bwNoise(BW_ROT * fwP * 13.0 + 2.0))) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95 * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.56, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, 1.55, fwHigh) * fwOpen + vec3(1.0, 0.20, 0.022) * 0.34 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 7.0) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
+    emissive: 'totalEmissiveRadiance = diffuseColor.rgb * vec3(1.0, 0.46, 0.17) * 0.78 * uFireHeat * fwBreath * fwSawn * (1.0 - fwChar) + vec3(1.0, 0.24, 0.028) * 1.5 * uFireHeat * fwBreath * step(8.4, fwP.x) * exp(-max(fwP.x - 8.935, 0.0) / 0.013) * smoothstep(-0.20, 0.35, bwNoise(fwP * 31.0)) + vec3(1.0, 0.125, 0.009) * 0.80 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.10 + 1.9 * exp(-fwBlock.z / sqrt(0.0196 + fwBlur * fwBlur)) * smoothstep(-0.25, 0.30, bwNoise(BW_ROT * fwP * 13.0 + 2.0))) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95 * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.56, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, 1.55, fwHigh) * fwOpen + vec3(1.0, 0.20, 0.022) * 0.34 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 7.0) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
     lights: FLAME_FACING.replace('SHEEN', '0.015').replace('BILLET_FLOOR', '(0.07 + 0.10 * (1.0 - reliefChar) + 0.20 * billetEnd * (1.0 - 0.7 * reliefChar))'),
   });
   const compile = wood.onBeforeCompile;
@@ -430,7 +446,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
       const cut = i % 3 === 0 ? 0.80 : 0.46, w = (0.74 / facet) * cut + 1 - cut + fbm3(px * 1.4 + i, py * 1.4, pz * 1.4, 3) * (0.62 - 0.44 * cut) - 0.16 * Math.abs(noise3(px * 2.6 + i, py * 2.6, pz * 2.6));
       p.setXYZ(k, px * w, py * w, pz * w);
     }
-    const mound = (1 - reach * reach) * (0.132 + 0.034 * noise3(x * 4.2, 3.1, z * 4.2)) * (0.20 + 0.80 * THREE.MathUtils.smoothstep(back, 0, 0.30));
+    const mound = (1 - reach * reach) * (0.132 + 0.034 * noise3(x * 4.2, 3.1, z * 4.2)) * (0.20 + 0.80 * THREE.MathUtils.smoothstep(back, 0, 0.30)) * (1 - 0.75 * THREE.MathUtils.smoothstep(Math.abs(across), 0.46, 0.76));
     if (r > 0.012) lying.push([x, BED.z + z, r * 1.25]);
     matrix.compose(at.set(x, BED.y + mound + r * 0.3, BED.z + z), turn.setFromEuler(new THREE.Euler(random() * 3, random() * 3, random() * 3)), size.set(r * (1 + random() * 0.7), r * (0.65 + random() * 0.35), r));
     g.applyMatrix4(matrix); g.computeVertexNormals();
@@ -441,7 +457,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
     pieces.push(g);
   }
   // Strays that rolled out of the bed: small, cold, grey with ash.
-  for (let i = 0; i < 460; i++) {
+  for (let i = 0; i < 250; i++) {
     const a = random() * Math.PI * 2, out = 0.84 + random() ** 2.3 * 0.62, x = Math.cos(a) * out * BED.width * 0.5, z = BED.z + Math.sin(a) * out * BED.depth * 0.5;
     const r = 0.0045 + random() ** 2.4 * 0.0175;
     const ember = out < 1.1 && random() < 0.5 ? 0.7 + random() * 0.3 : 0; // some near the bed are still alight
@@ -449,7 +465,8 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
     const g = lumpOf(r < 0.010 ? 1 : 2), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) { const w = 0.8 + fbm3(p.getX(k) * 1.6 + i, p.getY(k) * 1.6, p.getZ(k) * 1.6 + 7, 3) * 0.5; p.setXYZ(k, p.getX(k) * w, p.getY(k) * w, p.getZ(k) * w); }
     lying.push([x, z, r]);
-    matrix.compose(at.set(x, 0.102 + r * 0.45, z), turn.setFromEuler(new THREE.Euler(random() * 3, random() * 3, random() * 3)), size.set(r * (1 + random() * 0.6), r * 0.75, r));
+    const lies = Math.min(1, Math.hypot(x / (BED.width * 0.68), (z - BED.z) / (BED.depth * 0.6)));
+    matrix.compose(at.set(x, BED.y - 0.014 + (1 - lies * lies) * 0.09 + r * 0.35, z), turn.setFromEuler(new THREE.Euler(random() * 3, random() * 3, random() * 3)), size.set(r * (1 + random() * 0.6), r * 0.75, r));
     g.applyMatrix4(matrix); g.computeVertexNormals();
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).map((_, k) => [ember, 0.8 - 0.6 * ember, (1 - ember) * (0.55 + 0.45 * ((i * 0.618) % 1))][k % 3]), 3));
     pieces.push(g);
@@ -473,7 +490,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
   for (let i = 0; i < ap.count; i++) {
     const x = ap.getX(i), z = ap.getZ(i), r = Math.min(1, Math.hypot(x, z));
     const wx = x * BED.width * 0.68, wz = z * BED.depth * 0.6;
-    ap.setXYZ(i, wx, BED.y - 0.016 + (1 - r * r) * 0.09 + fbm3(wx * 9, 0, wz * 9, 3) * 0.016, BED.z + wz);
+    ap.setXYZ(i, wx, BED.y - 0.016 + (1 - r * r) * 0.09 + fbm3(wx * 9, 0, wz * 9, 3) * (0.016 - 0.012 * THREE.MathUtils.smoothstep(r, 0.45, 0.8)), BED.z + wz);
   }
   ash.deleteAttribute('uv'); ash.computeVertexNormals();
   // Blue above 2 is the shade under a lump: dark at its foot, drawn out away from the flames.
@@ -482,7 +499,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
     const u = (x + BED.width * 0.68) / cellX, v = (z + r * 0.45 - BED.z + BED.depth * 0.6) / cellZ, nu = Math.ceil(r * 2.4 / cellX), nv = Math.ceil(r * 2.9 / cellZ);
     for (let j = Math.max(0, Math.floor(v - nv)); j <= Math.min(ASH_Z, v + nv); j++) for (let i = Math.max(0, Math.floor(u - nu)); i <= Math.min(ASH_X, u + nu); i++) {
       const d = Math.hypot((i - u) * cellX, (j - v) * cellZ * 0.84) / r, k = j * (ASH_X + 1) + i;
-      shade[k] = Math.max(shade[k], 1 - THREE.MathUtils.smoothstep(d, 0.75, 2.3));
+      shade[k] = Math.max(shade[k], (1 - THREE.MathUtils.smoothstep(d, 0.75, 2.3)) * THREE.MathUtils.smoothstep(r, 0.004, 0.016));
     }
   }
   ash.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ap.count * 3).map((_, i) => i % 3 === 0 ? 0.1 : i % 3 === 1 ? 0.9 : 2 + shade[(i - 2) / 3]), 3));

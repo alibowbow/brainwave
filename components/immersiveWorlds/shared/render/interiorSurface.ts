@@ -19,7 +19,9 @@ vec3 bwSurfaceSlope(vec3 viewPosition, vec3 n, vec2 slope, float faceDir) {
   vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
   float det = dot(dpdx, r1) * faceDir;
   vec3 grad = sign(det) * (slope.x * r1 + slope.y * r2);
-  return normalize(abs(det) * n - grad);
+  // A surface seen exactly edge-on has no measurable slope: keep its own normal, never 0/0.
+  vec3 bent = abs(det) * n - grad;
+  return dot(bent, bent) > 0.0 ? normalize(bent) : n;
 }
 vec3 bwSurfaceBump(vec3 viewPosition, vec3 n, float height, float faceDir) {
   return bwSurfaceSlope(viewPosition, n, vec2(dFdx(height), dFdy(height)), faceDir);

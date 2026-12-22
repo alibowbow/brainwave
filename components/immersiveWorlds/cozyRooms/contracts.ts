@@ -33,5 +33,12 @@ export interface WorldBuild {
   prepare?(renderer: THREE.WebGLRenderer): void;
   /** Told whether the HDR pipeline runs, so a world can keep simpler fallbacks for the direct path. */
   setPostActive?(active: boolean): void;
+  /**
+   * Light worked out once for a view of `width` by `height` rendered pixels.
+   * Each call does a little and returns true when nothing is left. The first
+   * picture is finished before the world is shown; after a change of size the
+   * rest is spread over the following frames.
+   */
+  settle?(renderer: THREE.WebGLRenderer, width: number, height: number): boolean;
 }
 export type WorldFactory = () => WorldBuild;

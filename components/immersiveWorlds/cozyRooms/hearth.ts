@@ -10,7 +10,6 @@ import { captureRoomProbe, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
 import { createGrainWood, createWoodGrain, GRAIN_TAP } from './woodGrain';
 import { createStoneRelief, dressStone, layBricks } from './stoneRelief';
-import { createRockMaterial } from '../shared/render/rockSurface';
 import { createWoodMaterial } from '../shared/render/woodSurface';
 import { createFabricMaterial } from '../shared/render/fabricSurface';
 import { createNoiseVolume } from '../shared/render/fireFlame';
@@ -117,7 +116,7 @@ float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0
 diffuseColor.rgb *= wgTone(hwG, 1.0, 0.32) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
-diffuseColor.rgb *= 1.0 + 0.55 * exp(-pow((vSurface.y - 2.549) / 0.012, 2.0)) * smoothstep(0.30, 0.75, normalize(vSurfaceNormal).z) * (0.6 + 0.8 * bwNoise(vec3(vSurface.x * 6.0, 3.0, 8.0)));
+diffuseColor.rgb *= 1.0 + 0.55 * exp(-pow(abs((vSurface.y - 2.549) / 0.012), 2.0)) * smoothstep(0.30, 0.75, normalize(vSurfaceNormal).z) * (0.6 + 0.8 * bwNoise(vec3(vSurface.x * 6.0, 3.0, 8.0)));
 // Years of smoke have browned the underside, most of all over the fire.
 float hwUnder = smoothstep(0.35, 0.90, -normalize(vSurfaceNormal).y);
 float hwSmoke = 0.66 - 0.30 * smoothstep(0.4, 1.8, abs(vSurface.x)) + 0.30 * bwNoise(vec3(vSurface.x * 1.4, vSurface.z * 13.0, 4.0)) + 0.16 * bwNoise(vec3(vSurface.x * 5.0, vSurface.z * 46.0, 9.0));
@@ -132,7 +131,7 @@ diffuseColor.rgb *= 1.0 - 0.72 * smoothstep(0.15, 0.80, -normalize(vSurfaceNorma
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { vec3 flBack = reflect(normalize(vSurfaceWorld - cameraPosition), vec3(0.0, 1.0, 0.0));
   vec3 flHit = vSurfaceWorld + flBack * max((-3.4 - vSurfaceWorld.z) / min(flBack.z, -0.05), 0.0);
-  float flSeen = exp(-pow(flHit.x / 2.3, 2.0) - pow((flHit.y - 0.7) / 1.1, 2.0)), flFlat = 0.10 + 0.90 * pow(1.0 - clamp(flBack.y, 0.0, 1.0), 3.0);
+  float flSeen = exp(-pow(abs(flHit.x / 2.3), 2.0) - pow(abs((flHit.y - 0.7) / 1.1), 2.0)), flFlat = 0.10 + 0.90 * pow(1.0 - clamp(flBack.y, 0.0, 1.0), 3.0);
   totalEmissiveRadiance += (0.35 * diffuseColor.rgb + vec3(0.030)) * vec3(1.0, 0.44, 0.15) * 0.85 * flSeen * flFlat * (0.20 + 0.90 * wgSeam) * (1.0 - 0.45 * wgWear) * (0.45 + 0.85 * wgG.a) * (1.0 - 0.7 * wgG.b); }`);
     };
     floor.customProgramCacheKey = () => `${key()}|sheen`;
@@ -221,7 +220,7 @@ float hsBroad = stLarge(vStWorld.xz * vec2(0.55, 0.40)) - 0.5, hsMid = stLarge(v
 stTint *= mix(vec3(0.82, 0.86, 0.93), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 0.22, hsBroad)) * (1.0 + 0.34 * hsMid);
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
 stTint = mix(stTint, vec3(0.40, 0.40, 0.42) * (0.55 + 0.7 * stDetail.y + 0.5 * stDetail.x), 0.50 * hsSpill);
-float hsNear = hsTop * exp(-pow(vStWorld.x / 0.95, 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
+float hsNear = hsTop * exp(-pow(abs(vStWorld.x / 0.95), 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
 stTint *= 1.0 - hsNear * (0.16 + 0.60 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
 stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));` });
   hearthStone.color.set('#7e766b');
@@ -232,7 +231,7 @@ float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge
 stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
 stTint *= mix(1.0, 0.56 + 0.76 * smoothstep(0.08, 0.90, stDetail.x), 0.9 * smoothstep(0.3, 0.8, abs(stFace.x)));
 // Smoke has climbed the back wall in the same place for years, in tongues; below it the fire keeps the brick clean.
-float fbPlume = exp(-pow(vStWorld.x * 1.55 + 1.3 * (fbBroad - 0.5), 2.0)) * smoothstep(0.75, 1.75, vStWorld.y + 1.1 * (fbFine - 0.5));
+float fbPlume = exp(-pow(abs(vStWorld.x * 1.55 + 1.3 * (fbBroad - 0.5)), 2.0)) * smoothstep(0.75, 1.75, vStWorld.y + 1.1 * (fbFine - 0.5));
 float fbSoot = max(smoothstep(0.62, 1.90, vStWorld.y + 0.9 * (fbBroad - 0.5)) * 0.84, 0.86 * fbPlume);
 stTint = mix(stTint, vec3(0.085, 0.092, 0.108) * (0.7 + 0.6 * stDetail.y), clamp(fbSoot + 0.45 * smoothstep(0.55, 0.80, fbBroad), 0.0, 0.93));
 vec2 fbHeart = (vStWorld.xy - vec2(0.0, 0.80)) * vec2(1.25, 0.78);
@@ -386,7 +385,7 @@ float fsTurn = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0),
 fsTurn *= smoothstep(-0.30, -0.02, (vec4(normal, 0.0) * viewMatrix).y) * smoothstep(0.026, 0.062, vSurface.y); // the foot turns under, into its own shade
 totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.5 + vec3(0.30, 0.110, 0.028)) * fsTurn * fsClear;
 // One long glint down the glaze, from the lit wall beside the hearth.
-float fsPane = (0.35 * exp(-pow((normal.x + 0.60) * 6.5, 2.0)) + exp(-pow((normal.x + 0.635) * 21.0, 2.0))) * smoothstep(0.018, 0.078, vSurface.y) * (1.0 - smoothstep(0.090, 0.130, vSurface.y)) * smoothstep(0.0936, 0.0950, length(vSurface.xz));
+float fsPane = (0.35 * exp(-pow(abs((normal.x + 0.60) * 6.5), 2.0)) + exp(-pow(abs((normal.x + 0.635) * 21.0), 2.0))) * smoothstep(0.018, 0.078, vSurface.y) * (1.0 - smoothstep(0.090, 0.130, vSurface.y)) * smoothstep(0.0936, 0.0950, length(vSurface.xz));
 totalEmissiveRadiance += vec3(0.072, 0.056, 0.041) * fsPane + diffuseColor.rgb * vec3(1.0, 0.80, 0.62) * 0.050 * smoothstep(-0.01, 0.05, vSurface.y);`;
   const fsShade = `{ float fsBack = mix(0.96, 1.0, smoothstep(-0.75, 0.25, dot(normal, normalize((viewMatrix * vec4(0.0, 0.62, -3.3, 1.0)).xyz + vViewPosition)))) * mix(0.62, 1.0, smoothstep(0.0, 0.045, vSurface.y));
 float fsRun = bwNoise(vec3(vSurface.xz * 30.0, vSurface.y * 7.0)) + 0.5 * bwNoise(vec3(vSurface.xz * 70.0, vSurface.y * 12.0));
@@ -1006,7 +1005,7 @@ float ptFar = 0.525 + 0.075 * bwNoise(vec3(ptQ.x * 3.1, 2.0, 0.0)), ptShore = 0.
 ptC = mix(ptC, vec3(0.31, 0.32, 0.40), 1.0 - smoothstep(0.0, 0.010, ptQ.y - ptFar));
 // The lake gives the sky back, broken by level ripples, with a path of light under the sun.
 vec3 ptLake = mix(vec3(0.62, 0.40, 0.24), vec3(0.16, 0.25, 0.33), (1.0 - smoothstep(0.12, 0.40, ptQ.y))) * (0.86 + 0.30 * bwNoise(vec3(ptQ.x * 5.0, ptQ.y * 95.0, 3.0)));
-ptLake += vec3(1.05, 0.62, 0.22) * exp(-pow((ptQ.x - 0.62) * (11.0 + 26.0 * ptQ.y), 2.0)) * (0.5 + 0.7 * bwNoise(vec3(ptQ.x * 12.0, ptQ.y * 120.0, 8.0)));
+ptLake += vec3(1.05, 0.62, 0.22) * exp(-pow(abs((ptQ.x - 0.62) * (11.0 + 26.0 * ptQ.y)), 2.0)) * (0.5 + 0.7 * bwNoise(vec3(ptQ.x * 12.0, ptQ.y * 120.0, 8.0)));
 ptC = mix(ptC, ptLake, 1.0 - smoothstep(0.0, 0.008, ptQ.y - ptShore));
 // Firs on both banks.
 float ptFir = 0.0, ptLitSide = 0.0;
@@ -1020,7 +1019,7 @@ ptC = mix(ptC, mix(vec3(0.046, 0.074, 0.070), vec3(0.260, 0.180, 0.082), 0.75 * 
 // The near bank: grass laid in upright strokes, warm where the low sun reaches it.
 float ptBank = 0.19 + 0.17 * (1.0 - smoothstep(0.04, 0.46, ptQ.x)) + 0.16 * smoothstep(0.68, 0.98, ptQ.x) + 0.012 * bwNoise(vec3(ptP.x * 60.0, 1.0, 5.0));
 float ptBlade = bwNoise(vec3(ptP.x * 85.0 + 5.0 * ptP.y, ptP.y * 11.0, 5.0));
-vec3 ptGrass = mix(vec3(0.115, 0.120, 0.065), vec3(0.40, 0.27, 0.105), smoothstep(0.0, 0.30, ptBank - ptQ.y) * 0.45 + 0.35 * exp(-pow((ptQ.x - 0.6) * 3.0, 2.0))) * (1.0 + 0.32 * ptBlade);
+vec3 ptGrass = mix(vec3(0.115, 0.120, 0.065), vec3(0.40, 0.27, 0.105), smoothstep(0.0, 0.30, ptBank - ptQ.y) * 0.45 + 0.35 * exp(-pow(abs((ptQ.x - 0.6) * 3.0), 2.0))) * (1.0 + 0.32 * ptBlade);
 ptGrass *= 1.0 - 0.42 * smoothstep(0.05, 0.40, bwNoise(vec3(ptP * vec2(8.0, 17.0), 14.0)));
 ptGrass = mix(ptGrass, mix(vec3(0.66, 0.42, 0.16), vec3(0.52, 0.24, 0.17), step(0.0, bwNoise(vec3(ptP * 19.0, 33.0)))), 0.62 * smoothstep(0.10, 0.30, bwNoise(vec3(ptP * vec2(74.0, 58.0), 12.0))) * smoothstep(0.02, 0.30, bwNoise(vec3(ptP * vec2(8.0, 15.0), 41.0))) * smoothstep(0.01, 0.07, ptBank - ptQ.y));
 ptC = mix(ptC, ptGrass, 1.0 - smoothstep(0.0, 0.012, ptQ.y - ptBank));
@@ -1193,7 +1192,7 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
   { // The glaze breaks to the clay where it ran thin, along the lip.
     const p = cupBody.attributes.position, coat = new Float32Array(p.count * 3), clay = [1.55, 0.62, 0.36];
     for (let i = 0; i < p.count; i++) {
-      const y = p.getY(i), r = Math.hypot(p.getX(i), p.getZ(i)), bare = Math.max(0.60 * THREE.MathUtils.smoothstep(y, 0.1335, 0.1372), 0);
+      const y = p.getY(i), bare = Math.max(0.60 * THREE.MathUtils.smoothstep(y, 0.1335, 0.1372), 0);
       coat.set(clay.map(c => 1 + (c - 1) * bare), i * 3);
     }
     cupBody.setAttribute('color', new THREE.BufferAttribute(coat, 3));
@@ -1216,7 +1215,7 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
 vec3 cfBack = reflect(cfRay, normalize(cfUp)), cfHit = vSurfaceWorld + cfBack * ((-3.40 - vSurfaceWorld.z) / min(cfBack.z, -0.05));
 float cfShare = 0.02 + 0.98 * pow(1.0 - abs(cfRay.y), 5.0);
 // The fire itself, the lit brick above it, then the pale stones over the arch.
-totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(cfHit.x / 0.42, 2.0) - pow((cfHit.y - 0.70) / 0.52, 2.0)) + 0.13 * exp(-pow(cfHit.x / 1.4, 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
+totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.42), 2.0) - pow(abs((cfHit.y - 0.70) / 0.52), 2.0)) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
   });
   const tea = new THREE.Mesh(new THREE.LatheGeometry([[0.0932, 0.0012], [0.0912, 0.0005], [0.088, 0.0001], [0.084, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 120), coffee);
   tea.position.set(-0.16, 0.785, -0.2); table.add(tea);

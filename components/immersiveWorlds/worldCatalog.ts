@@ -26,7 +26,8 @@ export function worldPreview(id: WorldId, portrait?: boolean): string;
 export function worldPreview(id: string | undefined, portrait?: boolean): string | undefined;
 export function worldPreview(id: string | undefined, portrait = false) {
   if (!isWorldId(id)) return undefined;
-  const version = id === 'nature:rural_summer_night' ? 'v7' : id === 'amb:ocean_shore' ? 'v4' : id === 'sleep_prep' ? 'v3' : id === 'amb:waterfall_valley' || id === 'relax' ? 'v2' : 'v1';
+  const version = id === 'nature:rural_summer_night' ? 'v7' : id === 'amb:ocean_shore' || id === 'sleep_prep' ? 'v4'
+    : id === 'amb:waterfall_valley' || id === 'country_morning' || id === 'relax' ? 'v2' : 'v1';
   return `immersive-worlds/previews/${version}/${portrait ? 'portrait/' : ''}${id.replace(':', '-')}.webp`;
 }
 

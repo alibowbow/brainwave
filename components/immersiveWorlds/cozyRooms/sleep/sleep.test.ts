@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createSleepRoomWorld } from '../sleepRoom';
 import { makeBed } from './bedding';
+import { hangCurtains } from './furnish';
 import { BED, ROOM } from './plan';
 import { planLights, trace, type Block } from './roomLights';
 import { facing, reachOf } from './stillRoom';
@@ -66,6 +67,20 @@ describe('the bed', () => {
     quilt.geometry.computeBoundingBox(); const box = quilt.geometry.boundingBox!;
     expect(box.min.y).toBeLessThan(BED.top - .15); expect(box.min.y).toBeGreaterThan(-.03); expect(box.max.y).toBeLessThan(BED.top + .07);
   }, 30_000);
+});
+
+describe('the heavy curtains', () => {
+  it('hang in folds that are seen whole from the seat, so no sliver thinner than a pixel breaks up along them', () => {
+    const cloths: THREE.Mesh[] = [], eye = new THREE.Vector3(.17, 1.36, 3.05);
+    hangCurtains((geometry, material) => { const mesh = new THREE.Mesh(geometry, material as THREE.Material); cloths.push(mesh); return mesh; }, { lit: true });
+    const curtains = cloths.filter(mesh => mesh.name === 'sleep-curtain'); expect(curtains).toHaveLength(2);
+    for (const { geometry } of curtains) {
+      const at = geometry.attributes.position, uv = geometry.attributes.uv; let steps = 0, back = 0;
+      const seen = (i: number) => (at.getX(i) - eye.x) / (eye.z - at.getZ(i));
+      for (let i = 1; i < at.count; i++) if (uv.getY(i) === uv.getY(i - 1)) { steps++; if (seen(i) < seen(i - 1)) back++; }
+      expect(steps).toBeGreaterThan(5000); expect(back / steps).toBeLessThan(.03);
+    }
+  });
 });
 
 describe('수면 준비', () => {

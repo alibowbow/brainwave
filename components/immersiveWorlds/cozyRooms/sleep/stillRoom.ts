@@ -30,6 +30,9 @@ const PICTURE_LIMIT = 3_400_000;
 /** Offsets within a pixel the room is drawn at in turn, so its own fine edges come out smooth. The first is the centre: distances are kept from it. */
 const JITTER = [[0, 0], [.3, .34], [-.37, .11], [.07, -.38]] as const;
 
+/** Silhouettes: a step in distance larger than this share of it parts two surfaces. */
+const GAP = '0.03';
+
 export interface StillFinish {
   /** Soft glow of loose fibres seen at a glancing angle (0..1). */
   sheen?: number;
@@ -71,9 +74,11 @@ uniform sampler2D tNormal;
 uniform sampler2D tFinish;
 uniform sampler2D tDepth;
 uniform sampler2DShadow tShadow;
+uniform sampler2D tReach;
 uniform mat4 uUnproject;
 uniform vec3 uEye;
 uniform float uWithDistance;
+uniform bool uAside;            // the surface now lies a fraction of a pixel aside
 uniform vec4 uAt[${BATCH}];     // xyz place, w kind: 0 far away, 1 patch, 2 bulb inside its shade
 uniform vec4 uToward[${BATCH}]; // xyz direction it faces or travels, w strength of its highlight
 uniform vec3 uColour[${BATCH}];
@@ -83,6 +88,12 @@ uniform vec4 uShadeCone;        // lamp shade: y bottom, y top, radius bottom, r
 uniform vec2 uShadeAt;
 varying vec2 vUv;
 
+/** World place of a texel of the surface, and its depth. */
+vec3 placeAt(ivec2 at, out float depth) {
+  depth = texelFetch(tDepth, at, 0).r;
+  vec4 h = uUnproject * vec4((vec2(at) + 0.5) / vec2(textureSize(tDepth, 0)) * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  return h.xyz / h.w;
+}
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(0.06711056, 0.00583715)))); }
 
 /** Light leaves the shade only through its open rims. */
@@ -101,11 +112,24 @@ float lobe(float nh, float rough) {
 }
 
 void main() {
-  float depth = textureLod(tDepth, vUv, 0.0).r;
+  ivec2 cell = ivec2(gl_FragCoord.xy);
+  float depth; vec3 p = placeAt(cell, depth);
+  if (uAside) {
+    // A texel keeps to the surface at its centre: half of one thing and half of another would tint every edge.
+    float want = texelFetch(tReach, cell, 0).r, miss = depth < 1.0 ? abs(length(p - uEye) - want) : 1e3;
+    if (want <= 0.0) discard;
+    if (miss > ${GAP} * want) {
+      ivec2 found = cell, last = textureSize(tDepth, 0) - 1;
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 to = clamp(cell + ivec2(x, y), ivec2(0), last); float d; vec3 q = placeAt(to, d);
+        float gap = d < 1.0 ? abs(length(q - uEye) - want) : 1e3;
+        if (gap < miss) { miss = gap; found = to; p = q; depth = d; }
+      }
+      cell = found;
+    }
+  }
   if (depth >= 1.0) discard;
-  vec4 h = uUnproject * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
-  vec3 p = h.xyz / h.w;
-  vec4 paint = textureLod(tColour, vUv, 0.0), relief = textureLod(tNormal, vUv, 0.0), finish = textureLod(tFinish, vUv, 0.0);
+  vec4 paint = texelFetch(tColour, cell, 0), relief = texelFetch(tNormal, cell, 0), finish = texelFetch(tFinish, cell, 0);
   vec3 colour = paint.rgb * paint.rgb;
   float reach = length(p - uEye);
   if (finish.a > 0.5) { gl_FragColor = vec4(colour * uWithDistance, reach * uWithDistance); return; }
@@ -157,6 +181,18 @@ void main() {
 }
 `;
 
+const REACH = /* glsl */ `
+uniform sampler2D tDepth;
+uniform mat4 uUnproject;
+uniform vec3 uEye;
+varying vec2 vUv;
+void main() {
+  float depth = textureLod(tDepth, vUv, 0.0).r;
+  vec4 h = uUnproject * vec4(vUv * 2.0 - 1.0, depth * 2.0 - 1.0, 1.0);
+  gl_FragColor = vec4(depth < 1.0 ? length(h.xyz / h.w - uEye) : 0.0);
+}
+`;
+
 const LOOK_VERTEX = /* glsl */ `
 uniform mat4 uStill;
 varying vec4 vStill;
@@ -169,8 +205,7 @@ void main() {
 `;
 
 const LOOK_FRAGMENT = (gate: string) => /* glsl */ `
-/** Silhouettes: the pictures keep each point's distance, so an edge can tell its two sides apart. */
-#define STILL_GAP 0.03
+#define STILL_GAP ${GAP}
 const float KEEN = -0.8;
 uniform sampler2D tLamp;
 uniform sampler2D tNight;
@@ -192,6 +227,16 @@ vec3 crisp(sampler2D map, vec2 uv) {
     + vec4(textureLod(map, vec2(t12.x, t3.y), 0.0).rgb, 1.0) * w12.x * w3.y;
   return max(sum.rgb / sum.a, 0.0);
 }
+ivec2 cells[4];
+vec4 weight;
+vec3 look(sampler2D map, vec2 uv, bool edge) {
+  if (edge) {
+    vec3 sum = vec3(0.0);
+    for (int i = 0; i < 4; i++) if (weight[i] > 0.0) sum += texelFetch(map, cells[i], 0).rgb * weight[i];
+    return sum;
+  }
+  return uTurned ? crisp(map, uv) : textureLod(map, uv, 0.0).rgb;
+}
 void main() {
   vec2 uv = vStill.xy / vStill.w * 0.5 + 0.5;
   float reach = length(vWorld - cameraPosition);
@@ -199,19 +244,25 @@ void main() {
   float miss = abs(lamp.a - reach);
   bool edge = miss > STILL_GAP * reach;
   if (edge) {
-    // This pixel's own texel shows the surface beside it; a neighbour shows this one.
-    ivec2 size = textureSize(tLamp, 0), cell = ivec2(uv * vec2(size)), found = cell;
-    for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-      ivec2 to = clamp(cell + ivec2(x, y), ivec2(0), size - 1);
-      float gap = abs(texelFetch(tLamp, to, 0).a - reach) + 0.0005 * reach * float(x * x + y * y);
-      if (gap < miss) { miss = gap; found = to; }
+    // Of the texels around it, only those that show this same surface count.
+    ivec2 last = textureSize(tLamp, 0) - 1; vec2 at = uv * vec2(last + 1) - 0.5, f = fract(at); ivec2 base = ivec2(floor(at));
+    weight = vec4((1.0 - f.x) * (1.0 - f.y), f.x * (1.0 - f.y), (1.0 - f.x) * f.y, f.x * f.y);
+    for (int i = 0; i < 4; i++) {
+      cells[i] = clamp(base + ivec2(i & 1, i >> 1), ivec2(0), last);
+      if (abs(texelFetch(tLamp, cells[i], 0).a - reach) > STILL_GAP * reach) weight[i] = 0.0;
     }
-    uv = (vec2(found) + 0.5) / vec2(size);
+    float sum = dot(weight, vec4(1.0));
+    if (sum > 0.01) weight /= sum;
+    else {
+      ivec2 cell = ivec2(uv * vec2(last + 1)); weight = vec4(1.0, 0.0, 0.0, 0.0); cells[0] = clamp(cell, ivec2(0), last);
+      for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
+        ivec2 to = clamp(cell + ivec2(x, y), ivec2(0), last);
+        float gap = abs(texelFetch(tLamp, to, 0).a - reach) + 0.0005 * reach * float(x * x + y * y);
+        if (gap < miss) { miss = gap; cells[0] = to; }
+      }
+    }
   }
-  bool keen = uTurned && !edge;
-  vec3 colour = (keen ? crisp(tLamp, uv) : textureLod(tLamp, uv, 0.0).rgb) * uLamp;
-  colour += (keen ? crisp(tNight, uv) : textureLod(tNight, uv, 0.0).rgb) * uNight;
-  vec3 beam = keen ? crisp(tMoon, uv) : textureLod(tMoon, uv, 0.0).rgb;
+  vec3 colour = look(tLamp, uv, edge) * uLamp + look(tNight, uv, edge) * uNight, beam = look(tMoon, uv, edge);
   if (beam.g > 1e-5) colour += beam * uMoon * moonGate(vWorld);
   gl_FragColor = vec4(colour, 1.0);
   #include <tonemapping_fragment>
@@ -312,12 +363,15 @@ export class StillRoom {
   private pictures: Record<Group, THREE.WebGLRenderTarget> | null = null;
   private surface: THREE.WebGLRenderTarget | null = null;
   private shadow: THREE.WebGLRenderTarget | null = null;
+  /** Distance to the surface at each texel's centre. */
+  private reach: THREE.WebGLRenderTarget | null = null;
   private casters: THREE.Mesh | null = null;
   private readonly casterScene = new THREE.Scene();
   private readonly eye = new THREE.PerspectiveCamera();
   private readonly rest = new THREE.Quaternion();
   private readonly pass = new FullscreenPass();
   private readonly add: THREE.ShaderMaterial;
+  private readonly measure: THREE.ShaderMaterial;
   private readonly centred = new THREE.Matrix4();
   private queue: Array<{ group: Group; lights: LightSample[]; turn: number }> = [];
   private turn = 0;
@@ -342,11 +396,12 @@ export class StillRoom {
     this.view.name = 'still-room'; this.view.frustumCulled = false; this.view.raycast = () => {};
     const list = <T>(make: () => T) => ({ value: Array.from({ length: BATCH }, make) });
     this.add = passMaterial(ADD_LIGHT, {
-      tColour: { value: null }, tNormal: { value: null }, tFinish: { value: null }, tDepth: { value: null }, tShadow: { value: null },
+      tColour: { value: null }, tNormal: { value: null }, tFinish: { value: null }, tDepth: { value: null }, tShadow: { value: null }, tReach: { value: null }, uAside: { value: false },
       uUnproject: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() }, uWithDistance: { value: 0 },
       uAt: list(() => new THREE.Vector4()), uToward: list(() => new THREE.Vector4()), uColour: list(() => new THREE.Color()), uShape: list(() => new THREE.Vector4()), uShadow: list(() => new THREE.Matrix4()),
       uShadeCone: { value: new THREE.Vector4() }, uShadeAt: { value: new THREE.Vector2() },
     }, { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.OneFactor, blendDstAlpha: THREE.OneFactor });
+    this.measure = passMaterial(REACH, { tDepth: { value: null }, uUnproject: { value: new THREE.Matrix4() }, uEye: { value: new THREE.Vector3() } });
     this.eye.matrixAutoUpdate = false; this.eye.matrixWorldAutoUpdate = false;
   }
 
@@ -434,6 +489,7 @@ export class StillRoom {
     const exact = { generateMipmaps: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
     this.surface = new THREE.WebGLRenderTarget(w, h, { ...exact, count: 3, depthTexture: new THREE.DepthTexture(w, h, THREE.UnsignedIntType) });
     this.surface.textures[1].type = THREE.HalfFloatType;
+    this.reach = new THREE.WebGLRenderTarget(w, h, { ...exact, depthBuffer: false, type: THREE.HalfFloatType, format: THREE.RedFormat });
     const depth = new THREE.DepthTexture(TILE * 2, TILE * 2, THREE.UnsignedIntType);
     depth.compareFunction = THREE.LessEqualCompare; depth.minFilter = depth.magFilter = THREE.LinearFilter;
     this.shadow = new THREE.WebGLRenderTarget(TILE * 2, TILE * 2, { ...exact, format: THREE.RedFormat, depthTexture: depth });
@@ -464,6 +520,9 @@ export class StillRoom {
     renderer.setRenderTarget(surface); renderer.clear();
     renderer.render(this.options.room, this.eye);
     if (turn) return;
+    const u = this.measure.uniforms;
+    u.tDepth.value = surface.depthTexture; u.uUnproject.value.copy(this.eye.matrixWorld).multiply(this.eye.projectionMatrixInverse); u.uEye.value.setFromMatrixPosition(this.eye.matrixWorld);
+    this.pass.render(renderer, this.measure, this.reach);
     for (const group of GROUPS) { renderer.setRenderTarget(this.pictures![group]); renderer.clear(); }
   }
 
@@ -486,7 +545,7 @@ export class StillRoom {
       u.uShadow.value[i].multiplyMatrices(light.camera.projectionMatrix, light.camera.matrixWorldInverse).premultiply(bias);
     }
     const surface = this.surface!;
-    u.tColour.value = surface.textures[0]; u.tNormal.value = surface.textures[1]; u.tFinish.value = surface.textures[2]; u.tDepth.value = surface.depthTexture; u.tShadow.value = shadow.depthTexture;
+    u.tColour.value = surface.textures[0]; u.tNormal.value = surface.textures[1]; u.tFinish.value = surface.textures[2]; u.tDepth.value = surface.depthTexture; u.tShadow.value = shadow.depthTexture; u.tReach.value = this.reach!.texture; u.uAside.value = this.turn > 0;
     u.uUnproject.value.copy(this.eye.matrixWorld).multiply(this.eye.projectionMatrixInverse);
     u.uEye.value.setFromMatrixPosition(this.eye.matrixWorld);
     u.uShadeCone.value.set(shade.bottom, shade.top, shade.radiusBottom, shade.radiusTop); u.uShadeAt.value.set(shade.at.x, shade.at.z);
@@ -504,8 +563,8 @@ export class StillRoom {
   }
 
   private release(keepCasters: boolean) {
-    for (const target of [this.surface, this.shadow]) { target?.depthTexture?.dispose(); target?.dispose(); }
-    this.surface = this.shadow = null;
+    for (const target of [this.surface, this.shadow, this.reach]) { target?.depthTexture?.dispose(); target?.dispose(); }
+    this.surface = this.shadow = this.reach = null;
     if (!keepCasters) { this.casters?.geometry.dispose(); meshesOf(this.options.room).forEach(mesh => mesh.geometry.dispose()); }
   }
 
@@ -513,6 +572,6 @@ export class StillRoom {
     this.release(false);
     GROUPS.forEach(group => this.pictures?.[group].dispose()); this.pictures = null;
     (this.casters?.material as THREE.Material | undefined)?.dispose();
-    this.add.dispose(); this.pass.dispose();
+    this.add.dispose(); this.measure.dispose(); this.pass.dispose();
   }
 }

@@ -47,7 +47,9 @@ void main() {
   vec4 view = viewMatrix * vec4(p, 1.0); gl_Position = projectionMatrix * view;
   float glint = 0.45 + 0.55 * sin(t * (0.9 + aSeed.y) + aSeed.z * 20.0);
   vLit = moonGate(p) * uMoonLevel * (0.25 + 0.75 * glint * glint) * smoothstep(0.7, 1.6, -view.z);
-  gl_PointSize = clamp(uPixel * (0.0022 + 0.0026 * aSeed.x * aSeed.x) / max(-view.z, 0.5), 1.4, 5.0);
+  // A speck smaller than a few pixels is drawn wider and fainter: at one pixel it would hop, not drift.
+  float size = uPixel * (0.0022 + 0.0026 * aSeed.x * aSeed.x) / max(-view.z, 0.5);
+  gl_PointSize = clamp(size, 3.2, 6.0); vLit *= clamp(size * size / 10.24, 0.3, 1.0);
 }`,
     fragmentShader: `varying float vLit; void main() { vec2 q = gl_PointCoord * 2.0 - 1.0; float a = max(0.0, 1.0 - dot(q, q));
   gl_FragColor = vec4(vec3(0.62, 0.78, 1.0) * vLit * a * a * 0.32, 1.0);

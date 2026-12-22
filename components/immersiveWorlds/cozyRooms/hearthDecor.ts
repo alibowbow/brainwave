@@ -196,11 +196,11 @@ export function createEveningPane(width: number, height: number, time: { value: 
           vec2 q = p + (i == 0 ? -0.375 * stepX - 0.125 * stepY : i == 1 ? 0.125 * stepX - 0.375 * stepY : i == 2 ? 0.375 * stepX + 0.125 * stepY : -0.125 * stepX + 0.375 * stepY);
           vec3 c = sky, stand = pines(q, 58.0, 0.118, 3.0, 0.10);
           c = mix(c, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
-          c = mix(c, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((q.y - 0.105) * 14.0, 2.0)));
+          c = mix(c, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow(abs((q.y - 0.105) * 14.0), 2.0)));
           stand = pines(q + vec2(0.13, 0.0), 33.0, 0.098, 8.0, 0.040);
           c = mix(c, mix(vec3(0.052, 0.088, 0.162), vec3(0.180, 0.238, 0.350), stand.y * 0.85), stand.x * 0.90);
           c = mix(c, vec3(0.150, 0.205, 0.315), stand.z);
-          c = mix(c, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((q.y - 0.080) * 22.0, 2.0)));
+          c = mix(c, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow(abs((q.y - 0.080) * 22.0), 2.0)));
           // Someone is home across the valley: a snowed-in roof and one lit window.
           vec2 hut = q - vec2(-0.6035, 0.0828); float eave = 0.0062 - 0.62 * abs(hut.x);
           float roof = step(abs(hut.x), 0.0130) * step(0.0018 - 0.0002, hut.y - 0.0040) * step(hut.y - 0.0040, 0.0018 + max(eave + 0.0022, 0.0)), wall = step(abs(hut.x), 0.0098) * step(-0.006, hut.y) * step(hut.y, 0.0060);

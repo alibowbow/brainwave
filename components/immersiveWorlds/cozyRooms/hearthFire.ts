@@ -236,7 +236,7 @@ void main() {
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
   // Small flames neither match in height nor keep in step.
   top *= mix(1.0, 0.26 + 0.92 * smoothstep(-0.36, 0.48, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
-  top *= mix(1.0, 0.34 + 0.92 * pow(ridge(mid(vec3(x * 1.9 + seed * 9.0, p.y * 0.35 - t * 0.09, seed + 0.2))), 3.5), lick);
+  top *= mix(1.0, 0.34 + 0.92 * pow(max(ridge(mid(vec3(x * 1.9 + seed * 9.0, p.y * 0.35 - t * 0.09, seed + 0.2))), 0.0), 3.5), lick);
   top = max(top, lick * reach * (0.29 + 0.18 * broad(vec3(x * 1.1 + seed * 3.0, t * 0.05, seed + 0.45)))); // joined at the foot
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
@@ -595,7 +595,7 @@ clInBed = clBed;
 float clUp = normalize(vSurfaceNormal).y;
 float clGrain = bwNoise(clP * 70.0) * bwResolve(length(fwidth(clP)) * 70.0), clPatch = bwFbm3(BW_ROT * clP * 13.0);
 float clAsh = smoothstep(0.30, 0.95, clUp * 0.42 + clLump.y * 0.35 + clLump.z * 0.42 + clPatch * 0.55 + 0.10 * clGrain);
-float clMid = exp(-pow(clP.x / 0.27, 2.0)) * (1.0 - smoothstep(1.2, 1.8, vColor.b)); // hottest right under the flames
+float clMid = exp(-pow(abs(clP.x / 0.27), 2.0)) * (1.0 - smoothstep(1.2, 1.8, vColor.b)); // hottest right under the flames
 clAsh *= 1.0 - 0.62 * clMid;
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
 diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.275, 0.292, 0.318) * (0.85 + 0.2 * clGrain), clAsh * mix(0.34, 0.98, smoothstep(0.35, 0.78, clLump.z)));
@@ -625,7 +625,7 @@ clHeat *= mix(mix(1.34, 0.66, smoothstep(-0.40, 0.80, clUp + 0.20 * clPatch)), 1
 clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0.45 * bwNoise(clP * 58.0 + 3.0)));`,
     relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0012, clInBed) + bwNoise(p * 31.0) * 0.0015 - crust * crust * crust * 0.0012 * (1.0 - clInBed);',
     // Ash round the bed takes the colour of the coals beside it.
-    emissive: 'float clHot = max(clHeat, 0.0) * 1.16; clHot *= pow(1.0 + clHot * clHot * clHot, -0.3333) * (0.90 + 0.17 * clPatch + 0.10 * clGrain); totalEmissiveRadiance = emberGlow(clHot) * mix(1.75, 2.1, clBed) + vec3(0.26, 0.021, 0.0015) * clWarm * clWarm * clWarm * (1.0 - clBed) * (1.0 - 0.94 * smoothstep(-0.35, 0.55, clUp + 0.25 * clPatch)) * smoothstep(-0.20, 0.40, clPatch + 0.4 * clGrain) + vec3(0.52, 0.128, 0.010) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.76, 0.0) * 5.4) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
+    emissive: 'float clHot = max(clHeat, 0.0) * 1.16; clHot *= pow(1.0 + max(clHot * clHot * clHot, 0.0), -0.3333) * (0.90 + 0.17 * clPatch + 0.10 * clGrain); totalEmissiveRadiance = emberGlow(clHot) * mix(1.75, 2.1, clBed) + vec3(0.26, 0.021, 0.0015) * clWarm * clWarm * clWarm * (1.0 - clBed) * (1.0 - 0.94 * smoothstep(-0.35, 0.55, clUp + 0.25 * clPatch)) * smoothstep(-0.20, 0.40, clPatch + 0.4 * clGrain) + vec3(0.52, 0.128, 0.010) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.76, 0.0) * 5.4) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
     lights: FLAME_FACING.replace('SHEEN', '0.16').replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),
   });
   const coals = new THREE.Mesh(mergeGeometries(pieces, false)!, coalMaterial);
@@ -659,7 +659,7 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
         p.x += sin(uTime * 1.7 * seed.w + seed.z * 40.0) * 0.10 * life + sin(life * (9.0 + 5.0 * seed.w) + seed.z * 61.0) * 0.055 * life + sin(seed.z * 91.0) * 0.22 * life;
         p.z += cos(uTime * 0.53 + seed.z * 23.0) * 0.04 * life;
         float alight = step(0.74, fract(seed.z * 7.13 + floor(clock) * 0.618));
-        vGlow = alight * smoothstep(0.20, 0.38, life) * 1.6 * pow(1.0 - life, 1.4);
+        vGlow = alight * smoothstep(0.20, 0.38, life) * 1.6 * pow(max(1.0 - life, 0.0), 1.4);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vSize = 14.0; float lean = 0.75 * sin(uTime * 1.3 * seed.w + seed.z * 51.0); vLean = vec2(sin(lean), cos(lean));
         vGlow *= 0.55 + 0.75 * fract(seed.z * 31.7);

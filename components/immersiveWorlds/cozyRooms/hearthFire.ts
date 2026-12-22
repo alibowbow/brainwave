@@ -585,8 +585,10 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
   const ASH_X = 224, ASH_Z = 104, ash = new THREE.PlaneGeometry(2, 2, ASH_X, ASH_Z); ash.rotateX(-Math.PI / 2);
   const ap = ash.attributes.position;
   for (let i = 0; i < ap.count; i++) {
-    const x = ap.getX(i), z = ap.getZ(i), r = Math.min(1, Math.hypot(x, z));
+    const x = ap.getX(i), z = ap.getZ(i);
     const wx = x * BED.width * 0.68, wz = z * BED.depth * 0.6;
+    // Raked and trodden: it runs out in tongues, not along an oval.
+    const r = Math.min(1, Math.hypot(x, z) * (1 + 0.42 * THREE.MathUtils.smoothstep(Math.hypot(x, z), 0.5, 0.9) * (0.35 + fbm3(wx * 7, 5, wz * 11, 3))));
     ap.setXYZ(i, wx, BED.y - 0.016 + (1 - r * r) * 0.09 + fbm3(wx * 9, 0, wz * 9, 3) * (0.016 - 0.012 * THREE.MathUtils.smoothstep(r, 0.45, 0.8)), BED.z + wz);
   }
   ash.deleteAttribute('uv'); ash.computeVertexNormals();
@@ -615,9 +617,11 @@ clAsh *= 1.0 - 0.62 * clMid;
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
 diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.275, 0.292, 0.318) * (0.85 + 0.2 * clGrain), clAsh * mix(0.34, 0.98, smoothstep(0.35, 0.78, clLump.z)));
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
-float clPx = length(fwidth(clP)), clCrumb = bwNoise(clP * 120.0) * bwResolve(clPx * 120.0) + 0.8 * bwNoise(clP * 48.0) * bwResolve(clPx * 48.0);
-float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(clPx * 85.0);
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.062, 0.076, 0.094), vec3(0.215, 0.268, 0.326), smoothstep(-0.55, 0.62, 0.8 * clPatch + 0.95 * clCrumb)) * (1.0 - 0.55 * clSpeck) * (1.0 - 0.80 * clShade), clBed);
+float clPx = length(fwidth(clP)), clArea = sqrt(length(dFdx(clP)) * length(dFdy(clP))); // it is seen at a slant: judged by its length the powder would blur away
+float clCrumb = bwNoise(clP * 120.0) * bwResolve(clArea * 120.0) + 0.8 * bwNoise(clP * 48.0) * bwResolve(clArea * 48.0) + 0.9 * bwNoise(clP * 260.0) * bwResolve(clArea * 200.0);
+float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(clArea * 85.0);
+float clThin = 1.0 - smoothstep(0.004, 0.030, clP.y - 0.1 + 0.010 * clCrumb + 0.012 * clPatch); // where it runs out the sooty floor shows between the grains
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.058, 0.064, 0.070), vec3(0.262, 0.292, 0.318), smoothstep(-0.55, 0.62, 0.8 * clPatch + 0.95 * clCrumb)) * (1.0 - 0.70 * clSpeck) * (1.0 - 0.80 * clShade) * (1.0 - 0.72 * clThin), clBed);
 // Draught passing over the bed: slow bright patches crossing from lump to lump.
 float clDraught = 0.5 + 1.0 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.26, uFireTime * 0.23, clP.z * 5.0));
 float clHeat = (1.0 - smoothstep(0.70, 1.30 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught + 0.30 * clMid) * uFireHeat;

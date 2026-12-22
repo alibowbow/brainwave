@@ -11,8 +11,10 @@ import { createSeaBase, createSeaField, createSeaside } from './ocean';
 import { createRocks } from './rocks';
 import { StillPicture } from './still';
 import { bakeNoise } from './style';
+import { createIslands } from './islands';
 import { createGround, createTerrain } from './terrain';
 import { createTrees } from './trees';
+import { createWindmillSails } from './windmills';
 import { CAMERA, LOOK, SUN } from './world';
 
 export type SeasideQuality = 'high' | 'medium' | 'low' | 'software';
@@ -177,21 +179,23 @@ export class SeasideEngine implements LiveSceneEngine {
     const rocks = createRocks(sunDirection, profile.rocks);
     const trees = createTrees(sunDirection, profile.trees);
     const buildings = createBuildings(sunDirection);
-    stillScene.add(seaBase.mesh, terrain.mesh, grass.mesh, shrubs.mesh, rocks.mesh, trees.mesh, buildings.mesh);
+    const islands = createIslands(sunDirection);
+    stillScene.add(seaBase.mesh, terrain.mesh, grass.mesh, shrubs.mesh, rocks.mesh, trees.mesh, buildings.mesh, islands.mesh);
     this.fieldScene.add(createSeaField(rocks.waterline).mesh);
     this.still = new StillPicture(renderer, stillScene, this.fieldScene,
-      [seaBase, terrain, grass, shrubs, rocks, trees, buildings].map((part) => part.material), profile.samples);
+      [seaBase, terrain, grass, shrubs, rocks, trees, buildings, islands].map((part) => part.material), profile.samples);
 
     // What moves: near things first, so that nothing they hide is ever shaded.
     const blades = createGrass(sunDirection, noise, tufts, { count: profile.liveGrass, live: true, smooth: profile.smooth });
     const seaside = createSeaside(noise);
     const boats = createBoats(sunDirection);
+    const mills = createWindmillSails(sunDirection);
     const clouds = createClouds(renderer, sunDirection, profile.cloudPicture);
     const gulls = createGulls(sunDirection, profile.gulls);
-    scene.add(createGround(terrain.mesh.geometry), blades.mesh, seaside.mesh, boats.mesh, clouds.mesh, gulls.mesh);
+    scene.add(createGround(terrain.mesh.geometry), blades.mesh, seaside.mesh, boats.mesh, mills.mesh, clouds.mesh, gulls.mesh);
     this.seaside = seaside.material;
     this.clouds = clouds.material;
-    this.timed.push(blades.material, seaside.material, boats.material, clouds.material, gulls.material);
+    this.timed.push(blades.material, seaside.material, boats.material, mills.material, clouds.material, gulls.material);
     this.textures.push(tufts, shrubs.texture, trees.texture);
     this.targets.push(noiseTarget, clouds.atlas);
     await Promise.all([renderer.compileAsync(stillScene, this.camera), renderer.compileAsync(this.fieldScene, this.camera), renderer.compileAsync(scene, this.camera)]);

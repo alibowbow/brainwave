@@ -233,7 +233,7 @@ vec4 hazeAt(vec3 world, vec3 eye) {
   // Far land fades into a blue a little deeper than the sky behind it, so
   // ridge after ridge stays readable against it, each paler than the last.
   // The air thins with height: high ground shows through more of it.
-  float thin = exp(-max(0.0, 0.5 * (world.y + eye.y)) / 1500.0);
+  float thin = exp(-max(0.0, 0.5 * (world.y + eye.y)) / 1050.0);
   float haze = (1.0 - exp(-dist / 7600.0 * uHaze * thin)) * 0.78 + (1.0 - exp(-dist / 60000.0)) * 0.12;
   vec3 air = mix(skyLight(vec3(dir.x, max(dir.y, 0.0) * 0.3, dir.z), 0.4), vec3(0.50, 0.78, 0.98), 0.5);
   return vec4(air, haze);
@@ -324,19 +324,35 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
           crop = mix(crop, vec3(0.08, 0.3, 0.16), hedge * 0.85);
           col = mix(col, crop, farm);
         }
+        // Pale country roads: one behind the beach, others winding up over the hills.
+        float bend = (vnoise(p * 0.012) - 0.5) * 36.0 + (vnoise(p * 0.03 + 4.0) - 0.5) * 12.0;
+        float road = min(abs(inland - 92.0 - 16.0 * sin(p.y * 0.0052)), roadDistance(p + bend));
+        float track = smoothstep(4.6, 3.0, road) * vLand.y * smoothstep(-2900.0, -2700.0, p.y) * smoothstep(3.0, 6.0, height);
+        col = mix(col, vec3(0.1, 0.34, 0.16), smoothstep(8.0, 5.0, road) * vLand.y * 0.3 * smoothstep(-2900.0, -2700.0, p.y));
         // The ground under the woods, dark and mossy (the trees stand on it).
         col = mix(col, vec3(0.06, 0.25, 0.14), smoothstep(0.1, 0.6, vLand.x) * 0.9);
+        col = mix(col, vec3(0.98, 0.9, 0.7), track);
         // Far away the land is painted by the stretch: forest and meadow,
         // alpine grass higher up, bare rock on the tops and crests.
         float farAway = smoothstep(2500.0, 6000.0, dist) * smoothstep(3.0, 20.0, height);
         if (farAway > 0.0) {
           float patchy = fbm3(p * 0.0012 + 7.0) + 0.15 * (vnoise(p * 0.006) - 0.5);
           vec3 far = mix(vec3(0.08, 0.3, 0.18), vec3(0.34, 0.62, 0.24), smoothstep(0.44, 0.6, patchy));
+          // Farmed lower down, in small fields; the forest higher up is all tree tops, lit and shaded.
+          vec3 plot = fieldAt(p * 0.42);
+          vec3 crop = plot.x < 0.4 ? vec3(0.42, 0.7, 0.28) : plot.x < 0.7 ? vec3(0.62, 0.78, 0.34) : plot.x < 0.88 ? vec3(0.95, 0.85, 0.42) : vec3(0.26, 0.56, 0.3);
+          crop = mix(crop, vec3(0.08, 0.32, 0.18), 1.0 - smoothstep(4.0, 9.0, plot.z));
+          far = mix(far, crop, smoothstep(0.42, 0.52, patchy) * smoothstep(420.0, 240.0, height) * smoothstep(0.35, 0.2, steep) * 0.9);
+          float tops = vnoise(p * 0.018) * 0.6 + vnoise(p * 0.045) * 0.4;
+          far *= mix(1.0, 0.62 + 0.76 * tops, smoothstep(0.58, 0.46, patchy) * smoothstep(1500.0, 900.0, height));
           far = mix(far, vec3(0.42, 0.5, 0.28), smoothstep(700.0, 1200.0, height) * 0.8);
           float bare = smoothstep(1100.0, 1700.0, height + 500.0 * (fbm3(p * 0.002) - 0.5)) + smoothstep(0.28, 0.5, steep) * smoothstep(350.0, 800.0, height);
           far = mix(far, mix(vec3(0.42, 0.4, 0.4), vec3(0.66, 0.64, 0.62), fbm3(p * 0.004)), min(1.0, bare));
           // The mountains, farther still, go blue: woods blue-green, rock blue-grey.
-          far = mix(far, far * vec3(0.72, 0.86, 1.3) + vec3(0.0, 0.01, 0.04), smoothstep(9000.0, 20000.0, dist) * 0.7);
+          far = mix(far, far * vec3(0.58, 0.74, 1.25) + vec3(0.0, 0.01, 0.05), smoothstep(9000.0, 20000.0, dist) * 0.7);
+          // Snow on their tops, running down the gullies in tongues, thinner on the steepest rock.
+          float snowline = height + 620.0 * (fbm3(p * vec2(0.0016, 0.0011) + 3.0) - 0.5) + 260.0 * (vnoise(p * 0.005) - 0.5) - 500.0 * steep;
+          far = mix(far, vec3(1.25, 1.3, 1.4), smoothstep(1650.0, 1790.0, snowline));
           col = mix(col, far, farAway);
         }
         // The headland: olive grass over dark earth.
@@ -346,7 +362,7 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         float beach = smoothstep(52.0, 30.0, inland) * smoothstep(9.0, 4.5, height);
         // Marram grass creeps down onto the sand in ragged tongues and tussocks.
         float tussock = fbm3(p * 0.09 + 4.0) + 0.35 * (vnoise(p * 0.7) - 0.5);
-        beach = smoothstep(0.42, 0.56, beach + (tussock - 0.44) * 0.9);
+        beach = smoothstep(0.42, 0.56, beach + (tussock - 0.44) * 0.9) * smoothstep(6500.0, 5000.0, dist);
         col = mix(col, mix(vec3(1.0, 0.91, 0.7), vec3(0.98, 0.86, 0.62), fine), beach);
         float wet = smoothstep(7.0, 0.5, inland) * smoothstep(2.5, 0.6, height);
         col = mix(col, vec3(0.84, 0.77, 0.6), wet);
@@ -371,7 +387,7 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         // Wet sand gives back the sky.
         vec3 view = normalize(vWorld - cameraPosition);
         col = mix(col, skyLight(vec3(view.x, abs(view.y) + 0.15, view.z), 0.3), wet * 0.3);
-        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, headland > 0.5 && beach < 0.5 && steep < 0.45 ? GRASS : inland);
+        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, headland > 0.5 && beach < 0.5 && steep < 0.45 ? GRASS : max(inland, 0.0));
       }
     `,
   });

@@ -3,7 +3,7 @@ import { NOISE_GLSL, SKY_GLSL } from './sky';
 import { Raster } from './raster';
 import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
-import { CAMERA, coastDistance, farmland, fieldAt, headlandFall, noise2, terrainHeight, woodsDensity } from './world';
+import { CAMERA, cleared, coastDistance, farmland, fieldAt, headlandFall, noise2, terrainHeight, woodsDensity } from './world';
 
 /**
  * Tree images in the atlas: two broad round crowns, a poplar, a slender open
@@ -209,7 +209,7 @@ export function createTrees(sunDirection: THREE.Vector3, count: number) {
     const distance = 160 + Math.pow(rand(), 1.6) * 4800;
     const x = CAMERA.x + Math.sin(bearing) * distance;
     const z = CAMERA.z - Math.cos(bearing) * distance;
-    if (-coastDistance(x, z) < 70 || headlandFall(x, z) < 1) continue;
+    if (-coastDistance(x, z) < 70 || headlandFall(x, z) < 1 || cleared(x, z)) continue;
     let chance = woodsDensity(x, z);
     if (rand() >= chance) {
       // Hedgerows along the field borders, and now and then a tree on its own.

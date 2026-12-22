@@ -209,7 +209,7 @@ function mountains(x: number, z: number) {
   const ranges = ridged(x * 0.00018 + 11.3, z * 0.00018 - 4.1);
   const crests = ridged(x * 0.0006 + 3.7, z * 0.0006 + 9.2);
   const massif = fbm2(x * 0.0001 + 2.2, z * 0.0001 + 6.6, 3);
-  return rise * (300 + (2200 * ranges + 600 * crests) * smoothstep(0.2, 0.55, massif + 0.1));
+  return rise * (420 + (2900 * ranges + 850 * crests) * smoothstep(0.2, 0.55, massif + 0.1));
 }
 
 /** How much a stretch of coast is cliff: the bay's headland, and the point of each far headland. */
@@ -253,6 +253,13 @@ export function terrainHeight(x: number, z: number) {
     h = Math.max(h, spine * Math.pow(smoothstep(0, 450, inland), 0.5) * smoothstep(headland.reach + 3500, headland.reach, inland));
   }
   h += mountains(x, z);
+  // Wooded foothills between the hills and the mountains.
+  const reach = Math.hypot(x, z);
+  const foothills = smoothstep(5000, 6800, reach) * smoothstep(10500, 8800, reach) * smoothstep(600, 2000, x);
+  if (foothills > 0) h += foothills * (90 + 420 * ridged(x * 0.00055 + 8.1, z * 0.00055 + 2.7));
+  // The castle's hill, standing up from the valley.
+  const knoll = ((x - KNOLL.x) ** 2 + (z - KNOLL.z) ** 2) / (165 * 165);
+  if (knoll < 6) h += 125 * Math.exp(-knoll * knoll * 0.8 - knoll * 0.45);
   // The headland: a grassy top, a steep face falling to the sea and the bay,
   // a gentler slope down to the low ground behind the beach.
   const fall = headlandFall(x, z);
@@ -292,7 +299,10 @@ export function woodsDensity(x: number, z: number) {
   if (inland < 60 || headlandFall(x, z) < 0.9) return 0;
   const folds = fbm2(x * 0.0035 + 5.3, z * 0.0035 - 2.1, 4);
   const copses = noise2(x * 0.018 + 1.7, z * 0.018 + 8.2);
-  const woods = smoothstep(0.54, 0.63, folds) + 0.9 * smoothstep(0.82, 0.9, copses);
+  // A belt of trees round the castle's hill.
+  const r = Math.hypot(x - CASTLE.x, z - CASTLE.z);
+  const belt = smoothstep(95, 130, r) * smoothstep(290, 210, r) * smoothstep(0.42, 0.56, noise2(x * 0.017 + 3.3, z * 0.017));
+  const woods = smoothstep(0.54, 0.63, folds) + 0.9 * smoothstep(0.82, 0.9, copses) + belt;
   return Math.min(1, woods) * smoothstep(60, 220, inland) * smoothstep(0.9, 1.3, headlandFall(x, z));
 }
 
@@ -368,9 +378,56 @@ export function farmland(x: number, z: number, slope: number) {
   return smoothstep(120, 220, inland) * smoothstep(0.25, 0.12, slope) * smoothstep(0.9, 1.3, headlandFall(x, z));
 }
 
+/**
+ * Small islands out on the bay and beyond it: where each stands, how broad
+ * it is and how high. The first lies far out to the west; the last three are
+ * stacks of rock off the bay's northern headland.
+ */
+export const ISLANDS = [
+  { x: -2060, z: -5880, radius: 400, height: 235 },
+  { x: -735, z: -4300, radius: 105, height: 78 },
+  { x: -200, z: -3560, radius: 50, height: 66 },
+  { x: -282, z: -3490, radius: 30, height: 34 },
+  { x: -128, z: -3720, radius: 34, height: 50 },
+];
+
+/** How far an island reaches towards an angle, for its radius: never quite round. */
+export function islandReach(index: number, angle: number) {
+  return 1 + 0.16 * Math.sin(angle * 2 + index * 1.9) + 0.09 * Math.sin(angle * 3 + index * 4.3) + 0.05 * Math.sin(angle * 7 + index);
+}
+
+/** What stands on ground cleared of trees: the castle on its hill, the windmills, the hamlets round them. */
+export const CASTLE = { x: 516, z: -2122 };
+/** The middle of the swell of ground that lifts the castle's hill. */
+const KNOLL = { x: 460, z: -2106 };
+export const WINDMILLS = [
+  { x: 764, z: -1859, size: 1.35 },
+  { x: 520, z: -1471, size: 1.15 },
+  { x: 198, z: -3294, size: 1.7 },
+];
+export const HAMLETS = [
+  { x: 800, z: -1905, radius: 120, houses: 15 },
+  { x: 175, z: -3070, radius: 120, houses: 14 },
+  { x: 610, z: -1290, radius: 90, houses: 9 },
+];
+const CLEARINGS = [{ ...CASTLE, radius: 95 }, ...WINDMILLS.map((mill) => ({ x: mill.x, z: mill.z, radius: 55 }))];
+
+/** Whether a point lies on ground kept clear of trees. */
+export const cleared = (x: number, z: number) => CLEARINGS.some((c) => (x - c.x) ** 2 + (z - c.z) ** 2 < c.radius * c.radius);
+
+/** The country roads: one winding up to the castle, one over the hills by the windmills. */
+export const ROADS: [number, number][][] = [
+  [[262, -1330], [345, -1460], [310, -1590], [405, -1690], [365, -1810], [455, -1890], [410, -1975], [495, -2020], [500, -2065]],
+  [[345, -1460], [440, -1400], [540, -1445], [600, -1590], [700, -1680], [735, -1790], [764, -1840]],
+];
+
 /** The same coastline for the shaders. */
 export const WORLD_GLSL = /* glsl */ `
 const float HEADLAND_TIP_Z = ${HEADLAND_TIP_Z.toFixed(1)};
+float segment(vec2 p, vec2 a, vec2 b) {
+  vec2 ab = b - a;
+  return length(p - a - ab * clamp(dot(p - a, ab) / dot(ab, ab), 0.0, 1.0));
+}
 float shoreX(float z) {
   float d = max(0.0, -z - 150.0);
   float base = d < 1700.0 ? 180.0 + 0.12 * d - 0.00007 * d * d : 181.7 - 0.118 * (d - 1700.0);
@@ -382,6 +439,15 @@ float farCoastX(float z) {
   float x = 1100.0 - 0.2 * d;
 ${FAR_HEADLANDS.map((h) => `  x -= ${h.reach.toFixed(1)} * exp(-pow((z - (${h.z.toFixed(1)})) / ${h.width.toFixed(1)}, 2.0));`).join('\n')}
   return x;
+}
+float islandReach(float index, float angle) {
+  return 1.0 + 0.16 * sin(angle * 2.0 + index * 1.9) + 0.09 * sin(angle * 3.0 + index * 4.3) + 0.05 * sin(angle * 7.0 + index);
+}
+// Metres to the nearest country road.
+float roadDistance(vec2 p) {
+  float best = 1e5;
+${ROADS.flatMap((road) => road.slice(1).map((b, i) => `  best = min(best, segment(p, vec2(${road[i].map((v) => v.toFixed(1))}), vec2(${b.map((v) => v.toFixed(1))})));`)).join('\n')}
+  return best;
 }
 float smoothMin(float a, float b, float k) {
   float h = max(k - abs(a - b), 0.0) / k;
@@ -404,6 +470,14 @@ float cliffiness(float z) {
   float c = smoothstep(-2500.0, -3500.0, z) * (1.0 - smoothstep(-4700.0, -5400.0, z));
 ${FAR_HEADLANDS.map((h) => `  c = max(c, exp(-pow((z - (${h.z.toFixed(1)})) / ${(h.width * 0.75).toFixed(1)}, 2.0)));`).join('\n')}
   return c;
+}
+// Signed distance to the nearest island's shore.
+float islandDistance(vec2 p) {
+  float best = 1e5;
+  vec2 q;
+${ISLANDS.map((s, i) => `  q = p - vec2(${s.x.toFixed(1)}, ${s.z.toFixed(1)});
+  best = min(best, length(q) - ${s.radius.toFixed(1)} * islandReach(${i.toFixed(1)}, atan(q.y, q.x)));`).join('\n')}
+  return best;
 }
 float seaDepth(float distance) {
   float d = max(0.0, distance);

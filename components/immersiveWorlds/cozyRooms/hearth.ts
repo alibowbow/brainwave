@@ -139,26 +139,32 @@ diffuseColor.rgb *= 1.0 - 0.72 * smoothstep(0.15, 0.80, -normalize(vSurfaceNorma
   }
   const oak = createGrainWood(grain, '#553a27', { key: 'hearth-oak', axis: 'x', figure: 0.75, varnish: 0.3, roughness: 0.56 });
   const oakAlongZ = createGrainWood(grain, '#553a27', { key: 'hearth-oak-z', axis: 'z', figure: 0.75, varnish: 0.3, roughness: 0.56 });
+  const shelfSide = createGrainWood(grain, '#845c41', { key: 'hearth-shelf-side', axis: 'y', figure: 0.75, varnish: 0.4, roughness: 0.5 });
   const shelfOak = createGrainWood(grain, '#845c41', { key: 'hearth-shelf-oak', axis: 'x', figure: 0.75, varnish: 0.4, roughness: 0.5 });
   const turned = createWoodMaterial('#5a3b26', { key: 'hearth-turned', axis: 'y', objectSpace: true, rings: 40, figure: 0.6, varnish: 0.45, roughness: 0.5 });
   // One slab of oiled walnut: uneven grain, no two bands alike.
   const mugAt = { value: new THREE.Vector2(1, 0) }, tableAt = { value: new THREE.Vector2(1, 0) }, bookAt = { value: new THREE.Vector3(1, 0, 0) };
   const tabletop = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#b27e57', roughness: 0.52, clearcoat: 0.32, clearcoatRoughness: 0.38 }), {
     key: 'hearth-tabletop', objectSpace: true, uniforms: { uWoodGrain: grain.uniform, uMug: mugAt, uTable: tableAt, uBook: bookAt }, fragmentHeader: `${GRAIN_TAP}
-vec2 ttPlace(vec3 p) { float board = floor((p.z + 0.62) / 0.27); return vec2(p.x + 0.41 * board, p.z + 0.9 * (p.y - 0.655) + 0.137 * board * board) * 0.62; }
+// Boards glued edge to edge, let into a solid lipping whose grain runs round with it.
+const float TT_BOARD = 0.215, TT_RIM = 0.462;
+vec2 ttPlace(vec3 p) { float board = floor((p.z + 0.62) / TT_BOARD); return vec2(p.x + 0.47 * board, p.z + 0.171 * board * board) * 0.52; }
+vec2 ttRound(vec3 p) { return vec2(abs(atan(p.z, p.x)) * 0.5, 0.11 + 0.6 * (min(length(p.xz), 0.505) + 0.655 - p.y)); }
 uniform vec2 uMug, uTable; uniform vec3 uBook;
 float ttBook(vec2 at) { at -= uBook.xy; vec2 q = abs(vec2(cos(uBook.z) * at.x - sin(uBook.z) * at.y, sin(uBook.z) * at.x + cos(uBook.z) * at.y)) - vec2(0.114, 0.157); return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }`,
     color: `
 vec3 ttP = vSurface;
 float ttPixel = max(sqrt(length(dFdx(ttP)) * length(dFdy(ttP))) * 1.15, 1e-5);
-vec4 ttG = wgTap(ttPlace(ttP));
-float ttJoin = abs(fract((ttP.z + 0.62) / 0.27 + 0.5) - 0.5) * 0.27, ttBoard = bwHash1(vec3(floor((ttP.z + 0.62) / 0.27), 4.0, 2.0));
-// Round the edge the board shows its side: long quiet lines along x, close pores of end grain at its ends.
-float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y)), ttEnd = ttSide * smoothstep(0.45, 0.85, abs(normalize(vSurfaceNormal).x));
-// Late wood, fibres and open pores, all cut by the same plane.
-float ttLate = ttG.g, ttFibre = ttG.a - 0.5, ttPore = ttG.b, ttFigure = bwNoise(vec3(ttP.x * 16.0, ttP.z * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
-diffuseColor.rgb *= wgTone(ttG, 0.86 * (1.0 - 0.45 * ttSide) * (1.0 - 0.6 * ttEnd), 0.17 * (1.0 - 0.4 * ttSide)) * (0.90 + 0.20 * ttBoard) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.26 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
-diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(0.0004, 0.0008 + ttPixel, ttJoin)) * min(1.0, 0.0011 / ttPixel);
+float ttAcrossPx = length(vec2(dFdx(ttP.z), dFdy(ttP.z))), ttRing = length(ttP.xz) - TT_RIM, ttRingPx = length(vec2(dFdx(ttRing), dFdy(ttRing))), ttLip = step(0.0, ttRing), ttCell = floor((ttP.z + 0.62) / TT_BOARD), ttTone = mix(bwHash1(vec3(ttCell, 4.0, 2.0)), 0.30, ttLip);
+vec4 ttG = mix(wgTap(ttPlace(ttP), ttP.xz * 0.52), wgTap(ttRound(ttP), vec2(0.23, 0.6) * ttP.xz), ttLip);
+// A joint is a line of its own width, never one thinner than the pixels it crosses.
+float ttJoin = (1.0 - ttLip) * (1.0 - smoothstep(0.0004, 0.0009 + 1.3 * ttAcrossPx, abs(fract((ttP.z + 0.62) / TT_BOARD + 0.5) - 0.5) * TT_BOARD)) * min(1.0, 0.0011 / ttAcrossPx);
+ttJoin = max(ttJoin, (1.0 - smoothstep(0.0005, 0.0010 + 1.3 * ttRingPx, abs(ttRing))) * min(1.0, 0.0013 / ttRingPx));
+float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y));
+// Rings, then fibres, then open pores rubbed full of wax: broad figure first, fine grain only up close.
+float ttLate = ttG.g, ttFibre = ttG.a - 0.5, ttPore = 0.30 * ttG.b, ttFigure = bwNoise(vec3(ttP.x * 16.0, ttP.z * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
+diffuseColor.rgb *= wgTone(vec4(ttG.rg, ttPore, ttG.a), mix(0.92, 0.42, ttLip), mix(0.11, 0.08, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
+diffuseColor.rgb *= 1.0 - 0.70 * ttJoin;
 // Soft contact under the saucer: the low fire grazes this top too flatly for a shadow map.
 // The mug stands before the fire: its soft shadow falls toward the viewer.
 vec2 ttAway = normalize(uMug - vec2(0.0, -3.3)), ttFrom = vSurfaceWorld.xz - uMug;
@@ -171,7 +177,7 @@ vec2 ttLee = normalize(uBook.xy - vec2(0.0, -3.3));
 float ttUnder = max(0.80 * exp(-max(ttBook(vSurfaceWorld.xz), 0.0) / 0.008), 0.62 * (1.0 - smoothstep(-0.02, 0.075, ttBook(vSurfaceWorld.xz - 0.040 * ttLee))));
 diffuseColor.rgb *= 1.0 - ttUnder * step(0.62, ttP.y);
 diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.215, length(vSurfaceWorld.xz - uMug)));`,
-    roughness: 'roughnessFactor = clamp(roughnessFactor + 0.10 * ttLate + 0.08 * ttFibre - 0.12 * ttFigure + 0.16 * bwFbm3(ttP * 5.0) + 0.3 * ttPore, 0.2, 1.0);',
+    roughness: 'roughnessFactor = clamp(roughnessFactor + 0.08 * ttLate + 0.05 * ttFibre - 0.12 * ttFigure + 0.16 * bwFbm3(ttP * 5.0) + 0.3 * ttPore, 0.2, 1.0);',
     lights: 'material.specularColor *= ttShade; material.specularF90 *= ttShade; material.clearcoat *= ttShade;',
   });
   // Two stretches of light find the relief of the breast: the string of bulbs along the
@@ -197,27 +203,29 @@ diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0
     };
     wall.customProgramCacheKey = () => `${key()}|lime`;
   }
-  const masonry = relief.material({ key: 'hearth-masonry', seeded: true });
+  const masonry = relief.material({ key: 'hearth-masonry', seeded: true, tint: `// Above the mantel the light is soft and comes from many small bulbs: broad form, little grit.
+float msUp = smoothstep(2.62, 2.92, vStWorld.y); stRough *= 1.0 - 0.50 * msUp; stTint = mix(stTint, vec3(1.0), 0.42 * msUp);` });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)};
 stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut));` });
   mortar.color.set('#7d705f');
   // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
-  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.15, relief: 0.62, worn: 0.55, roughness: 0.86, tint: `
+  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 0.80, relief: 0.90, worn: 0.62, torn: [0.55, 0.80], roughness: 0.88, tint: `
 float hsBroad = stLarge(vStWorld.xz * vec2(0.55, 0.40)) - 0.5, hsMid = stLarge(vStWorld.xz * vec2(2.1, 1.5) + 0.4) - 0.5, hsTop = smoothstep(0.5, 0.8, stFace.y);
 stTint *= mix(vec3(0.82, 0.86, 0.93), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 0.22, hsBroad)) * (1.0 + 0.55 * hsMid);
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
-stTint = mix(stTint, vec3(0.32, 0.33, 0.36) * (0.8 + 0.8 * stDetail.y), 0.92 * hsSpill);
+stTint = mix(stTint, vec3(0.40, 0.40, 0.42) * (0.55 + 0.7 * stDetail.y + 0.5 * stDetail.x), 0.50 * hsSpill);
 float hsNear = hsTop * exp(-pow(vStWorld.x / 0.95, 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
 stTint *= 1.0 - hsNear * (0.16 + 0.60 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
 stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));` });
   hearthStone.color.set('#7e766b');
-  const ashFloor = relief.material({ key: 'hearth-ash', measured: false, scale: 0.6, relief: 0.55, worn: 0.4, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(0.9, 1.1)) - 0.5; stTint *= mix(vec3(0.42, 0.40, 0.39), vec3(1.7, 1.66, 1.60), smoothstep(-0.12, 0.20, asDrift + 0.35 * (stDetail.y - 0.5)));' });
+  const ashFloor = relief.material({ key: 'hearth-ash', measured: false, scale: 0.34, relief: 0.85, worn: 0.6, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(0.9, 1.1)) - 0.5; stTint *= mix(vec3(0.42, 0.40, 0.39), vec3(1.7, 1.66, 1.60), smoothstep(-0.12, 0.20, asDrift + 0.35 * (stDetail.y - 0.5)));' });
   ashFloor.color.set('#4a4540');
-  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, measured: false, scale: 0.42, relief: 0.62, worn: 0.5, roughness: 0.95, tint: `
+  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, measured: false, scale: 0.42, relief: 0.66, worn: 0.5, torn: [0.45, 0.9], roughness: 0.95, tint: `
 float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge(vStWorld.xy * vec2(1.5, 0.62) + 0.3);
 stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
+stTint *= mix(1.0, 0.56 + 0.76 * smoothstep(0.08, 0.90, stDetail.x), 0.9 * smoothstep(0.3, 0.8, abs(stFace.x)));
 // Smoke has climbed the back wall in the same place for years, in tongues; below it the fire keeps the brick clean.
 float fbPlume = exp(-pow(vStWorld.x * 1.55 + 1.3 * (fbBroad - 0.5), 2.0)) * smoothstep(0.75, 1.75, vStWorld.y + 1.1 * (fbFine - 0.5));
 float fbSoot = max(smoothstep(0.62, 1.90, vStWorld.y + 0.9 * (fbBroad - 0.5)) * 0.84, 0.86 * fbPlume);
@@ -279,10 +287,10 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   vec2 rp = fbUv, size = vec2(3.6, 3.8);
   // Pile lies toward the viewer: seen this flatly, only its fine strokes along the nap can be told apart.
   float pxAcross = fwidth(fbUv.x), pile = 0.62 * bwNoise(vec3(fbUv * vec2(78.0, 9.0), 23.0)) * bwResolve(pxAcross * 78.0) + 0.50 * bwNoise(vec3(fbUv * vec2(170.0, 17.0), 27.0)) * bwResolve(pxAcross * 150.0);
-  rp.y += 0.0115 * pile; // so every edge of the drawing is broken by the same fibres
+  rp.y += 0.0040 * pile; // so every edge of the drawing is broken by the same fibres
   // Knots are not perfectly even: the drawing wavers by a few millimetres.
   rp += 0.007 * vec2(bwNoise(vec3(fbUv * 7.0, 1.0)), bwNoise(vec3(fbUv * 7.0, 2.0))) + 0.0016 * vec2(bwNoise(vec3(fbUv * 37.0, 1.0)), bwNoise(vec3(fbUv * 37.0, 2.0))) + 0.0015 * vec2(bwNoise(vec3(fbUv * 120.0, 3.0)), bwNoise(vec3(fbUv * 120.0, 4.0)));
-  float w = max(0.0060, 1.1 * max(fwidth(fbUv.x), fwidth(fbUv.y)));
+  float w = max(0.0060, 1.35 * max(fwidth(fbUv.x), fwidth(fbUv.y)));
   vec2 inset = min(rp, size - rp);
   float border = min(inset.x, inset.y);
   fbBase = RUG_MADDER;
@@ -441,7 +449,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   stones.push(...rubbleFace({
     x0: BREAST.x0, x1: BREAST.x1, y0: OPENING.spring, y1: BREAST.top, front: BREAST.front, depth: 0.2,
     random, openingHalfWidth: y => archHalfWidth(Math.max(y, OPENING.spring + 0.001)), inOpening: inArchZone,
-    palette: LIMESTONE_PALETTE, soot: sootAt, bevel: 0.017, step: 0.013, along: 0.03,
+    palette: LIMESTONE_PALETTE, soot: sootAt, bevel: 0.017, step: 0.017, along: 0.034,
   }));
   // Fitted stones for the gaps the larger ones leave: each grows until it meets its
   // neighbours, and beside the ring its edge is cut to follow the arch.
@@ -470,7 +478,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     if (!best) { misses++; continue; }
     misses = 0; taken.push(best);
     const [x0, y0, x1, y1] = best, gap = 0.012, w = x1 - x0 - gap, h = y1 - y0 - gap, cx = (x0 + x1) / 2;
-    const g = place(stoneBlock(w, h, 0.16, 4000 + round, 0.75, 0.024, 0.12, 0.013, 0.03), cx, (y0 + y1) / 2, BREAST.front + random() * 0.014 - 0.08);
+    const g = place(stoneBlock(w, h, 0.16, 4000 + round, 0.75, 0.024, 0.12, 0.017, 0.034), cx, (y0 + y1) / 2, BREAST.front + random() * 0.014 - 0.08);
     const p = g.attributes.position, steep = Math.abs(cx) > 0.95;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i);
@@ -492,7 +500,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     for (let i = 0; i < 6; i++) {
       const w = OPENING.ring - ((i + (side > 0 ? 1 : 0)) % 2 ? 0 : 0.12) - random() * 0.02, h = cuts[i + 1] - cuts[i] - 0.014, depth = BREAST.front - BREAST.back, mid = (cuts[i] + cuts[i + 1]) / 2;
       const block = (from: number, to: number, low: number, tall: number, deep: number, seed: number) => {
-        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.050 : 0.03, 0.09, 0.013, 0.026), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
+        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.050 : 0.03, 0.09, 0.016, 0.03), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
         stones.push(tint(g, stoneTint().multiplyScalar(1.02), sootAt));
       };
       block(0, w, mid, h, depth, 960 + i + side * 7);
@@ -515,7 +523,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     const ring = OPENING.ring * (key ? 1.18 : 1);
     const arc = Math.hypot((OPENING.rx + ring / 2) * (Math.cos(a1) - Math.cos(a0)), (OPENING.ry + ring / 2) * (Math.sin(a1) - Math.sin(a0)));
     const depth = BREAST.front - BREAST.back + (key ? 0.04 : 0);
-    const g = stoneBlock(arc, ring, depth, 900 + i, i === 0 || i === voussoirs - 1 ? 0.4 : 0.60, 0.028, 0, 0.013, 0.026);
+    const g = stoneBlock(arc, ring, depth, 900 + i, i === 0 || i === voussoirs - 1 ? 0.4 : 0.60, 0.028, 0, 0.016, 0.03);
     dressStone(g, 700 + i, { proud: 0.030, deep: 0.046 }); g.userData.dressed = true; // before it is bent, while its edges are straight
     const p = g.attributes.position;
     for (let k = 0; k < p.count; k++) {
@@ -550,6 +558,8 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       const near = beyondOpening(p.getX(i), p.getY(i));
       // No two stones reach the opening alike.
       if (near < 0.13 && max.y < OPENING.spring + 0.04) p.setX(i, p.getX(i) - Math.sign(p.getX(i)) * proud * (1 - THREE.MathUtils.smoothstep(near, 0.02, 0.13)));
+      // Behind the first course of brick the jamb steps back, so no stone pokes through its joints.
+      if (near < 0.13 && max.y < OPENING.spring + 0.04) p.setX(i, p.getX(i) + Math.sign(p.getX(i)) * 0.05 * THREE.MathUtils.smoothstep(-p.getZ(i), 3.47, 3.56));
       shade.setXYZ(i, shade.getX(i) * tone * (1 + 0.10 * hue), shade.getY(i) * tone, shade.getZ(i) * tone * (1 - 0.15 * hue));
     }
     if (!g.userData.dressed) dressStone(g, index, { proud: high ? 0.062 : 0.034, deep: high ? 0.062 : 0.046, clear: (x, y) => 0.55 + 0.45 * THREE.MathUtils.smoothstep(beyondOpening(x, y), 0, 0.10) });
@@ -819,7 +829,7 @@ diffuseColor.rgb *= mix(1.0, 0.48, smoothstep(2.490, 2.545, bkP.y)); // close up
   const caseX = 2.95, caseZ = -3.78;
   add(place(stoneBlock(1.5, 0.04, 0.38, 77, -0.42, 0.018), caseX, 1.1, caseZ), shelfOak);
   for (const yy of [0.04, 0.56]) add(place(stoneBlock(1.46, 0.035, 0.36, 78 + yy, -0.42, 0.018), caseX, yy, caseZ), shelfOak);
-  for (const side of [-1, 1]) add(place(stoneBlock(0.04, 1.10, 0.38, 79 + side, -0.60, 0.012), caseX + side * 0.73, 0.55, caseZ), shelfOak);
+  for (const side of [-1, 1]) add(place(stoneBlock(0.04, 1.10, 0.38, 79 + side, -0.60, 0.012), caseX + side * 0.73, 0.55, caseZ), shelfSide);
   add(place(stoneBlock(1.43, 0.046, 0.02, 83, -0.42, 0.014), caseX, 0.014, caseZ + 0.172), shelfOak); // a plinth squares its foot
   add(place(new THREE.PlaneGeometry(1.44, 1.08), caseX, 0.56, -3.97), oak, false);
   // Room is left on each shelf for something other than a row of spines.
@@ -910,21 +920,8 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
     }
     if (y + r < bin.top) stack.push({ x, y, r });
   }
-  // Sticks pushed into the hollows that are left, the widest first.
-  const crown = stack.map(o => ({ ...o }));
-  for (let k = 0; k < 70; k++) {
-    let best = { x: 0, y: 0, r: 0 };
-    for (let i = 0; i < 700; i++) {
-      const x = bin.x0 + (bin.x1 - bin.x0) * bell(k * 700.3 + i * 1.7), y = bin.y0 + 0.86 * bell(k * 311.9 + i * 2.9 + 5);
-      if (!crown.some(o => o.y > y + 0.03 && Math.abs(o.x - x) < o.r + 0.03)) continue; // something must hold it down
-      const r = Math.min(0.036, x - bin.x0, bin.x1 - x, y - bin.y0, ...stack.map(o => Math.hypot(o.x - x, o.y - y) - o.r));
-      if (r > best.r) best = { x, y, r };
-    }
-    if (best.r < 0.021) break;
-    stack.push({ ...best, r: best.r * 0.84, stick: true });
-  }
   // Rounds, each just touching the next; some of the thick ones are split and laid back together.
-  stack.flatMap((log, row) => log.r > 0.078 && bell(row * 4.7) < 0.2 ? [{ ...log, row, half: 1 }, { ...log, row, half: -1 }] : [{ ...log, row, half: 0 }]).forEach(({ x: lx, y: ly, r, row, half, stick }) => {
+  stack.flatMap((log, row) => log.r > 0.078 && bell(row * 4.7) < 0.2 ? [{ ...log, row, half: 1 }, { ...log, row, half: -1 }] : [{ ...log, row, half: 0 }]).forEach(({ x: lx, y: ly, r, row, half }) => {
     const cut = bell(row * 9.1) * Math.PI + (half < 0 ? Math.PI : 0);
     const shape = new THREE.Shape(Array.from({ length: 44 }, (_, i) => {
       const a = half ? cut + (i + 0.5) / 44 * Math.PI : i / 44 * Math.PI * 2, u = Math.cos(a), v = Math.sin(a);
@@ -936,7 +933,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
       for (let k = 1; k < 12; k++) { const t = k / 12, side = half * 0.11 * r * Math.sin(t * Math.PI) ** 0.5 * noise3((half > 0 ? t : 1 - t) * 4.2, row * 2.7, 1.3); shape.lineTo(a.x + (b.x - a.x) * t - Math.sin(cut) * side, a.y + (b.y - a.y) * t + Math.cos(cut) * side); }
     }
     shape.closePath();
-    const len = half ? 0.48 : 0.47 + random() * 0.02, jut = stick ? -1.1 : random() - 0.5; // sticks lie back in the shade of the hollows
+    const len = half ? 0.48 : 0.47 + random() * 0.02, jut = random() - 0.5;
     const g = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: true, bevelSize: -0.0022, bevelThickness: 0.003, bevelSegments: 1, curveSegments: 1 });
     g.translate(0, 0, -len / 2); g.deleteAttribute('uv'); g.computeVertexNormals();
     withLocalFrame(g);
@@ -1136,7 +1133,7 @@ vec2 fringe(vec2 p, float px) {
     }
     // The knot at the hem.
     float far = smoothstep(0.0022, 0.0060, px), t1 = p.x / (reach * 0.93);
-    float body = mix(0.0095, 0.0178, smoothstep(0.05, 0.45, t1)) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t1)), lock = abs(p.y - mid - (h - 0.5) * 0.052 * t * t);
+    float body = mix(0.0080, 0.0132, smoothstep(0.05, 0.45, t1)) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t1)), lock = abs(p.y - mid - (h - 0.5) * 0.052 * t * t);
     float whole = clamp((body - lock) / max(px, 0.0008) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.50, 1.0, t1));
     farCover = max(farCover, whole * 0.86); farTone = mix(farTone, (0.72 + 0.34 * g) * (1.0 - 0.42 * smoothstep(0.2, 1.0, lock / body)) * (1.0 - 0.30 * (1.0 - smoothstep(0.02, 0.10, t1))), whole);
     under = max(under, (1.0 - smoothstep(body * 0.6, body * 1.9, abs(p.y - mid - 0.009 - (h - 0.5) * 0.052 * t * t))) * (1.0 - smoothstep(0.70, 1.1, t1)));
@@ -1144,7 +1141,7 @@ vec2 fringe(vec2 p, float px) {
     float knot = clamp((0.0084 - length((p - vec2(0.012, mid)) * vec2(0.62, 1.0))) / max(px, 0.0010) + 0.5, 0.0, 1.0);
     tone = mix(tone, 1.0, knot); cover = max(cover, knot); farTone = mix(farTone, 1.0, knot); farCover = max(farCover, knot);
   }
-  float haze = smoothstep(0.0035, 0.0090, px), along = p.x / 0.105;
+  float haze = smoothstep(0.0075, 0.0170, px), along = p.x / 0.105;
   farCover = mix(farCover, max(farCover * 0.92, 0.66 * (1.0 - smoothstep(0.55, 1.0, along))), haze);
   farTone = mix(farTone, 0.80 + 0.35 * (farTone - 0.80), haze);
   vec2 thread = mix(vec2(cover, tone), vec2(farCover, farTone), blend);

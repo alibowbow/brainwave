@@ -127,6 +127,8 @@ export interface ReliefStoneOptions {
   seeded?: boolean;
   /** How strongly hollows darken and crests pale (0..1, default .6). */
   worn?: number;
+  /** Least and most torn of the seeded blocks (default .24 to .84). */
+  torn?: [number, number];
   /** False for surfaces off the measured wall: vertex colours alone carry their shade (default true). */
   measured?: boolean;
   /** GLSL that may scale `stTint` (vec3), reading `vStWorld`, `stFace` and `stLarge(p)`, a broad mottling in 0..1. */
@@ -168,7 +170,7 @@ float stLarge(vec2 p) { return texture2D(uStoneTile, p).a; }
 vec3 stToward(vec3 mid, vec3 halfLine) { return mid + halfLine * clamp(dot(vStWorld - mid, halfLine) / dot(halfLine, halfLine), -1.0, 1.0) - vStWorld; }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 // Some blocks are torn, some worn smooth by a river.
-float stRough = ${o.seeded ? 'mix(0.42, 0.86, fract(vStSeed.x * 7.3 + vStSeed.y * 3.1))' : '0.7'};
+float stRough = ${o.seeded ? `mix(${(o.torn?.[0] ?? 0.24).toFixed(2)}, ${(o.torn?.[1] ?? 0.84).toFixed(2)}, fract(vStSeed.x * 7.3 + vStSeed.y * 3.1))` : '0.7'};
 vec3 stFace = normalize(vStN), stShare = pow(abs(stFace), vec3(5.0)); stShare /= stShare.x + stShare.y + stShare.z;
 vec4 stX = stTap(vStWorld.zy), stY = stTap(vStWorld.xz + 0.37), stZ = stTap(vStWorld.xy);
 vec2 stDetail = stX.zw * stShare.x + stY.zw * stShare.y + stZ.zw * stShare.z; stDetail.x = mix(0.5, stDetail.x, stRough);
@@ -186,7 +188,9 @@ normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { vec3 a = stToward(${v3(near.mid)}, ${v3(near.half)}), b = stToward(${v3(fire.mid)}, ${v3(fire.half)});
   float ra = length(a), rb = length(b);
-  totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max(dot(stNormal, a / ra), 0.0) / (0.16 + ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
+  // Bulbs are many and close: between them they fill the small hollows, and only the form of the stone turns away.
+  vec3 stSoft = normalize(mix(stNormal, stFace, 0.52));
+  totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.16 + ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 { float dim = stSky * mix(0.55, 1.0, stSky); material.diffuseColor *= dim; material.diffuseContribution *= dim; material.specularColor *= dim; material.specularF90 *= dim; }`);
     };
@@ -262,8 +266,12 @@ export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: nu
   }
   // Nobody sees the bed of a block: only its face and the first of its flanks are kept.
   if (g.index && !o.keep) {
-    const kept: number[] = [], ix = g.index, floor = min.z + 0.004;
-    for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2); if (p.getZ(a) > floor || p.getZ(b) > floor || p.getZ(c) > floor) kept.push(a, b, c); }
+    const kept: number[] = [], ix = g.index, floor = min.z + 0.02, a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3();
+    for (let i = 0; i < ix.count; i += 3) {
+      a.fromBufferAttribute(p, ix.getX(i)); b.fromBufferAttribute(p, ix.getX(i + 1)); c.fromBufferAttribute(p, ix.getX(i + 2));
+      const low = Math.max(a.z, b.z, c.z) < floor; b.sub(a); c.sub(a); b.cross(c);
+      if (!low || b.z > -0.8 * b.length()) kept.push(ix.getX(i), ix.getX(i + 1), ix.getX(i + 2));
+    }
     g.setIndex(kept);
   }
   own(g, seed, (hash(seed + 31.7) - 0.5) * 2.4);

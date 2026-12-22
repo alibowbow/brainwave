@@ -244,6 +244,8 @@ void main() {
   float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.09) * (0.18 + 0.9 * free * (1.0 - 0.42 * smoothstep(0.45, 0.95, h))) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.34 * free * free * (1.0 - comb);
   // Clefts part a broad crest into several points.
   body -= mix(0.33, 0.58, lick) * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
+  // A small flame ends in a point, never in a flat top.
+  body -= lick * 0.52 * smoothstep(0.12, 0.62, h) * (1.0 - ridge(mid(vec3(x * 2.3 + seed * 6.0, t * 0.055, seed + 0.62))));
   body -= (1.0 - lick) * 0.62 * (1.0 - smoothstep(0.10, 0.62, reach)) * (1.0 - smoothstep(0.50, 0.95, p.y));
   // The foot of the fire is several fires: each root burns by itself, with dark between.
   float low = (1.0 - lick) * (1.0 - smoothstep(0.36, 1.00, p.y));
@@ -300,7 +302,7 @@ void main() {
   float opacity = cover * mix(0.04, 1.0, root * root) * mix(streams, 1.0, max(lick, smoothstep(0.16, 0.52, p.y)));
   // Out at the sides the fire has little to burn: low, sheer licks and no wall.
   opacity *= mix(1.0, smoothstep(0.10, 0.78, reach + 0.70 * threads), (1.0 - lick) * (1.0 - smoothstep(0.40, 0.95, p.y)));
-  opacity *= mix(1.0, (0.16 + 0.95 * strand * strand) * smoothstep(0.17, 0.50, p.y + 0.16 * threads + 0.10 * wisps), 0.92 * flank);
+  opacity *= mix(1.0, (0.16 + 0.95 * strand * strand) * smoothstep(0.05, 0.30, p.y + 0.12 * threads + 0.06 * wisps), 0.92 * flank);
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
   opacity *= rooted; // no veil of gas hangs there: the small tongues fill it
@@ -324,7 +326,9 @@ void main() {
   color *= mix(vec3(1.0), vec3(1.0, 0.80, 0.56), lick); // close to the embers it burns a deeper orange
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
-  gl_FragColor = vec4(light * vSheet.w * uIntensity, opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick)); // a cool tip never darkens the fire behind it
+  float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 2.4), (1.0 - lick) * smoothstep(0.42, 0.80, solid) * smoothstep(0.16, 0.44, heat)); // the body of the fire hides the wall behind it
+  gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
 }
@@ -351,9 +355,8 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [0.12, -3.27, 0.911, 0.42, 0.47, 0.70],
   [-0.22, -3.23, 0.613, 0.36, 0.40, 0.66],
   [-0.12, -3.25, 0.189, 0.62, 0.33, 0.60],
-  // Two that burn on the face of the billet across and fold over its upper edge.
+  // One that burns on the face of the billet across and folds over its upper edge.
   [-0.15, -3.31, 0.803, 0.52, 0.79, 0.86, 0.32],
-  [0.06, -3.35, 0.439, 0.46, 0.70, 0.78, 0.35],
   // One at the far end of that billet, so the fire has no side to it.
   [-0.31, -3.345, 0.257, 0.32, 0.62, 0.82, 0.34],
   // A low row along its upper edge, where the great flames behind would end in a straight line.

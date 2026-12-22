@@ -40,9 +40,9 @@ void main() {
   float fibre = 0.0;
   for (int o = 0; o < 4; o++) fibre += wave(uv, ivec2(7 << o, 52 << o), 20 + o) * (o < 2 ? 0.8 : 1.0);
   // Vessels cut open along the face: short dark strokes, thickest in the early wood.
-  float open = 0.0; vec2 p = uv * vec2(64.0, 340.0); ivec2 i = ivec2(floor(p));
+  float open = 0.0; vec2 p = uv * vec2(56.0, 430.0); ivec2 i = ivec2(floor(p));
   for (int y = -1; y <= 1; y++) for (int x = -1; x <= 1; x++) {
-    ivec2 c = i + ivec2(x, y); vec3 a = rnd(c, ivec2(64, 340), 30); vec2 d = p - vec2(c) - a.xy;
+    ivec2 c = i + ivec2(x, y); vec3 a = rnd(c, ivec2(56, 430), 30); vec2 d = p - vec2(c) - a.xy;
     open = max(open, step(0.62 + 0.30 * late, a.z) * (1.0 - smoothstep(0.35, 0.85, abs(d.x))) * (1.0 - smoothstep(0.20, 0.62, abs(d.y))));
   }
   // Drying has opened a few long checks.
@@ -53,7 +53,9 @@ void main() {
 
 /** r: height, g: late wood, b: open pores and checks, a: tone of the fibres. `at` in metres: along, across. */
 export const GRAIN_TAP = `uniform sampler2D uWoodGrain;
-vec4 wgTap(vec2 at) { return texture2D(uWoodGrain, at / vec2(${ALONG.toFixed(2)}, ${ACROSS.toFixed(2)}), -0.5); }
+vec4 wgTap(vec2 at) { return texture2D(uWoodGrain, at / vec2(${ALONG.toFixed(2)}, ${ACROSS.toFixed(2)})); }
+// For boards laid side by side: the slope of the unbroken plane picks the mip, so no seam shows a coarser one.
+vec4 wgTap(vec2 at, vec2 plane) { vec2 size = vec2(${ALONG.toFixed(2)}, ${ACROSS.toFixed(2)}); return textureGrad(uWoodGrain, at / size, dFdx(plane) / size, dFdy(plane) / size); }
 // How the wood takes its colour from one reading of the grain: rings, then fibres, then what is open.
 vec3 wgTone(vec4 g, float figure, float fibre) { return mix(vec3(1.16, 1.13, 1.08), vec3(0.50, 0.42, 0.36), g.g * figure) * (1.0 + fibre * (2.0 * g.a - 1.0)) * (1.0 - 0.72 * g.b); }`;
 
@@ -64,8 +66,8 @@ export function createWoodGrain() {
     uniform,
     prepare(renderer: THREE.WebGLRenderer) {
       owned?.dispose();
-      const size = Math.min(1024, renderer.capabilities.maxTextureSize), before = renderer.getRenderTarget(), pass = new FullscreenPass(), bake = passMaterial(BAKE, {}, { blending: THREE.NoBlending });
-      owned = new THREE.WebGLRenderTarget(size, size, { type: THREE.UnsignedByteType, depthBuffer: false, colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+      const before = renderer.getRenderTarget(), pass = new FullscreenPass(), bake = passMaterial(BAKE, {}, { blending: THREE.NoBlending });
+      owned = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.UnsignedByteType, depthBuffer: false, colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
       pass.render(renderer, bake, owned);
       renderer.setRenderTarget(before); bake.dispose(); pass.dispose();
       uniform.value = owned.texture;
@@ -104,7 +106,7 @@ ${boards ? `{
   float gap = min(min(fract(across), 1.0 - fract(across)) * ${boards.width.toFixed(3)}, min(fract(run), 1.0 - fract(run)) * ${boards.length.toFixed(3)}), px = max(length(fwidth(wgAt)), 1e-5);
   wgSeam = mix(1.0, smoothstep(0.0008, max(0.0042, px * 1.4), gap), 1.0 - 0.65 * smoothstep(0.005, 0.022, px));
 }` : ''}
-wgG = wgTap((wgAt + wgShift) * ${scale});
+wgG = wgTap((wgAt + wgShift) * ${scale}, wgAt * ${scale});
 wgWear = smoothstep(0.10, 0.55, bwFbm3(vSurface * 1.1 + 4.0));
 diffuseColor.rgb *= wgTone(wgG, ${(o.figure ?? 0.8).toFixed(3)}, 0.30) * (${boards ? `1.0 + ${boards.tone.toFixed(3)} * (wgBoard - 0.5)` : '1.0'}) * (1.0 + 0.16 * bwFbm3(vec3(wgAt * vec2(0.9, 2.6), 3.0)));
 diffuseColor.rgb *= mix(0.30, 1.0, wgSeam);`,

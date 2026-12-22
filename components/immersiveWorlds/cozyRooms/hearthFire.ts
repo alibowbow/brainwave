@@ -29,7 +29,7 @@ const LOGS: Firewood[] = [
   { radius: 0.088, from: [-0.47, 0.474, -3.47], to: [0.40, 0.482, -3.62], roll: 0.9 },
   { radius: 0.074, from: [-0.13, 0.755, -3.585], to: [0.51, 0.430, -3.43], roll: 0.4, splits: [[2.6, 0.92]] },
   // The backlog: it lies against the wall, half burnt, and closes the stack from behind.
-  { radius: 0.098, from: [-0.50, 0.322, -3.850], to: [0.47, 0.306, -3.862], roll: 1.7 },
+  { radius: 0.112, from: [-0.50, 0.324, -3.846], to: [0.47, 0.312, -3.850], roll: 1.7 },
 ];
 const axisOf = (log: Firewood) => new THREE.Vector3(...log.to).sub(new THREE.Vector3(...log.from));
 
@@ -305,14 +305,14 @@ void main() {
   float streams = smoothstep(0.42, 0.92, 1.0 - abs(mid(vec3(x * 1.45 + seed * 2.3, rise * 0.16 - t * 0.12, seed + 0.27))));
   float opacity = cover * mix(0.04, 1.0, root * root) * mix(streams, 1.0, max(lick, smoothstep(0.16, 0.52, p.y)));
   // Out at the sides the fire has little to burn: low, sheer licks and no wall.
-  opacity *= mix(1.0, smoothstep(0.10, 0.78, reach + 0.70 * threads), (1.0 - lick) * (1.0 - smoothstep(0.40, 0.95, p.y)));
+  opacity *= mix(1.0, smoothstep(0.12, 0.70, reach + 0.36 * threads), (1.0 - lick) * (1.0 - smoothstep(0.40, 0.95, p.y)));
   opacity *= mix(1.0, (0.16 + 0.95 * strand * strand) * smoothstep(0.05, 0.30, p.y + 0.12 * threads + 0.06 * wisps), 0.92 * flank);
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
   opacity *= mix(1.0, smoothstep(0.20, 0.50, heat), low * (1.0 - smoothstep(0.55, 0.90, reach))); // no cool curl stays behind at the sides
   opacity *= 1.0 - 0.90 * between;
   opacity = mix(opacity, smoothstep(0.16, 0.66, opacity), low); // a tongue or nothing: no veil with the wall showing through
-  opacity *= rooted; // no veil of gas hangs there: the small tongues fill it
+  opacity *= mix(0.62, 1.0, rooted); // thinner there, but it never lets go of the wood
   // High up the cool skin of a tongue is all but clear: its tip has no outline.
   opacity *= mix(1.0, smoothstep(0.02, 0.30, heat + 0.10 * wisps), 0.72 * (1.0 - lick) * smoothstep(0.42, 0.85, h));
   // A sheet thins to nothing where it meets a billet, so no cut line shows on the wood.
@@ -377,8 +377,8 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   // A low row along its upper edge, where the great flames behind would end in a straight line.
   [-0.25, -3.375, 0.671, 0.27, 0.40, 0.80, 0.43],
   // Others curl up over the bark, each from its own height.
-  [0.05, -3.365, 0.959, 0.24, 0.50, 0.86, 0.36],
-  [-0.36, -3.360, 0.123, 0.20, 0.44, 0.84, 0.33],
+  [0.03, -3.365, 0.959, 0.22, 0.50, 0.86, 0.39],
+  [-0.36, -3.360, 0.123, 0.22, 0.56, 0.84, 0.42],
   [-0.12, -3.370, 0.337, 0.20, 0.38, 0.84, 0.41],
 ];
 
@@ -619,14 +619,15 @@ float clAsh = smoothstep(0.30, 0.95, clUp * 0.42 + clLump.y * 0.35 + clLump.z * 
 float clMid = exp(-pow(abs(clP.x / 0.27), 2.0)) * (1.0 - smoothstep(1.2, 1.8, vColor.b)); // hottest right under the flames
 clAsh *= 1.0 - 0.62 * clMid;
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
-diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.275, 0.292, 0.318) * (0.85 + 0.2 * clGrain), clAsh * mix(0.34, 0.98, smoothstep(0.35, 0.78, clLump.z)));
+diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.340, 0.352, 0.372) * (0.80 + 0.40 * clGrain), clAsh * mix(0.34, 0.98, smoothstep(0.35, 0.78, clLump.z)));
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
 vec3 clQ = clP * vec3(1.0, 1.0, mix(1.0, 0.42, clBed)); // drawn out toward the room by the rake, so it does not lie in streaks
 float clPx = length(fwidth(clP)), clArea = sqrt(length(dFdx(clP)) * length(dFdy(clP))); // it is seen at a slant: judged by its length the powder would blur away
 float clCrumb = bwNoise(clQ * 120.0) * bwResolve(clArea * 120.0) + 0.8 * bwNoise(clQ * 48.0) * bwResolve(clArea * 48.0) + 0.9 * bwNoise(clQ * 260.0) * bwResolve(clArea * 200.0);
 float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(clArea * 85.0);
-float clThin = 1.0 - smoothstep(0.004, 0.030, clP.y - 0.1 + 0.010 * clCrumb + 0.012 * clPatch); // where it runs out the sooty floor shows between the grains
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.066, 0.078, 0.092), vec3(0.280, 0.322, 0.366), smoothstep(-0.55, 0.62, 0.8 * clPatch + 0.95 * clCrumb)) * (1.0 - 0.70 * clSpeck) * (1.0 - 0.80 * clShade) * (1.0 - 0.72 * clThin), clBed);
+// It runs out in loose grains, never along the line where two surfaces cross.
+float clThin = clP.y - 0.1 + 0.009 * clCrumb + 0.012 * clPatch; if (clBed > 0.5 && clThin < 0.006) discard; clThin = 1.0 - smoothstep(0.006, 0.034, clThin);
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.066, 0.078, 0.092), vec3(0.280, 0.322, 0.366), smoothstep(-0.55, 0.62, 0.8 * clPatch + 0.95 * clCrumb)) * (1.0 - 0.70 * clSpeck) * (1.0 - 0.80 * clShade) * (1.0 - 0.34 * clThin), clBed);
 // Draught passing over the bed: slow bright patches crossing from lump to lump.
 float clDraught = 0.5 + 1.0 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.26, uFireTime * 0.23, clP.z * 5.0));
 float clHeat = (1.0 - smoothstep(0.70, 1.30 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught + 0.30 * clMid) * uFireHeat;

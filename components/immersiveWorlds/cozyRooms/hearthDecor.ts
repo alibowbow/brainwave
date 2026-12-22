@@ -1,0 +1,286 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { noise3 } from '../shared/render/noise';
+
+/*
+ * What dresses the hearth room: an evergreen garland with small lights woven
+ * into it, a window onto a blue evening, a painting and the steam of a mug.
+ * Everything solid is ordinary lit geometry, so the fire shapes it too.
+ */
+
+type Random = () => number;
+
+const tinted = (geometry: THREE.BufferGeometry, color: THREE.Color) => {
+  const g = geometry.index ? geometry.toNonIndexed() : geometry;
+  g.deleteAttribute('uv');
+  const n = g.attributes.position.count, colors = new Float32Array(n * 3);
+  for (let i = 0; i < n; i++) colors.set([color.r, color.g, color.b], i * 3);
+  g.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+  if (g !== geometry) geometry.dispose();
+  return g;
+};
+
+/** Fir sprigs laid over one another along `path`, with cones and berries tucked in. */
+export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, sprigs: number, fullness = 1) {
+  const position: number[] = [], normal: number[] = [], color: number[] = [];
+  const extras: THREE.BufferGeometry[] = [];
+  const up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), side = new THREE.Vector3(), n = new THREE.Vector3();
+  const needle = (base: THREE.Vector3, tip: THREE.Vector3, width: number, c: THREE.Color) => {
+    a.subVectors(tip, base).normalize();
+    side.crossVectors(a, up).normalize();
+    if (side.lengthSq() < 0.5) side.set(1, 0, 0);
+    side.applyAxisAngle(a, random() * Math.PI);
+    n.crossVectors(side, a).normalize();
+    const mid = base.clone().lerp(tip, 0.45);
+    const l = mid.clone().addScaledVector(side, -width), r = mid.clone().addScaledVector(side, width);
+    for (const [p, gain] of [[base, 0.45], [r, 0.9], [l, 0.9], [l, 0.9], [r, 0.9], [tip, 1.25]] as const) {
+      position.push(p.x, p.y, p.z); normal.push(n.x, n.y, n.z); color.push(c.r * gain, c.g * gain, c.b * gain);
+    }
+  };
+  const greens = ['#58794a', '#6a8a52', '#4c7052', '#7c965c'].map(c => new THREE.Color(c));
+  const bark = new THREE.Color('#4a3524');
+  for (let i = 0; i < sprigs; i++) {
+    const t = (i + random() * 0.8) / sprigs, root = path.getPointAt(Math.min(1, t)), along = path.getTangentAt(Math.min(1, t));
+    const lay = random() < 0.5 ? 1 : -1;
+    const direction = along.clone().multiplyScalar(lay * (0.6 + random() * 0.5)).add(new THREE.Vector3((random() - 0.5) * 0.5, (random() - 0.42) * 0.85, 0.15 + random() * 0.55)).normalize();
+    const length = (0.11 + random() * 0.10) * fullness, twig = 26;
+    const c = greens[Math.floor(random() * greens.length)].clone().multiplyScalar(0.8 + random() * 0.45);
+    const tip = root.clone().addScaledVector(direction, length); tip.y -= length * 0.16;
+    needle(root, tip, 0.0022, bark);
+    for (let k = 0; k < twig; k++) {
+      const f = 0.08 + 0.92 * k / twig, at = root.clone().lerp(tip, f); at.y += Math.sin(f * Math.PI) * length * 0.05;
+      const spin = k * 2.4 + random() * 0.6;
+      const out = new THREE.Vector3(Math.cos(spin), Math.sin(spin) * 0.8 + 0.12, Math.sin(spin * 0.7)).cross(direction).normalize();
+      const reach = (0.026 + random() * 0.012) * fullness * (1 - 0.35 * f);
+      needle(at, at.clone().addScaledVector(out, reach).addScaledVector(direction, reach * 0.85), 0.0023, c);
+    }
+  }
+  // Pine cones: overlapping scales spiralling around a core.
+  const cone = (at: THREE.Vector3, size: number) => {
+    const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(1.1 + random() * 0.8, random() * 3, (random() - 0.5) * 1.6));
+    const parts: THREE.BufferGeometry[] = [];
+    for (let k = 0; k < 62; k++) {
+      const f = k / 62, angle = k * 2.39996, r = size * 0.44 * Math.sin(Math.PI * (0.16 + 0.78 * f)) ** 0.8;
+      const g = new THREE.SphereGeometry(1, 6, 4);
+      g.scale(size * 0.13, size * 0.035, size * 0.16);
+      g.translate(0, 0, r); g.rotateX(-0.5 + f * 0.75); g.rotateY(angle); g.translate(0, size * (f - 0.5) * 1.05, 0);
+      parts.push(tinted(g, new THREE.Color('#6f4c31').multiplyScalar(0.55 + 0.6 * random())));
+    }
+    const merged = mergeGeometries(parts, false)!; parts.forEach(g => g.dispose());
+    merged.applyMatrix4(turn); merged.translate(at.x, at.y, at.z);
+    extras.push(merged);
+  };
+  for (const t of [0.07, 0.24, 0.39, 0.63, 0.8, 0.95]) cone(path.getPointAt(t).add(new THREE.Vector3(0, 0.03, 0.075)), 0.085 + random() * 0.025);
+  for (const t of [0.13, 0.31, 0.46, 0.55, 0.71, 0.88]) for (let k = 0; k < 6; k++) {
+    const g = new THREE.SphereGeometry(0.011 + random() * 0.004, 12, 8), p = path.getPointAt(Math.min(1, t + (random() - 0.5) * 0.022));
+    g.translate(p.x, p.y + 0.02 + random() * 0.05, p.z + 0.065 + random() * 0.035);
+    extras.push(tinted(g, new THREE.Color('#8e2a1e').multiplyScalar(0.8 + random() * 0.4)));
+  }
+  const needles = new THREE.BufferGeometry();
+  needles.setAttribute('position', new THREE.Float32BufferAttribute(position, 3));
+  needles.setAttribute('normal', new THREE.Float32BufferAttribute(normal, 3));
+  needles.setAttribute('color', new THREE.Float32BufferAttribute(color, 3));
+  const props = mergeGeometries(extras, false)!; extras.forEach(g => g.dispose());
+  return { needles, props };
+}
+
+/** Warm-white bulbs at given points: a round bright core inside a small soft halo. */
+export function createBulbs(points: THREE.Vector3[], random: Random, time: { value: number }) {
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  geometry.setAttribute('glow', new THREE.Float32BufferAttribute(points.flatMap(() => [0.58 + random() ** 1.4 * 0.72, random() * 6.28]), 2));
+  const uniforms = { uTime: time, uHeight: { value: 900 } };
+  const bulbs = new THREE.Points(geometry, new THREE.ShaderMaterial({
+    uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    vertexShader: `attribute vec2 glow; uniform float uTime, uHeight; varying float vGlow;
+      void main() {
+        vec4 mv = modelViewMatrix * vec4(position, 1.0);
+        gl_Position = projectionMatrix * mv;
+        gl_PointSize = 0.085 * glow.x * uHeight * projectionMatrix[1][1] / -mv.z;
+        vGlow = glow.x * (0.93 + 0.07 * sin(uTime * 0.6 + glow.y));
+      }`,
+    fragmentShader: `varying float vGlow;
+      void main() {
+        float r = length(gl_PointCoord - 0.5) * 2.0;
+        // A few pixels across: only a soft core still reads as round.
+        float core = exp(-r * r * 44.0);
+        float halo = exp(-r * r * 7.0) * (1.0 - smoothstep(0.7, 1.0, r));
+        gl_FragColor = vec4((vec3(5.6, 3.6, 1.7) * core + vec3(1.25, 0.56, 0.17) * halo) * vGlow, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+  const size = new THREE.Vector2();
+  bulbs.onBeforeRender = renderer => { const target = renderer.getRenderTarget(); uniforms.uHeight.value = 0.5 * (target ? target.height : renderer.getDrawingBufferSize(size).y); };
+  bulbs.renderOrder = 4; bulbs.name = 'hearth-fairy-lights';
+  return bulbs;
+}
+
+/** The blue hour behind glass: sky, a few stars and pine ridges sinking into mist, with real parallax. */
+export function createEveningPane(width: number, height: number, time: { value: number }) {
+  return new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.ShaderMaterial({
+    uniforms: { uTime: time },
+    vertexShader: `varying vec3 vRay; varying vec2 vPane;
+      void main() {
+        vec4 world = modelMatrix * vec4(position, 1.0);
+        vRay = world.xyz - cameraPosition; vPane = uv;
+        gl_Position = projectionMatrix * viewMatrix * world;
+      }`,
+    fragmentShader: `uniform float uTime; varying vec3 vRay; varying vec2 vPane;
+      float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
+      float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
+      // One stand of firs: a ridge line, and trees whose boughs droop and thin out unevenly.
+      float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
+      // x: trees, y: snow lying on their boughs, z: the white slope they stand on.
+      vec3 pines(vec2 p, float scale, float ground, float seed, float soft) {
+        float w = fwidth(p.x) * scale * 1.2 + soft, cover = 0.0, snow = 0.0;
+        vec2 q = p * scale;
+        float hill = ground * scale + (n1(q.x * 0.17 + seed) - 0.5) * 1.6;
+        for (int k = -2; k <= 2; k++) {
+          float id = floor(q.x) + float(k), r = h1(id + seed * 13.0), r2 = h1(id * 1.7 + seed * 7.0);
+          float cx = id + 0.5 + (r - 0.5) * 0.9, tall = 1.3 + 2.6 * r2 * r2 + 0.5 * r;
+          float dx = q.x - cx, side = dx < 0.0 ? 3.0 : 11.0, far = abs(dx);
+          // Boughs droop from the trunk in uneven whorls and fray at their ends.
+          float y = (q.y - hill) / tall, reach = max(1.0 - y, 0.0), climb = (y * tall + far * 0.62) * 6.5 + r * 40.0;
+          climb += 1.7 * n1(climb * 0.55 + side);
+          float whorl = fract(climb), lot = h1(floor(climb) + side + r * 9.0);
+          float fray = n2(vec2(dx * 26.0, q.y * 26.0) + seed);
+          float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
+          float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
+          if (tree > cover) snow = smoothstep(0.10, 0.34, whorl) * smoothstep(0.80, 0.42, whorl) * smoothstep(0.34, 0.72, fray + 0.25 * lot) * smoothstep(0.05, 0.5, far / max(spread, 0.02) + 0.3 * reach);
+          cover = max(cover, tree);
+        }
+        return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
+      }
+      void main() {
+        vec3 d = normalize(vRay);
+        vec2 p = d.xy / -d.z;
+        float up = clamp((p.y - 0.02) / 0.42, 0.0, 1.0);
+        vec3 sky = mix(vec3(0.150, 0.235, 0.400), vec3(0.040, 0.085, 0.215), smoothstep(0.0, 0.7, up));
+        sky = mix(sky, vec3(0.014, 0.036, 0.115), smoothstep(0.5, 1.0, up));
+        sky += vec3(0.115, 0.075, 0.085) * exp(-up * 7.0);
+        vec2 cell = floor(p * 46.0), f = fract(p * 46.0) - 0.5;
+        float r = h2(cell);
+        vec2 o = (vec2(h2(cell + 3.1), h2(cell + 7.7)) - 0.5) * 0.6;
+        float star = exp(-dot(f - o, f - o) * 260.0) * step(0.93, r) * smoothstep(0.35, 0.8, up);
+        sky += vec3(0.8, 0.9, 1.0) * star * (0.8 + 0.2 * sin(uTime * 0.7 + r * 90.0)) * 1.4;
+        vec3 color = sky;
+        // Ridges recede into mist; snow lies along the boughs of the nearer trees.
+        vec3 stand = pines(p, 34.0, 0.085, 3.0, 0.10);
+        color = mix(color, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
+        color = mix(color, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((p.y - 0.045) * 10.0, 2.0)));
+        stand = pines(p + vec2(0.13, 0.0), 21.0, 0.030, 8.0, 0.045);
+        color = mix(color, mix(vec3(0.052, 0.088, 0.162), vec3(0.165, 0.220, 0.325), stand.y * 0.75), stand.x * 0.90);
+        color = mix(color, vec3(0.150, 0.205, 0.315), stand.z);
+        color = mix(color, vec3(0.120, 0.172, 0.275), 0.50 * exp(-pow((p.y + 0.030) * 12.0, 2.0)));
+        stand = pines(p + vec2(0.405, 0.0), 12.0, -0.075, 21.0, 0.018);
+        color = mix(color, mix(vec3(0.018, 0.034, 0.068), vec3(0.190, 0.245, 0.350), stand.y * 0.85), stand.x * 0.97);
+        color = mix(color, vec3(0.175, 0.232, 0.345) * (0.86 + 0.28 * n1(p.x * 9.0 + 4.0)), stand.z);
+        // A few flakes drifting down, near and far.
+        for (int k = 0; k < 3; k++) {
+          float z = k == 0 ? 40.0 : k == 1 ? 24.0 : 13.0, far = float(k) * 0.5;
+          vec2 s = p * z + vec2(0.35 * sin(uTime * 0.21 + float(k)) + far * 3.3, uTime * mix(0.60, 0.42, far));
+          vec2 c = floor(s); s = fract(s) - 0.5;
+          float lot = h2(c + 4.4), grain = h2(c + 6.3);
+          vec2 at = (vec2(h2(c + 1.7), h2(c + 9.2)) - 0.5) * 0.7;
+          at.x += 0.12 * sin(uTime * 0.6 + lot * 40.0);
+          float size = mix(0.035, 0.115, grain * grain), soft = mix(0.55, 0.05, h2(c + 2.9));
+          color += vec3(0.30, 0.37, 0.48) * smoothstep(size, size * soft, length(s - at)) * step(0.60, lot) * mix(0.34, 0.62, far) * (0.45 + 0.75 * h2(c + 8.8)) * (0.5 + 0.5 * soft + 0.4 * (1.0 - grain));
+        }
+        // Frost grown in from the lower corners of every pane.
+        vec2 q = fract(vPane * vec2(2.0, 3.0)), corner = vec2(min(q.x, 1.0 - q.x) * ${(width / 2).toFixed(3)}, q.y * ${(height / 3 * 1.2).toFixed(3)});
+        float fern = 0.55 * n2(vPane * 26.0) + 0.30 * n2(vPane.yx * 61.0) + 0.15 * n2(vPane * 140.0);
+        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.55 * smoothstep(0.115, 0.030, length(corner) - 0.09 * (fern - 0.5)));
+        // The lit room, faintly mirrored in old glass.
+        vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
+        color += vec3(0.105, 0.040, 0.010) * exp(-dot(g, g) * 26.0) + vec3(0.012, 0.007, 0.004);
+        gl_FragColor = vec4(color * 0.92, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }));
+}
+
+/** Steam curling off a hot drink; `mesh` is a small upright card. */
+export function createSteam(noise: THREE.Data3DTexture, time: { value: number }) {
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide,
+    uniforms: { uNoise: { value: noise }, uTime: time },
+    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `precision highp sampler3D; uniform sampler3D uNoise; uniform float uTime; varying vec2 vUv;
+      void main() {
+        vec2 p = vec2(vUv.x - 0.5, vUv.y); float t = uTime;
+        p.x += (texture(uNoise, vec3(0.2, p.y * 0.28 - t * 0.045, t * 0.012)).r - 0.5) * 0.85 * p.y;
+        p.x += (texture(uNoise, vec3(p.x * 0.5, p.y * 0.5 - t * 0.085, 0.6)).g - 0.5) * 0.22 * p.y;
+        float body = exp(-pow(abs(p.x + 0.15 * sin(p.y * 8.5 - t * 0.5) * p.y) / (0.055 + 0.17 * p.y), 2.0) * 1.6);
+        float n = texture(uNoise, vec3(p.x * 0.9, p.y * 0.34 - t * 0.07, 0.3 + t * 0.01)).g;
+        float veil = 1.0 - smoothstep(0.02, 0.24, abs(n - 0.5));
+        float a = body * (0.06 + 0.94 * veil) * smoothstep(0.0, 0.10, p.y) * pow(1.0 - p.y, 1.9) * 0.29;
+        gl_FragColor = vec4(vec3(0.62, 0.42, 0.27) * a, a * 0.25);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  return material;
+}
+
+/** Where a tied-back curtain is held, as a share of its drop. */
+export const CURTAIN_TIE = 0.6;
+export const CURTAIN_PLEATS = 5;
+
+/** Curtain drawn to its outer edge (-1 left, 1 right) and held there by a tie: deep, uneven folds. */
+export function curtainSurface(x0: number, x1: number, top: number, bottom: number, z: number, seed: number, outer: -1 | 1) {
+  return (u: number, v: number, target: THREE.Vector3) => {
+    const drop = 1 - v, away = drop - CURTAIN_TIE;
+    const held = Math.exp(-((away / (away < 0 ? 0.26 : 0.20)) ** 2)), width = 1 - 0.56 * held;
+    // Gathers differ in width and depth, drift as they fall, and some die out on the way.
+    const run = u + (0.080 * noise3(u * 4, seed, 3) + 0.042 * noise3(u * 2.5, v * 1.8, seed)) * Math.min(1, drop * 5);
+    const deep = (0.80 + 0.45 * noise3(run * 5, v * 0.9, seed + 2) * Math.min(1, drop * 5)) * (1 - 0.62 * held);
+    const wave = -Math.cos(run * CURTAIN_PLEATS * Math.PI * 2), pinch = Math.exp(-((drop / 0.05) ** 2)); // pleats are pinched at the heading
+    const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch)) * deep * (1 - 0.35 * pinch);
+    const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
+    const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
+    const sag = away < 0 ? -0.05 * inner * held : 0;
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.012 * folds + 0.018 * noise3(u * 3.2, seed, 9)), z + folds * (0.0115 + 0.0085 * drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+  };
+}
+
+/**
+ * A stuffed leather pouf: wedges meeting at a button, a band of side panels, piped
+ * seams between them. The seams are real geometry, so they stay clean at any distance.
+ */
+export function createPouf(radius: number, height: number) {
+  const gores = 12, around = 192, rows = 44, tuft = 0.022;
+  const surface = (turn: number, fall: number, target: THREE.Vector3, proud = 0) => {
+    // fall: 0 at the button, 1 on the floor. A flat crown, full sides, tucked under.
+    const phi = fall * Math.PI, bow = Math.abs(Math.sin(turn * gores / 2)), swell = 1 - (1 - bow) ** 2.4;
+    const flank = Math.abs(Math.sin(phi)) ** 0.54, crown = Math.sign(Math.cos(phi)) * Math.abs(Math.cos(phi)) ** 0.60;
+    const near = THREE.MathUtils.smoothstep(flank, 0.05, 0.55);
+    const slack = 1 + 0.020 * noise3(Math.cos(turn) * 2.2, fall * 3, Math.sin(turn) * 2.2) + 0.006 * noise3(Math.cos(turn) * 7, fall * 11, Math.sin(turn) * 7);
+    const r = radius * flank * (1 - 0.010 * (1 - swell) * near) * slack + proud * near;
+    const y = height / 2 * crown * (1 - 0.022 * (1 - swell) * near * (crown > 0 ? 1 : 0)) - (crown > 0 ? tuft * Math.exp(-((r / 0.075) ** 2)) : 0) + proud * (1 - near);
+    return target.set(Math.cos(turn) * r, y, Math.sin(turn) * r);
+  };
+  const v = new THREE.Vector3();
+  const hide = new THREE.PlaneGeometry(1, 1, around, rows), p = hide.attributes.position, uv = hide.attributes.uv;
+  for (let i = 0; i < p.count; i++) { surface(-uv.getX(i) * Math.PI * 2, 1 - uv.getY(i), v); p.setXYZ(i, v.x, v.y, v.z); }
+  hide.deleteAttribute('uv'); hide.computeVertexNormals();
+  const n = hide.attributes.normal; // close the seam where the sheet meets itself
+  for (let j = 0; j <= rows; j++) {
+    const a = j * (around + 1), b = a + around;
+    v.set(n.getX(a) + n.getX(b), n.getY(a) + n.getY(b), n.getZ(a) + n.getZ(b)).normalize();
+    n.setXYZ(a, v.x, v.y, v.z); n.setXYZ(b, v.x, v.y, v.z);
+  }
+  const seams: THREE.BufferGeometry[] = [];
+  for (let k = 0; k < gores; k++) {
+    const points = Array.from({ length: 34 }, (_, i) => surface(k / gores * Math.PI * 2, 0.045 + i / 33 * 0.80, new THREE.Vector3(), 0.0015));
+    seams.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points), 66, 0.0036, 8, false));
+  }
+  for (const fall of [0.285, 0.70]) {
+    const ring = Array.from({ length: 96 }, (_, i) => surface(i / 96 * Math.PI * 2, fall, new THREE.Vector3(), 0.0015));
+    seams.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(ring, true), 192, 0.0040, 8, true));
+  }
+  const piping = mergeGeometries(seams, false)!; seams.forEach(g => g.dispose());
+  piping.deleteAttribute('uv');
+  return { hide, piping, buttonY: height / 2 - tuft };
+}

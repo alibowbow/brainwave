@@ -38,16 +38,20 @@ export interface WoodSurfaceOptions {
   wear?: number;
   /** Relief multiplier. */
   bump?: number;
+  /** How far the rings wander from true circles, in metres (default 0.05). */
+  warp?: number;
+  /** How unevenly the rings are spaced and coloured (default 0: regular). */
+  uneven?: number;
   /** Per-surface variation seed. */
   seed?: number;
   /** Shader-drawn boards: width across the grain, length along it, bevel width (metres). */
-  planks?: { width: number; length: number; bevel?: number; tone?: number };
+  planks?: { width: number; length: number; bevel?: number; tone?: number; /** Blend board tones across a joint so distant ones do not step (default off). */ filtered?: boolean };
 }
 
 const swizzle = { x: 'zyx', y: 'xzy', z: 'xyz' } as const;
 
 export function applyWoodSurface<T extends THREE.MeshStandardMaterial>(material: T, options: WoodSurfaceOptions): T {
-  const o = { axis: 'z' as const, scale: 1, rings: 28, figure: 0.65, pores: 0.4, wear: 0.15, bump: 1, seed: 0, ...options };
+  const o = { axis: 'z' as const, scale: 1, rings: 28, figure: 0.65, pores: 0.4, wear: 0.15, bump: 1, warp: 0.05, seed: 0, ...options };
   const planks = o.planks;
   const latewood = o.latewood ? glslVec3(o.latewood) : 'diffuseColor.rgb * vec3(0.52, 0.43, 0.36)';
   const seed = o.seed * 17.31;
@@ -57,7 +61,7 @@ export function applyWoodSurface<T extends THREE.MeshStandardMaterial>(material:
     localAttribute: o.localFrame,
     color: `
 vec3 wdQ = (vSurface * ${glslFloat(o.scale)}).${swizzle[o.axis]} + vec3(${glslFloat(seed * 0.37)}, ${glslFloat(seed * 0.11)}, ${glslFloat(seed)});
-float wdBoard = 0.5, wdSeam = 1.0;
+float wdBoard = 0.5, wdSeam = 1.0;${planks?.filtered ? '\nfloat wdShade = 0.5, wdJoint = 1.0; vec2 wdStep = fwidth(wdQ.xy);' : ''}
 ${planks ? `{
   float wdW = ${glslFloat(planks.width)}, wdL = ${glslFloat(planks.length)};
   float wdCol = floor(wdQ.x / wdW);
@@ -73,18 +77,22 @@ ${planks ? `{
   wdSeam = smoothstep(0.0, max(wdBevel, wdPix * 1.5), wdEdge);
   // Seams fade as they shrink below a few pixels, leaving only the board tone.
   wdSeam = mix(1.0, wdSeam, 1.0 - 0.6 * smoothstep(wdBevel * 1.2, wdBevel * 5.0, wdPix));
-  wdQ += vec3(wdBoard * 3.7, wdBoard * 1.9, wdBoard * 11.0);
+${planks.filtered ? `  float wdNear = wdCol + (wdU < 0.5 * wdW ? -1.0 : 1.0);
+  float wdOther = bwHash1(vec3(wdNear, floor((wdQ.z + bwHash1(vec3(wdNear, 3.0, 7.0)) * wdL) / wdL), 11.0));
+  wdShade = mix(wdBoard, wdOther, 0.5 * (1.0 - smoothstep(0.0, 1.5 * max(fwidth(wdQ.x), 1e-5), min(wdU, wdW - wdU))));
+  wdJoint = 1.0 - smoothstep(wdBevel * 0.35, wdBevel * 0.9, wdPix);
+` : ''}  wdQ += vec3(wdBoard * 3.7, wdBoard * 1.9, wdBoard * 11.0);
 }` : ''}
 float wdWarp = bwFbm3(vec3(wdQ.xy * 2.4, wdQ.z * 0.32));
 vec2 wdPith = ${o.pith ? `vec2(${glslFloat(o.pith[0])}, ${glslFloat(o.pith[1])}) + vec2(${glslFloat(seed * 0.37)}, ${glslFloat(seed * 0.11)})` : 'vec2(0.31 + 0.25 * wdBoard, -0.27 + 0.1 * wdBoard)'};
-float wdR = length(wdQ.xy - wdPith) + wdWarp * 0.05 + bwNoise(vec3(wdQ.xy * 7.0, wdQ.z * 0.9)) * 0.005;
-float wdRings = wdR * ${glslFloat(o.rings)};
+float wdR = length(wdQ.xy - wdPith) + wdWarp * ${glslFloat(o.warp)} + bwNoise(vec3(wdQ.xy * 7.0, wdQ.z * 0.9)) * 0.005;
+float wdRings = wdR * ${glslFloat(o.rings)};${o.uneven ? `\nfloat wdYear = wdRings;\nwdRings += ${glslFloat(o.uneven)} * (1.5 * bwNoise(vec3(wdYear * 0.21, wdBoard * 9.0, wdQ.z * 0.12)) + 0.45 * bwNoise(vec3(wdYear * 0.6, wdBoard * 5.0, wdQ.z * 0.2)));` : ''}
 float wdF = fract(wdRings);
 float wdLate = smoothstep(0.42, 0.8, wdF) * (1.0 - smoothstep(0.88, 1.0, wdF));
-wdLate = mix(0.32, wdLate, bwResolve(fwidth(wdRings) * 1.6));
+${o.uneven ? `wdLate *= mix(1.0, 0.30 + 1.1 * smoothstep(-0.45, 0.5, bwNoise(vec3(wdYear * 0.37 + 5.0, wdBoard * 7.0, wdQ.z * 0.35))), ${glslFloat(o.uneven)});\n` : ''}wdLate = mix(0.32, wdLate, bwResolve(${planks?.filtered ? `length(wdStep) * ${glslFloat(o.rings)}` : 'fwidth(wdRings)'} * 1.6));
 float wdStreak = bwNoise(vec3(wdQ.xy * 150.0, wdQ.z * 2.2)) * bwResolve(length(fwidth(wdQ.xy)) * 150.0);
 float wdPore = smoothstep(0.62, 0.95, bwValue(vec3(wdQ.xy * 380.0, wdQ.z * 12.0))) * bwResolve(length(fwidth(wdQ)) * 380.0) * ${glslFloat(o.pores)};
-float wdTone = 0.9 + ${glslFloat(planks?.tone ?? 0.28)} * (wdBoard - 0.5) + 0.12 * bwFbm3(vec3(wdQ.xy * 0.9, wdQ.z * 0.15) + 1.3);
+float wdTone = 0.9 + ${glslFloat(planks?.tone ?? 0.28)} * (${planks?.filtered ? 'wdShade' : 'wdBoard'} - 0.5) + 0.12 * bwFbm3(vec3(wdQ.xy * 0.9, wdQ.z * 0.15) + 1.3);
 vec3 wdColor = mix(diffuseColor.rgb * 1.16, ${latewood}, wdLate * ${glslFloat(o.figure)}) * wdTone * (0.94 + 0.08 * wdStreak);
 wdColor *= 1.0 - 0.4 * wdPore;
 wdColor *= mix(0.55, 1.0, wdSeam);
@@ -101,7 +109,7 @@ ${o.bark ? `{
   wdColor = mix(wdColor, ${glslVec3(o.bark)} * (0.45 + 0.75 * wdFissure), wdBark);
 }` : ''}
 diffuseColor.rgb = wdColor;`,
-    height: `mix((-wdLate * 0.00022 + wdStreak * 0.00007 - wdPore * 0.0001 - (1.0 - wdSeam) * 0.0012) * ${glslFloat(o.bump)}, wdBarkH, wdBark)`,
+    height: `mix((-wdLate * 0.00022 + wdStreak * 0.00007 - wdPore * 0.0001 - (1.0 - wdSeam) * 0.0012${planks?.filtered ? ' * wdJoint' : ''}) * ${glslFloat(o.bump)}, wdBarkH, wdBark)`,
     roughness: 'roughnessFactor = mix(clamp(roughnessFactor * (0.9 + 0.22 * wdLate) + 0.22 * wdPore + 0.3 * wdWear + (1.0 - wdSeam) * 0.25, 0.04, 1.0), 0.95, wdBark);',
     lights: `#ifdef USE_CLEARCOAT
 material.clearcoat *= wdSeam * (1.0 - 0.75 * wdWear);

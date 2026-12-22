@@ -39,6 +39,16 @@ export interface RockSurfaceOptions {
   moss?: { color: THREE.ColorRepresentation; amount: number };
   /** Light reflected off sunlit water, dancing on nearby stone. */
   caustics?: { centre: THREE.Vector3; radius: number; color: THREE.Color; time: { value: number } };
+  /** Pale quartz veins (default 1). */
+  veins?: number;
+  /** Relief sampled per pixel instead of per 2x2 quad: smoother up close, more texture fetches. */
+  crisp?: boolean;
+  /** Darkens small hollows so a face lit head-on keeps its grain (0..1). */
+  pitted?: number;
+  /** Share of the sparse dark fractures (default 1): hair-thin ones break into dots on small stones. */
+  cracks?: number;
+  /** Feature scale along z relative to the other axes (default 1): below 1 for faces only ever seen foreshortened. */
+  depth?: number;
   /** Unique key: each distinct option set compiles to its own program. */
   key: string;
 }
@@ -82,16 +92,16 @@ ${materialNoise(renderer, material, shader)}
 ${options.caustics ? 'uniform float uRockTime; uniform vec3 uCausticCentre; uniform vec3 uCausticColor;' : ''}
 float rockCrackAt(vec3 p) {
   // Sparse fractures: a low-frequency mask keeps them from tiling into a net.
-  return pow(1.0 - abs(bwNoise(p * 1.15 + 3.1)), 22.0) * smoothstep(0.05, 0.45, bwNoise(p * 0.31 + 8.3));
+  return pow(1.0 - abs(bwNoise(p * 1.15 + 3.1)), 22.0) * smoothstep(0.05, 0.45, bwNoise(p * 0.31 + 8.3))${options.cracks === undefined ? '' : ` * ${f(options.cracks)}`};
 }
 float rockHeight(vec3 p) {
   float crack = rockCrackAt(p);
-  float grit = bwNoise(p * 84.0) * bwResolve(length(fwidth(p)) * 84.0);
+  float grit = bwNoise(p * 84.0) * bwResolve(${options.crisp ? 'sqrt(length(dFdx(p)) * length(dFdy(p)))' : 'length(fwidth(p))'} * 84.0);
   return bwFbm3(p * 2.6) * .035 + bwNoise(p * 11.) * .006 + bwNoise(p * 37.) * .0018 + grit * .0009 - crack * .012;
 }
 `)
       .replace('#include <color_fragment>', `#include <color_fragment>
-vec3 rockP = vRockWorld * ${f(o.scale)};
+vec3 rockP = vRockWorld * ${options.depth ? `vec3(${f(o.scale)}, ${f(o.scale)}, ${f(o.scale * options.depth)})` : f(o.scale)};
 float rockMacro = bwFbm3(rockP * 0.16 + 11.0);
 float rockMid = bwNoise(rockP * 0.9 + 4.0);
 float rockStrata = sin(rockP.y * 3.4 + bwFbm3(rockP * 0.22) * 5.0);
@@ -100,11 +110,14 @@ float rockCrack = rockCrackAt(rockP);
 float rockPit = smoothstep(0.35, 0.75, bwNoise(rockP * 4.3 + 1.7));
 float seam = abs(rockMid + .18 * rockStrata + .13 * bwNoise(rockP * 6.));
 float quartz = (1. - smoothstep(.0, .04 + fwidth(seam), seam)) * smoothstep(-.05, .27, rockMacro);
-vec3 rockColor = diffuseColor.rgb * (.76 + .43 * rockMacro + .15 * rockMid) + quartz * vec3(.085, .079, .067);
+vec3 rockColor = diffuseColor.rgb * (.76 + .43 * rockMacro + .15 * rockMid) + quartz * vec3(.085, .079, .067)${options.veins === undefined ? '' : ` * ${f(options.veins)}`};
 rockColor *= 1.0 + ${f(o.strata)} * 0.12 * rockStrata;
 rockColor = mix(rockColor, rockColor * ${vec3(o.stain)} * 1.6, rockStain * ${f(o.stainAmount)});
 rockColor *= 1.0 - ${f(o.cavity)} * (0.35 * rockCrack + 0.22 * rockPit);
-float rockAbove = vRockWorld.y - ${f(o.waterY)};
+${options.pitted ? `float rockPixel = sqrt(length(dFdx(rockP)) * length(dFdy(rockP)));
+float rockHollow = 0.22 * smoothstep(0.10, -0.60, bwFbm3(rockP * 7.0)) + 0.55 * smoothstep(-0.05, -0.50, bwNoise(rockP * 37.0)) * bwResolve(rockPixel * 37.0) + 0.35 * bwNoise(rockP * 6.0 + 9.0);
+rockColor *= 1.0 - ${f(options.pitted)} * clamp(rockHollow, -0.3, 1.0);
+` : ''}float rockAbove = vRockWorld.y - ${f(o.waterY)};
 float rockBand = 1.0 - smoothstep(0.0, ${f(o.wetBand)}, rockAbove + 0.12 * bwNoise(rockP * 1.7));
 float rockDrip = smoothstep(0.42, 0.72, bwFbm3(vec3(rockP.x * 2.2, rockP.y * 0.11, rockP.z * 2.2) + 19.0)) * ${f(o.drips)} * 2.0;
 float rockWet = clamp(max(max(${f(o.wetness)}, rockBand), rockDrip), 0.0, 1.0);
@@ -122,7 +135,10 @@ roughnessFactor = clamp(mix(roughnessFactor + rockCrack * 0.15, 0.92, rockMoss),
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 {
   float relief = rockHeight(rockP) / max(0.001, ${f(o.scale)});
-  vec3 chipped = bwSurfaceBump(-vViewPosition, normal, relief, faceDirection);
+  ${options.crisp ? `vec2 slope = vec2(rockHeight(rockP + dFdx(rockP)), rockHeight(rockP + dFdy(rockP))) / ${f(o.scale)} - relief;
+  vec3 chipped = bwSurfaceSlope(-vViewPosition, normal, slope, faceDirection);
+  // Split faces are coarse, weathered ones worn: relief varies from stone to stone.
+  chipped = mix(normal, chipped, 0.45 + 0.75 * smoothstep(-0.35, 0.45, bwNoise(rockP * 0.45 + 2.0)));` : 'vec3 chipped = bwSurfaceBump(-vViewPosition, normal, relief, faceDirection);'}
   normal = normalize(mix(normal, chipped, ${f(o.bump)} * mix(1.0, .65, rockWet)));
 }
 `)

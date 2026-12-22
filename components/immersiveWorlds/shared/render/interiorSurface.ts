@@ -14,13 +14,15 @@ import { materialNoise } from './materialNoise';
 
 /** Surface-gradient bump: perturbs a view-space normal by a height field given in metres. */
 export const GLSL_SURFACE_BUMP = /* glsl */ `
-vec3 bwSurfaceBump(vec3 viewPosition, vec3 n, float height, float faceDir) {
+vec3 bwSurfaceSlope(vec3 viewPosition, vec3 n, vec2 slope, float faceDir) {
   vec3 dpdx = dFdx(viewPosition), dpdy = dFdy(viewPosition);
-  float dhdx = dFdx(height), dhdy = dFdy(height);
   vec3 r1 = cross(dpdy, n), r2 = cross(n, dpdx);
   float det = dot(dpdx, r1) * faceDir;
-  vec3 grad = sign(det) * (dhdx * r1 + dhdy * r2);
+  vec3 grad = sign(det) * (slope.x * r1 + slope.y * r2);
   return normalize(abs(det) * n - grad);
+}
+vec3 bwSurfaceBump(vec3 viewPosition, vec3 n, float height, float faceDir) {
+  return bwSurfaceSlope(viewPosition, n, vec2(dFdx(height), dFdy(height)), faceDir);
 }
 /** 0 where a pattern of the given screen-space frequency would alias, 1 where it resolves. */
 float bwResolve(float frequencyPerPixel) { return 1.0 - smoothstep(0.2, 0.6, frequencyPerPixel); }
@@ -37,6 +39,12 @@ export interface SurfacePatch {
   roughness?: string;
   /** Expression (float, metres) for relief; applied after <normal_fragment_maps>. */
   height?: string;
+  /**
+   * Body of `float surfaceRelief(vec3 p)` (metres), an alternative to `height`
+   * for coarse relief seen up close. It is sampled at the pixel and its two
+   * neighbours, so shading has no 2x2 blocks; it may read globals from the header.
+   */
+  relief?: string;
   /** Code after <emissivemap_fragment>; may add to totalEmissiveRadiance. */
   emissive?: string;
   /** Code after <lights_physical_fragment>; may adjust `material` (e.g. clearcoat under USE_CLEARCOAT). */
@@ -94,14 +102,20 @@ varying vec3 vSurfaceWorld;
 varying vec2 vSurfaceUv;
 ${materialNoise(renderer, material, shader)}
 ${GLSL_SURFACE_BUMP}
-${patch.fragmentHeader ?? ''}`)
+${patch.fragmentHeader ?? ''}
+${patch.relief ? `float surfaceRelief(vec3 p) { ${patch.relief} }` : ''}`)
       .replace('#include <color_fragment>', `#include <color_fragment>
 float surfaceHeight = 0.0;
 ${patch.color ?? ''}
 ${patch.height ? `surfaceHeight = ${patch.height};` : ''}`)
       .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>\n${patch.roughness ?? ''}`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-${patch.height ? 'normal = bwSurfaceBump(-vViewPosition, normal, surfaceHeight, faceDirection);' : ''}`)
+${patch.height ? 'normal = bwSurfaceBump(-vViewPosition, normal, surfaceHeight, faceDirection);' : ''}
+${patch.relief ? `{
+  float reliefHere = surfaceRelief(vSurface);
+  vec2 reliefSlope = vec2(surfaceRelief(vSurface + dFdx(vSurface)), surfaceRelief(vSurface + dFdy(vSurface))) - reliefHere;
+  normal = bwSurfaceSlope(-vViewPosition, normal, reliefSlope, faceDirection);
+}` : ''}`)
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>\n${patch.emissive ?? ''}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>\n${patch.lights ?? ''}`);
   };
@@ -160,11 +174,13 @@ diffuseColor.rgb = plColor;`,
 
 export interface GlazeOptions {
   key: string;
-  /** Dark iron speckle density (0..1). */
+  /** Dark iron speckle density (0..1); 0 leaves the glaze clean. */
   speckle?: number;
   /** Colour where glaze pools thicker (rims, low areas use world height bands). */
   pool?: THREE.ColorRepresentation;
   scale?: number;
+  /** Calm the reflection where the surface turns away within a pixel or two (thin rims). */
+  calmRims?: boolean;
 }
 
 /** Fired stoneware glaze: speckles, pooled depth and a glassy clearcoat. */
@@ -177,12 +193,13 @@ export function createGlazeMaterial(color: THREE.ColorRepresentation, options: G
     color: `
 vec3 glP = vSurface * ${glslFloat(o.scale)};
 float glFlow = bwFbm3(vec3(glP.x * 9.0, glP.y * 3.0, glP.z * 9.0));
-float glSpeck = step(0.86 - 0.12 * ${glslFloat(o.speckle)}, bwValue(glP * 160.0)) * bwResolve(length(fwidth(glP)) * 160.0);
+float glSpeck = ${o.speckle > 0 ? `step(0.86 - 0.12 * ${glslFloat(o.speckle)}, bwValue(glP * 160.0)) * bwResolve(length(fwidth(glP)) * 160.0)` : '0.0'};
 vec3 glColor = mix(diffuseColor.rgb, ${glslVec3(o.pool)}, smoothstep(-0.2, 0.5, glFlow) * 0.55);
 glColor *= 0.94 + 0.08 * bwNoise(glP * 40.0);
 glColor = mix(glColor, glColor * 0.32, glSpeck);
 diffuseColor.rgb = glColor;`,
     height: 'glFlow * 0.0004',
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.06 * glFlow, 0.05, 1.0);',
+    lights: o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim;' : undefined,
   });
 }

@@ -34,6 +34,10 @@ export interface PostSettings {
   /** Colour of the air, first visible distance, half-distance and opacity.
    * This is the broad outdoor/room bounce, separate from local light shafts. */
   air?: [string, number, number, number];
+  /** Extra smoothing of high-contrast edges (0..1). Multisampling resolves in linear
+   * light, so a dark rim against a bright flame still steps; this follows such edges
+   * in display-like tones. Off by default. */
+  smoothEdges?: number;
 }
 
 export const DEFAULT_POST: PostSettings = {
@@ -296,6 +300,26 @@ vec3 filmic(vec3 c) {
   vec3 b = c * (0.983729 * c + 0.4329510) + 0.238081;
   return clamp(outM * (a / b), 0.0, 1.0);
 }
+uniform float uSmoothEdges;
+// Radiance squeezed into 0..1, so an average is not decided by its brightest member.
+vec3 squeezed(vec2 uv) { vec3 c = max(texture2D(tLit, uv).rgb, 0.0) * uExposure; return c / (1.0 + bwLuma(c)); }
+/** Blends along an edge, where neighbours differ enough for its steps to show (after FXAA). */
+vec4 smoothedEdge(vec2 uv, vec2 texel) {
+  float nw = sqrt(bwLuma(squeezed(uv + vec2(-0.5, -0.5) * texel))), ne = sqrt(bwLuma(squeezed(uv + vec2(0.5, -0.5) * texel)));
+  float sw = sqrt(bwLuma(squeezed(uv + vec2(-0.5, 0.5) * texel))), se = sqrt(bwLuma(squeezed(uv + vec2(0.5, 0.5) * texel)));
+  vec3 centre = squeezed(uv);
+  float m = sqrt(bwLuma(centre));
+  float low = min(m, min(min(nw, ne), min(sw, se))), high = max(m, max(max(nw, ne), max(sw, se)));
+  float edge = smoothstep(0.035, 0.10, high - low) * uSmoothEdges;
+  vec2 along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
+  along /= min(abs(along.x), abs(along.y)) + max((nw + ne + sw + se) * 0.03, 0.008);
+  along = clamp(along, -6.0, 6.0) * texel;
+  vec3 near = 0.5 * (squeezed(uv - along / 6.0) + squeezed(uv + along / 6.0));
+  vec3 far = 0.5 * near + 0.25 * (squeezed(uv - along * 0.5) + squeezed(uv + along * 0.5));
+  float y = sqrt(bwLuma(far));
+  vec3 c = mix(centre, y < low || y > high ? near : far, edge);
+  return vec4(c / max(1.0 - bwLuma(c), 1e-4) / uExposure, edge);
+}
 void main() {
   vec3 hdr = texture2D(tLit, vUv).rgb;
   vec3 bloom = texture2D(tBloom, vUv).rgb / uBloomLevels;
@@ -308,7 +332,9 @@ void main() {
     + texture2D(tLit, vUv - vec2(0, d.y)).rgb);
   float y = max(0., bwLuma(hdr));
   float detail = (y - bwLuma(nearColor)) / (.035 + y + bwLuma(nearColor));
-  hdr *= 1.0 + uDetail * detail * (1.0 - smoothstep(.12, .55, abs(detail)));
+  float sharpen = uDetail;
+  if (uSmoothEdges > 0.0) { vec4 soft = smoothedEdge(vUv, d); hdr = soft.rgb; sharpen *= 1.0 - soft.a; }
+  hdr *= 1.0 + sharpen * detail * (1.0 - smoothstep(.12, .55, abs(detail)));
   // Warm halation is restricted to sources well above the local exposure.
   vec3 veil = mix(bloom, bloom * vec3(1.07, .97, .91), smoothstep(.35, 2.0, bwLuma(bloom)));
   hdr = mix(hdr, veil, uBloomStrength);
@@ -418,7 +444,7 @@ export class HdrPipeline {
     uDetail: { value: .48 }, tLit: { value: null }, tBloom: { value: null }, uBloomStrength: { value: 0 }, uBloomLevels: { value: 1 },
     uExposure: { value: 1 }, uSaturation: { value: 1 }, uContrast: { value: 1 },
     uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uHighlightTint: { value: new THREE.Vector3(1, 1, 1) },
-    uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
+    uSmoothEdges: { value: 0 }, uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
   });
 
   /** Returns null when HDR targets are unavailable; callers keep direct rendering.
@@ -593,6 +619,7 @@ export class HdrPipeline {
       u.uShadowTint.value.set(...s.shadowTint);
       u.uHighlightTint.value.set(...s.highlightTint);
       u.uVignette.value = s.vignette;
+      u.uSmoothEdges.value = s.smoothEdges ?? 0;
       u.uGrain.value = s.grain;
       u.uTime.value = time;
       u.uResolution.value.set(this.width, this.height);

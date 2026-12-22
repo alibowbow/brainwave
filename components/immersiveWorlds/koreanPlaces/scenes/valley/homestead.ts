@@ -8,56 +8,87 @@ const woodwork = /* glsl */ `
   varying vec3 vWorld;
   varying vec3 vAlbedo;
   varying vec3 vNormal;
+  varying vec2 vPlace;
   void main() {
-    vec3 p = vWorld;
-    vec3 n = normalize(vNormal);
-    vec3 c = vAlbedo;
-    vec2 uv = vec2(p.x+.36*p.z,p.y+.16*p.z);
-    vec4 grain = texture2D(uField, uv*vec2(.29,.14));
+    vec3 p = vWorld, n = unit(vNormal), v = unit(cameraPosition-p), c = vAlbedo;
+    if(!gl_FrontFacing) n = -n;
+    // Rounded sides seen edge on must not flip over to their far side.
+    n = unit(n - v*min(dot(n,v),0.));
+    vec2 flat_ = abs(n.y)>.6 ? p.xz : vec2(p.x+.62*p.z,p.y);
+    vec4 grain = texture2D(uField,flat_*vec2(.29,.14)), fine = texture2D(uField,flat_*vec2(1.3,.31)+.2);
+    float moon = moonReach(p+n*.05+uMoonWay*.05,.0016);
+    vec3 shown;
     if(c.r<0.){
-      // Glazed cover tiles and staggered pans, filtered at the scale of a phone pixel.
-      vec2 uvTile = c.gb / vec2(.275,.315);
-      float fade = 1. - smoothstep(.30,1.,max(fwidth(uvTile.x),fwidth(uvTile.y)));
-      float arch = cos(6.2831853*uvTile.x);
-      float lap = fract(uvTile.y+.35*sin(floor(uvTile.x)*7.));
-      float seam = smoothstep(.79,1.,lap);
-      float relief = 1. + fade*(.28*arch+.24*sin(6.2831853*uvTile.x)-.32*seam);
-      float light = .34+.81*sat(dot(n,uMoon))+.40*sat(n.y);
-      c = vec3(.019,.046,.074)*light*relief*(.78+.39*grain.g);
-      c += vec3(.08,.13,.17)*pow(sat(dot(n,normalize(uMoon+normalize(cameraPosition-p)))),12.)*relief;
+      // Rounded cover tiles over sunken pans, each course lapped on the next.
+      vec2 at = c.gb/vec2(.275,.315);
+      float seen = 1.-smoothstep(.34,.9,max(fwidth(at.x),fwidth(at.y))), across = fract(at.x)-.5;
+      float row = floor(at.x), course = at.y+.4*fract(sin(row*12.9898)*43.758), lap = fract(course);
+      float cover = 1.-smoothstep(.22,.30,abs(across)), bend = across/.27*cover - sin(across*6.2831853)*(1.-cover)*.6;
+      // Which way the rows run: along the eave of the slope this tile lies on.
+      vec3 along = unit(cross(vec3(0.,1.,0.),n)+vec3(1e-4));
+      n = unit(n + along*bend*.95*seen + vec3(0.,.35,0.)*smoothstep(.86,1.,lap)*seen);
+      float own = fract(sin(dot(vec2(row,floor(course)),vec2(12.9898,78.233)))*43758.5453);
+      vec3 clay = vec3(.066,.076,.086)*mix(1.,mix(.5,1.15,cover)*(1.-.5*smoothstep(.0,.13,.13-lap)),seen)*(.72+.55*own*seen);
+      clay = mix(clay,vec3(.078,.083,.058),.6*smoothstep(.56,.74,grain.g*.6+grain.r*.4));
+      shown = clay*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*1.25 + lampsOn(p,n,.05));
+      float glance = max(dot(n,unit(uMoonWay+v)),0.); glance *= glance; glance *= glance; glance *= glance; glance *= glance;
+      shown += uMoonLight*moon*glance*.34*mix(.6,1.,cover);
     } else if(c.r>1. && distance(p,lantern)<.113) {
-      vec3 gaze = normalize(cameraPosition-p);
-      float fresnel = pow(1.-abs(dot(gaze,n)),1.62);
-      float wick = (p.x-lantern.x)-(p.z-lantern.z)*lantern.x/lantern.z;
-      float flame = (wick-.005*sin(4.3*uSeconds+14.*p.y))/.019;
-      float hot = exp(-sq(flame)-sq((p.y-.946)*20.));
-      c = c*(.35+.5*fresnel)+vec3(8.,2.66,.47)*hot
-        + vec3(1.,.55,.19)*exp(-sq((abs(wick)-.063)*231.))*.64;
+      // Through the glass to a flame standing on its wick, wherever one looks from.
+      vec3 facing = unit(vec3(v.x,0.,v.z)), q = p + v*dot(lantern-p,facing)/max(dot(v,facing),.1);
+      float up = (q.y-.922)/.066, aside = dot(q-lantern,vec3(facing.z,0.,-facing.x)) - .0035*up*sin(4.3*uSeconds+3.*up);
+      float wide = .034*sqrt(sat(up))*sat(1.-up), body = smoothstep(1.1,.35,abs(aside)/max(wide,1e-4))*step(0.,up)*step(up,1.);
+      float glow = exp(-length(vec2(aside,q.y-.952))*27.), rim = 1.-abs(dot(v,n)); rim *= rim;
+      shown = vec3(1.,.40,.085)*(.07+1.15*glow) + mix(vec3(2.6,.80,.13),vec3(7.2,4.1,1.5),body*smoothstep(.02,.3,up))*body;
+      shown *= mix(1.,.12,step(up,0.)*smoothstep(.024,.019,abs(aside)));
+      shown += uSkyLight*rim*1.6 + vec3(.55,.24,.07)*exp(-sq((abs(aside)-.058)*210.));
+    } else if(length(p.xz-lantern.xz)<.125 && p.y>.775 && p.y<1.25) {
+      // Tin, rolled and soldered: it shows the sky, the moon and the flame it carries.
+      vec2 out_ = p.xz-lantern.xz; float away = max(length(out_),1e-4), flat2 = length(n.xz);
+      if(away<.1045) n = unit(vec3(out_.x/away*flat2,n.y,out_.y/away*flat2));
+      vec3 r = reflect(-v,n), h = unit(v+uMoonWay);
+      vec3 around = mix(vec3(.020,.022,.012),uSkyLight*1.9,smoothstep(-.35,.55,r.y));
+      float shine = max(dot(n,h),0.); shine *= shine; shine *= shine; shine *= shine; shine *= shine;
+      shown = vec3(.40,.37,.32)*around*(.7+.5*fine.g) + uMoonLight*(.045*max(dot(n,uMoonWay),0.)+.55*shine);
+      // Light spilling from the glass onto whatever lies next to it.
+      float spill = exp(-abs(p.y-(p.y>.98?1.046:.903))*46.);
+      shown += vec3(1.,.41,.10)*spill*(.10+.55*sat(.35-(p.y>.98?1.:-1.)*n.y));
+      shown += vec3(.9,.36,.09)*sat(r.y*(p.y>.98?-1.:1.)-.2)*.16*smoothstep(.13,.02,abs(p.y-.97));
     } else if(c.r<1.){
-      // Moonlight above, amber spill from the veranda and lamp below.
-      float g = .64 + dot(grain.rgb,vec3(.2,.4,.19));
-      float a = falloff((p-(farmhouse+vec3(-1.4,0.,1.9)))*vec3(.38,1.20,.68));
-      float b = falloff((p-(farmhouse+vec3(-5.95,-.31,3.5)))*1.11);
-      vec3 daylight = vec3(.054,.119,.23)*(.40+1.14*max(dot(n,uMoon),0.));
-      vec3 warm = vec3(1.,.37,.084) * (a*1.17+b*.83+.72*falloff((p-uLamp)*1.45));
-      c *= g * (daylight * (.4+.6*sat(p.y*1.36)) + warm*(.64+n.z*.36));
-      c += vec3(.18,.083,.012)*flameLight(p)*(.27+n.y*.26+n.x*.13);
-      c += vec3(.008,.014,.018)*smoothstep(.15,.92,n.y);
+      // Timber, plaster and stone; the grain runs with the longer side.
+      float rough = .62+.5*grain.r+.42*fine.g-.12;
+      vec3 stuff = c*rough*mix(.72,1.,smoothstep(.15,1.1,p.y));
+      n = unit(n + vec3(fine.r-.5,(fine.b-.5)*.6,0.)*.34);
+      // The lantern's own foot keeps its light off the post under it.
+      float foot = length(p.xz-lantern.xz)<.21 ? .07 : 1.;
+      if(foot<1.) moon = .85*smoothstep(.06,.13,length(p.xz-lantern.xz-.055*uMoonWay.xz)+step(.01,.76-p.y));
+      // Under the eaves only a little of the sky is left.
+      float roofed = smoothstep(6.2,4.6,length((p-vec3(${farm.x.toFixed(2)},0.,-${farm.depth.toFixed(2)})).xz))*step(.7,p.y);
+      shown = stuff*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*mix(1.1,.55,roofed) + lampOn(0,p,n,.10)+lampOn(1,p,n,.10)+lampOn(2,p,n,.10)+foot*lampOn(3,p,n,.10));
+      shown += stuff*vec3(1.2,.46,.11)*.30*roofed*sat(.7-n.y*.5);
+      float edge = 1.-max(dot(n,v),0.); edge *= edge;
+      shown += uMoonLight*moon*edge*edge*.05*max(dot(n,uMoonWay)+.3,0.);
     } else {
-      float fall = smoothstep(.39,1.42,p.y)*(1.-.46*smoothstep(2.33,3.22,p.y));
-      c *= (.38+.69*grain.r+.25*grain.g)*(.61+.44*fall);
+      // Mulberry paper lit from a lamp somewhere low inside the room.
+      float room = exp(-1.6*sq(vPlace.x)-1.1*sq(vPlace.y+.35));
+      float fibre = .86+.17*fine.r+.12*grain.g;
+      shown = c*(.30+.86*room)*fibre;
+      shown *= mix(vec3(1.),vec3(1.,.86,.66),smoothstep(.2,-.9,vPlace.y)*.5);
     }
-    gl_FragColor = vec4(haze(c,p),1.);
+    gl_FragColor = vec4(haze(shown,p),1.);
     ${output}
   }
 `;
 const vertex = /* glsl */ `
+  attribute vec2 place;
+  varying vec2 vPlace;
   varying vec3 vNormal;
   varying vec3 vAlbedo;
   varying vec3 vWorld;
   void main() {
     vAlbedo = color;
     vNormal = normal;
+    vPlace = place;
     vWorld = position;
     gl_Position = projectionMatrix * viewMatrix * vec4(position,1.);
   }
@@ -79,6 +110,8 @@ class Village {
   points: number[] = [];
   colors: number[] = [];
   normals: number[] = [];
+  /** Where on the face of its own box a point lies, for light through paper. */
+  places: number[] = [];
   private boxMesh = new THREE.BoxGeometry();
   private round = new THREE.CylinderGeometry(1, 1, 1, 7);
   private matrix = new THREE.Matrix4();
@@ -96,6 +129,8 @@ class Village {
       this.points.push(v.x, v.y, v.z);
       v.fromBufferAttribute(geo.attributes.normal, j).applyQuaternion(this.rotation);
       this.normals.push(v.x, v.y, v.z);
+      const at = geo.attributes.uv;
+      this.places.push(at ? at.getX(j) * 2 - 1 : 0, at ? at.getY(j) * 2 - 1 : 0);
       // Tile UVs replace the flat albedo in this part of the static batch.
       if (tiled) this.colors.push(-1, geo.attributes.uv.getX(j), geo.attributes.uv.getY(j));
       else this.colors.push(...c);
@@ -121,6 +156,7 @@ class Village {
       this.points.push(...p);
       this.colors.push(...color);
       this.normals.push(v.x, v.y, v.z);
+      this.places.push(0, 0);
     }
   }
   roof(x: number, z: number, width: number, eaveY: number) {
@@ -161,7 +197,7 @@ class Village {
       this.normals[k + 2] = -s * a + c * b;
     }
   }
-  finish({ scene, uniforms }: Valley) {
+  finish({ scene, uniforms, casters }: Valley) {
     this.boxMesh.dispose();
     this.round.dispose();
     const geo = new THREE.BufferGeometry();
@@ -171,6 +207,7 @@ class Village {
       ['color', this.colors],
     ] as const)
       geo.setAttribute(name, new THREE.Float32BufferAttribute(list, 3));
+    geo.setAttribute('place', new THREE.Float32BufferAttribute(this.places, 2));
     const material = new THREE.ShaderMaterial({
       vertexShader: vertex,
       fragmentShader: woodwork,
@@ -178,7 +215,9 @@ class Village {
       uniforms,
       vertexColors: true,
     });
-    scene.add(new THREE.Mesh(geo, material));
+    const mesh = new THREE.Mesh(geo, material);
+    scene.add(mesh);
+    casters?.push({ mesh });
   }
 }
 
@@ -226,8 +265,9 @@ function handLamp(m: Village) {
   const x = handLight.x,
     z = -handLight.depth;
   const iron: RGB = [0.057, 0.065, 0.061];
-  m.bar([x, 0.0, z], [x, 0.766, z], 0.104, beam);
-  for (let i = 0; i < 3; i++) m.box(x, 0.709 + i * 0.026, z, 0.245 - 0.011 * i, 0.026, 0.233, pine);
+  m.box(x, 0.35, z, 0.176, 0.74, 0.176, beam);
+  m.box(x, 0.722, z, 0.2, 0.03, 0.2, beam);
+  m.box(x, 0.755, z, 0.262, 0.036, 0.262, pine);
   const a = (angle: number, r: number, h: number): Point => [x + r * Math.cos(angle), h, z + r * Math.sin(angle)];
   const lathe = (profile: number[][], c: RGB) => {
     for (let i = 0; i < 16; i++) {
@@ -338,7 +378,8 @@ function lines(m: Village) {
 export function homestead(valley: Valley) {
   const m = new Village();
   const rand = stream(1508);
-  m.box(0, -0.58, -52, 146, 1.25, 40, stone);
+  // Wet earth under the far rice, up to the trees at the foot of the hills.
+  m.box(0, -0.69, -62, 190, 1.25, 60, [0.012, 0.017, 0.011]);
   m.box((yard.left + yard.right) / 2, 0.09, -(yard.near + yard.far) / 2,
     yard.right - yard.left, 0.69, yard.far - yard.near, stone);
   const start = m.points.length;

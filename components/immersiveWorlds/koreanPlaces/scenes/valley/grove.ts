@@ -16,6 +16,7 @@ class Batch {
   uv: number[] = [];
   shade: number[] = [];
   flutter: number[] = [];
+  normals: number[] = [];
   indices: number[] = [];
   point(v: Point, joint: Joint, u: number, w: number, light: number) {
     this.positions.push(v.x, v.y, v.z);
@@ -31,6 +32,8 @@ class Batch {
     g.setAttribute('shade', new THREE.Float32BufferAttribute(this.shade, 1));
     if (this.flutter.length) g.setAttribute('flutter', new THREE.Float32BufferAttribute(this.flutter, 2));
     g.setIndex(this.indices);
+    if (this.normals.length) g.setAttribute('normal', new THREE.Float32BufferAttribute(this.normals, 3));
+    else g.computeVertexNormals();
     return g;
   }
 }
@@ -106,6 +109,8 @@ export function groveGeometry() {
       .clone()
       .cross(right)
       .multiplyScalar(len * (0.065 + rnd() * 0.096));
+    // A spray is lit as part of the rounded mass it belongs to, not as a card.
+    const soft = axis.clone().multiplyScalar(0.85).addScaledVector(up, 0.42).addScaledVector(curl.clone().normalize(), 0.45).normalize();
     const start = leaves.shade.length;
     const segments = tile === 0 ? 3 : tile === 1 ? 2 : 1;
     const phase = rnd() * 6.28;
@@ -128,6 +133,7 @@ export function groveGeometry() {
           light * (0.68 + 0.32 * t)
         );
         leaves.flutter.push(phase, swing);
+        leaves.normals.push(soft.x, soft.y, soft.z);
       }
       if (i) {
         const k = start + 2 * i;
@@ -151,7 +157,7 @@ export function groveGeometry() {
   }
 
   function crown(j: Joint, dir: Point, size: number, light: number, near: boolean) {
-    const n = near ? 6 : 4;
+    const n = near ? 8 : 6;
     for (let k = 0; k < n; k++) {
       const a = k * 2.4 + rnd() * 0.7;
       const offset = new V(Math.cos(a), rnd() * 1.32 - 0.58, Math.sin(a)).addScaledVector(dir, 0.73).normalize();
@@ -168,8 +174,8 @@ export function groveGeometry() {
         3
       );
       const exposure = light * (0.87 + (0.36 * y) / size);
-      fan(fork[2], offset, size * (0.38 + 0.33 * rnd()), near ? 7 : 5, exposure, near);
-      if (near) fan(fork[1], offset, 0.374 * size, 3, 0.62 * exposure, true);
+      fan(fork[2], offset, size * (0.34 + 0.26 * rnd()), near ? 9 : 6, exposure, near);
+      if (near) fan(fork[1], offset, 0.34 * size, 4, 0.62 * exposure, true);
     }
   }
 
@@ -446,6 +452,8 @@ export function groveGeometry() {
     const h = (Math.abs(x) < 10 ? 0.59 : 0.81) * (2.61 + 2.63 * rnd());
     if (Math.abs(x - edge) > 1.7) thicket(x, z, h);
   }
+  // The edge of the woods, where the fields end.
+  for (let i = -19; i <= 19; i++) thicket(i * 3.1 + jitter() * 2, -51 - rnd() * 5, 2.3 + 1.7 * rnd());
   for (const [x, z, h] of [
     [-18, -22, 5.3],
     [-16.36, -17.6, 3.4],
@@ -492,11 +500,12 @@ export function groveGeometry() {
   return { wood: wood.geometry(), leaves: leaves.geometry() };
 }
 
-export function grove({ scene, uniforms }: Valley) {
+export function grove({ scene, uniforms, casters }: Valley) {
   const { wood, leaves } = groveGeometry();
   const stems = new THREE.Mesh(wood, treeMaterial(uniforms, false));
   const canopy = new THREE.Mesh(leaves, treeMaterial(uniforms, true));
   stems.name = 'Valley branches';
   canopy.name = 'Valley foliage';
   scene.add(stems, canopy);
+  casters?.push({ mesh: stems }, { mesh: canopy, cut: (canopy.material as THREE.ShaderMaterial).uniforms.uSpray.value });
 }

@@ -4,22 +4,21 @@ import { bank, common, lane, output, shoulder, stream, type Valley } from './lan
 const vertex = /* glsl */ `
   ${common}
   attribute float wind;
-  varying vec3 vColor;
+  centroid varying vec3 vColor;
   void main() {
     vec3 p = position;
     p.x += wind*(.038*sin(p.x+1.3*p.z-1.09*uSeconds)+.014*sin(p.z*2.8-2.3*uSeconds));
-    vec3 n = normalize(normal);
-    vec3 v = normalize(cameraPosition-p);
-    float rim = pow(1. - abs(dot(v,n)),3.);
-    float diff = .15+.85*abs(dot(n,uMoon));
-    vec3 l = vec3(.39,.73,1.)*diff+vec3(.21,.39,.41)*rim;
-    l += vec3(1.,.56,.17) * falloff((p-uLamp)*.21)*1.5;
-    vColor = color*(l+flameLight(p)*11.4);
+    vec3 n = unit(normal), v = unit(cameraPosition-p);
+    if(dot(n,v)<0.) n = -n;
+    float moon = moonReach(position+vec3(0.,.03,0.),.0018), face = dot(n,uMoonWay);
+    vec3 l = uMoonLight*moon*(max(face,0.)+.8*max(-face,0.)*step(1e-4,wind)) + skyOn(n)*.9;
+    l += lampOn(0,p,n,.5)+lampOn(1,p,n,.5)+lampOn(2,p,n,.5)+lampOn(3,p,n,.5)*besidePost(p);
+    vColor = haze(color*l,p);
     gl_Position = projectionMatrix * viewMatrix * vec4(p,1.);
   }
 `;
 const fragment = /* glsl */ `
-  varying vec3 vColor;
+  centroid varying vec3 vColor;
   void main() {
     gl_FragColor = vec4(vColor,1.);
     ${output}

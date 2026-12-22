@@ -7,7 +7,7 @@ const skyShader = /* glsl */ `
   ${atmosphere}
   void main(){
     vec3 dir = normalize(vWorld - cameraPosition);
-    gl_FragColor = vec4(sky(dir),1.);
+    gl_FragColor = vec4(sky(throughLens(dir)),1.);
     ${output}
   }
 `;
@@ -20,7 +20,8 @@ const waterShader = /* glsl */ `
   ${atmosphere}
   float streak(vec3 ray, vec3 dir, float rough) {
     vec2 delta = (ray.xy - dir.xy) * vec2(1.,.4);
-    return 1. / (1. + dot(delta, delta) / sq(rough));
+    // Only what lies ahead of the ray, never a lamp behind it.
+    return step(0.,dot(ray,dir)) / (1. + dot(delta, delta) / sq(rough));
   }
   void main(){
     vec2 p = vWorld.xz;
@@ -37,9 +38,10 @@ const waterShader = /* glsl */ `
     vec3 h = normalize(v+uMoon);
     float glitter = exp(-sq(h.x/.040) - sq((h.z+slope.y*.5)/.18));
     col += vec3(.38,.67,.84) * (glitter*.27 + .84*streak(r,uMoon,.021));
-    vec3 lampDir = normalize(uLamp-vWorld);
-    vec3 windows = normalize(farmhouse-vWorld);
-    col += vec3(1.,.37,.072) * (1.4*streak(r,lampDir,.03)+.62*streak(r,windows,.021));
+    vec3 lampDir = normalize(uLampAt[0].xyz-vWorld);
+    vec3 windows = normalize(uLampAt[1].xyz-vWorld);
+    // Faint, or a glint seen through a gap in the rice looks like litter.
+    col += vec3(1.,.45,.13) * (.42*streak(r,lampDir,.045)+.10*streak(r,windows,.05));
     col += vec3(.92,.21,.021)*1.04*streak(r,normalize(lantern-vWorld),.035);
     // The silt is stationary. Only small depressions in the soil catch a
     // reflection, and their outline stays fixed as the wind crosses the field.
@@ -54,40 +56,54 @@ const waterShader = /* glsl */ `
   }
 `;
 
+// Trodden earth under one baked relief, sampled at two sizes so that it never
+// repeats in step. Moon and lamps rake over it; carts have pressed the tracks.
 const earthShader = /* glsl */ `
   varying vec3 vWorld;
+  varying vec3 vUp;
   varying vec2 vUv;
   uniform sampler2D uSoil;
   ${common}
   void main() {
     vec3 p = vWorld;
-    vec2 st = p.xz*.68;
-    vec4 moss = texture2D(uField, st*.19);
-    vec3 soil = texture2D(uSoil, st + .091*moss.rg).rgb;
-    float gravel = dot(soil,vec3(.35,.49,.16));
-    float rim = 1. - smoothstep(.55,1.17, abs(vUv.x)+.3*(moss.g-.5));
-    float depth = sat(.5 + vWorld.y*2.);
-    vec3 albedo = mix(vec3(.017,.057,.03),vec3(.173,.196,.224),rim) * sq(gravel+.08);
-    albedo *= depth * (.49+.62*moss.r+.24*moss.g+.16*moss.b);
-    vec3 toLamp = uLamp - p;
-    float gold = falloff(toLamp*.41);
-    vec3 view = normalize(cameraPosition - p);
-    vec3 rn = normalize(vec3((gravel - soil.g)*2. + .18*(moss.a-.5),1.,(gravel-.4)*.55));
-    vec3 r = reflect(-view,rn);
-    float wet = .21*smoothstep(.62,.80,moss.r*.41+moss.b*.21+moss.g*.38+.74*(.37-gravel)) * rim;
-    float glaze = pow(sat(dot(r,uMoon)),23.);
-    float wheel = abs(vUv.x)-.49+.033*sin(vUv.y*2.1)+.093*(moss.b-.5);
-    float track = exp(-sq(wheel/.18));
-    float grass = (1.-smoothstep(.03,.24,abs(vUv.x+.15*(moss.r-.5)))) *
-      smoothstep(.53,.72,dot(moss,vec4(.19,.34,.29,.18)));
-    vec3 color = albedo * (.32+.68*rim) * (1.-.57*wet) * (.84+.65*track);
-    color += vec3(.027,.03,.032)*track*soil.r;
-    color = mix(color,vec3(.016,.042,.012)*(.47+moss.a),.56*grass);
-    color += vec3(.031,.048,.060)*rim*smoothstep(6.,22.,-p.z)*(.55+.53*gravel+.22*track);
-    color += vec3(.31,.49,.66) * (.09*glaze*gravel + wet*(.12+.29*glaze));
-    color += vec3(1.,.43,.116) * (.54*gold*sq(gravel+.115) + .34*pow(sat(dot(r,normalize(toLamp))),37.) * (wet+.3));
-    color += .97*flameLight(p)*(.26+.85*gravel+1.36*wet);
-    gl_FragColor = vec4(haze(color, p),1.);
+    vec4 broad = texture2D(uField, p.xz*.029), patches = texture2D(uField, p.xz*.113+.31);
+    const mat2 aside = mat2(.8,.6,-.6,.8);
+    vec4 near = texture2D(uSoil, p.xz*.57+.06*(patches.rg-.5)), far = texture2D(uSoil, aside*p.xz*.21+.37);
+    float track = exp(-sq((abs(vUv.x)-.49+.033*sin(vUv.y*2.1)+.07*(patches.g-.5))/.19));
+    float verge = smoothstep(.70,1.06,abs(vUv.x)+.34*(patches.b-.5)+.18*(patches.r-.5));
+    float middle = (1.-smoothstep(.05,.24,abs(vUv.x+.13*(patches.r-.5))))*smoothstep(.44,.66,patches.g*.6+broad.r*.4);
+    float loose = 1.-.62*track;
+    vec2 slope = (near.rg-.5)*1.9*loose + (far.rg-.5)*aside*1.5;
+    // Relief finer than a pixel would only sparkle.
+    slope *= 1./(1.+sq(fwidth(p.z)*22.));
+    float hollow = near.b*.65+far.b*.35, damp = track*smoothstep(.54,.68,broad.g*.55+broad.b*.45+.30*(.5-hollow));
+    // Rain still stands in the lowest hollows of the ruts, with a clean shoreline.
+    float pool = damp*smoothstep(.035,.075,.565-hollow-.30*(1.-damp));
+    slope *= 1.-.35*damp;
+    vec2 ripple = (texture2D(uField,p.xz*.9+vec2(.021,-.013)*uSeconds).rg-.5)*.007;
+    vec3 n = unit(mix(unit(vUp)*sign(vUp.y) + vec3(slope.x,0.,slope.y), vec3(ripple.x,1.,ripple.y), pool));
+    float high = hollow, stone = near.a*.75*loose+far.a*.35*loose;
+    vec3 soil = mix(vec3(.052,.041,.031),vec3(.155,.126,.094),smoothstep(.30,.72,high+.18*(patches.g-.5)));
+    soil = mix(soil,vec3(.19,.162,.126),track*(.42+.4*patches.b));
+    vec3 albedo = mix(soil,vec3(.215,.205,.19)*(.55+.9*patches.a),stone);
+    albedo = mix(albedo,vec3(.034,.047,.02)*(.6+1.1*high+.5*patches.a),max(verge,.75*middle));
+    float wet = damp;
+    albedo *= (1.-.38*wet)*(1.-.62*pool);
+    float open = mix(1.,.42,verge)*mix(.72,1.,high);
+    float moon = moonReach(p,.0021)*smoothstep(.0,.16,dot(n,uMoonWay));
+    vec3 v = unit(cameraPosition-p), h = unit(v+uMoonWay);
+    vec3 c = albedo*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*open);
+    for(int i=0;i<3;i++) c += albedo*lampOn(i,p,n,.12);
+    c += albedo*lampOn(3,p,n,.12)*besidePost(p);
+    // Damp ground answers a low moon ahead of the eye with a broad sheen;
+    // standing water mirrors the sky and keeps the moon small.
+    float edge = 1.-max(dot(n,v),0.), rim = edge*edge;
+    float glance = max(dot(n,h),0.), sheen = pow(glance,mix(26.,70.,wet))*mix(.035,.30,wet)*(1.-pool);
+    c += uMoonLight*moon*sheen*(.25+.75*rim);
+    float mirror = (.03+.97*rim*rim*edge)*pool;
+    c = mix(c, uSkyLight*(1.5+1.7*rim) + uMoonLight*2.6*smoothstep(.9968,.9992,glance), min(mirror*2.2,.85));
+c += uLampTint[0]*.02*pool*smoothstep(.985,.9995,max(dot(n,unit(v+unit(uLampAt[0].xyz-p))),0.))*(.2+rim);
+    gl_FragColor = vec4(haze(c,p),1.);
     ${output}
   }
 `;
@@ -128,5 +144,6 @@ export function landscape({ scene, uniforms }: Valley) {
       uv.setXY(k, s, d);
     }
   }
-  add(walk, earthShader);
+  walk.computeVertexNormals();
+  add(walk, earthShader).name = 'Lane';
 }

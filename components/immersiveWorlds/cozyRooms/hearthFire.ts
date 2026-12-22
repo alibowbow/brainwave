@@ -20,7 +20,7 @@ import { fireFlicker } from './fireDetail';
 type Triple = [number, number, number];
 interface Firewood { radius: number; /** Axis end points. */ from: Triple; to: Triple; roll?: number; /** Split faces: outward angle and distance as a share of the radius. */ splits?: Array<[number, number]> }
 
-const BED = { y: 0.115, z: -3.49, width: 1.6, depth: 0.78 };
+const BED = { y: 0.115, z: -3.49, width: 1.6, depth: 0.86 };
 // Two billets on the coals, two laid across them: every one rests on another.
 const LOGS: Firewood[] = [
   { radius: 0.118, from: [-0.56, 0.3, -3.76], to: [0.68, 0.315, -3.83] },
@@ -151,8 +151,8 @@ const FLAME_FACING = /* glsl */ `
   share *= clamp(dot(toCore, toCore) / 0.24, 0.16, 1.0);
   material.diffuseColor *= share; material.diffuseContribution *= share;
   // Soot hardly shines: without this the grazing sheen turns black char to milky brown.
-  float sheen = 0.28 * share;
-  material.specularColor *= sheen; material.specularColorBlended *= sheen; material.specularF90 = sheen;
+  float sheen = SHEEN * share;
+  material.specularColor *= sheen; material.specularColorBlended *= sheen; material.specularF90 = sheen * sheen;
 }`;
 
 const FLAME_VERTEX = /* glsl */ `
@@ -187,7 +187,7 @@ float fine(vec3 p) { return texture(uNoise, p).b * 2.0 - 1.0; }
 float ridge(float n) { return 1.105 - sqrt(n * n + 0.011); }
 void main() {
   float seed = vSheet.x, halfWidth = vSheet.y, tall = vSheet.z;
-  float t = uTime * 0.86;
+  float t = uTime * 0.74 + 0.96;
   vec2 p = vPoint;
   float h = p.y / tall;
   // Gas accelerates as it climbs, so patterns stretch and hurry toward the tips.
@@ -222,12 +222,13 @@ void main() {
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
-  float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.09) * (0.18 + 0.9 * free) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.34 * free * free * (1.0 - comb);
+  float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.09) * (0.18 + 0.9 * free * (1.0 - 0.42 * smoothstep(0.45, 0.95, h))) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.34 * free * free * (1.0 - comb);
   // Clefts part a broad crest into several points.
   body -= 0.33 * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
+  body -= (1.0 - lick) * 0.62 * smoothstep(0.62, 0.10, reach) * (1.0 - smoothstep(0.50, 0.95, p.y));
   float edge = max(fwidth(body), 0.004);
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
-  float cover = smoothstep(0.0, (0.040 + 0.105 * h) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) * (1.0 + 0.8 * lick) + edge, body);
+  float cover = smoothstep(0.0, (0.040 + 0.135 * h) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) * (1.0 + 0.8 * lick) + edge, body);
   if (cover < 0.003) discard;
   // Thin gas: transparent just above the fuel, fullest at a third of its height.
   float root = smoothstep(mix(0.05, -0.02, lick), mix(0.36, 0.10, lick), p.y + 0.09 * threads);
@@ -238,7 +239,7 @@ void main() {
   float core = clamp(body / (0.55 * max(top, 0.12)), 0.0, 1.0);
   float heat = 0.12 + 0.72 * max(depth, 0.60 * core * core) + 0.38 * threads + 0.13 * wisps - 0.36 * h;
   heat = clamp(heat, 0.0, 1.0) * mix(0.10, 1.0, smoothstep(mix(0.02, -0.04, lick), mix(0.46, 0.13, lick), p.y + 0.10 * threads)) * mix(0.86, 1.0, smoothstep(0.55, 0.9, vSheet.w));
-  heat = clamp(heat + lick * (0.24 * smoothstep(0.22, 0.62, depth) - 0.10 * (1.0 - smoothstep(0.05, 0.30, depth))), 0.0, 1.0);
+  heat = clamp(heat + lick * (0.17 * smoothstep(0.34, 0.80, depth) - 0.22 * (1.0 - smoothstep(0.05, 0.48, depth)) - 0.24 * smoothstep(0.30, 0.95, h)), 0.0, 1.0);
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.180, 0.014), smoothstep(0.03, 0.34, heat));
   color = mix(color, vec3(1.0, 0.375, 0.050), smoothstep(0.32, 0.68, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.66, 1.0, heat));
@@ -263,6 +264,8 @@ void main() {
   }
   // Thin yellow gas over dark wood would look olive: what is faint burns orange.
   color = mix(vec3(1.0, 0.200, 0.018), color, mix(1.0, smoothstep(0.30, 0.85, opacity), lick));
+  // Between two small flames the wood shows: the coolest gas there is all but clear.
+  opacity *= mix(1.0, smoothstep(0.02, 0.34, heat), 0.85 * lick);
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
   gl_FragColor = vec4(light * vSheet.w * uIntensity, opacity * mix(0.62, 0.985, smoothstep(0.0, 0.34, depth)));
@@ -273,13 +276,13 @@ void main() {
 
 /** Back to front: x, z, seed, half-width, height, brightness. */
 const SHEETS: Array<[number, number, number, number, number, number]> = [
-  [0.05, -3.88, 0.137, 0.80, 1.40, 0.84],
+  [-0.05, -3.88, 0.137, 0.71, 1.40, 0.84],
   [-0.20, -3.72, 0.421, 0.56, 1.58, 0.84],
-  [0.22, -3.68, 0.733, 0.54, 1.42, 0.88],
+  [0.17, -3.68, 0.733, 0.47, 1.42, 0.90],
   [0.0, -3.62, 0.287, 0.66, 1.26, 0.98],
   // Licks that come round the front of the billets.
-  [0.20, -3.25, 0.911, 0.44, 0.54, 0.76],
-  [-0.24, -3.23, 0.613, 0.42, 0.50, 0.76],
+  [0.23, -3.27, 0.911, 0.46, 0.60, 0.70],
+  [-0.22, -3.23, 0.613, 0.36, 0.40, 0.66],
 ];
 
 function flameSheets() {
@@ -355,7 +358,7 @@ float fwCrack = (1.0 - smoothstep(0.02, 0.17 + fwBlur, fwBlock.x)) * fwCrackSeen
 float fwTone = bwNoise(BW_ROT * fwP * 19.0);
 vec3 fwCoal = vec3(0.0095, 0.0090, 0.0090) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone);
 float fwAsh = smoothstep(0.05, 0.55, bwFbm3(vSurfaceWorld * 15.0) + 0.34 * vSurfaceNormal.y) * fwChar;
-fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.05 + 0.34 * smoothstep(0.35, 0.95, vSurfaceNormal.y) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
+fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.05 + 0.52 * smoothstep(0.25, 0.95, vSurfaceNormal.y) * smoothstep(0.08, 0.42, dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld))) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
 fwColor = mix(fwColor, fwCoal * (1.0 - 0.6 * fwCrack), fwChar);
 diffuseColor.rgb = fwColor;
 reliefBark = fwBark; reliefChar = fwChar; billetEnd = fwEnd;
@@ -367,10 +370,12 @@ float fwDeep = (1.0 - smoothstep(0.14, 0.53, vSurfaceWorld.y - 0.09 * fwPool)) *
 // The billets laid across smoulder where they face the heart of the fire.
 vec3 fwTo = (vSurfaceWorld - vec3(0.04, 0.44, -3.60)) * vec3(1.0, 1.25, 1.0);
 float fwCore = 1.10 * exp(-dot(fwTo, fwTo) * 8.5) * smoothstep(0.10, 0.75, fwUnder) * (0.70 + 1.0 * fwPool) * smoothstep(0.36, 0.42, vSurfaceWorld.y);
+// Deep in the stack, where billet meets billet, the wood glows right through its crust.
+float fwNest = exp(-dot(fwTo * vec3(0.62, 1.7, 1.0), fwTo * vec3(0.62, 1.7, 1.0)) * 11.0) * smoothstep(0.42, 0.88, fwUnder) * (0.62 + 0.9 * fwPool + 0.35 * fwTone);
 float fwHeat = fwChar * uFireHeat * fwBreath * clamp(fwDeep * fwDeep * (1.06 + 0.46 * fwPool) + 0.46 * fwUnder * fwDeep + fwCore + fwUpper * (0.24 + 0.62 * smoothstep(0.40, 0.95, fwUnder)) * (0.70 + 1.1 * fwPool), 0.0, 1.0);
 // The glow sits down in the gaps and spills onto the flanks of the hottest blocks.
 float fwGap = mix(0.040, 0.22, fwHeat * fwHeat), fwGapSeen = sqrt(fwGap * fwGap + fwBlur * fwBlur);
-float fwOpen = exp(-fwBlock.x / fwGapSeen) * fwGap / fwGapSeen * mix(0.18, 1.0, smoothstep(-0.28, 0.22, bwNoise(BW_ROT * fwP * 15.0 + 5.0)));
+float fwOpen = exp(-fwBlock.z / fwGapSeen) * fwGap / fwGapSeen * mix(0.03, 1.0, smoothstep(-0.10, 0.34, bwNoise(BW_ROT * fwP * 11.0 + 5.0) + 0.5 * bwNoise(BW_ROT * fwP * 27.0)));
 // On the upper billets only some of the cracks glow, wide where the heat pools, closed elsewhere.
 float fwHigh = smoothstep(0.38, 0.44, vSurfaceWorld.y);
 fwGap = mix(0.035, 0.100, clamp(fwHeat, 0.0, 1.0)); fwGapSeen = sqrt(fwGap * fwGap + 1.7 * fwBlur * fwBlur);
@@ -381,11 +386,11 @@ float fwCaught = mix(smoothstep(-0.34, 0.62, fwHeat * 1.25 - 0.36 - 0.60 * fwBlo
 float fwFringe = fwChar * smoothstep(0.03, 0.14, fwHeat) * (1.0 - smoothstep(0.20, 0.46, fwHeat)) * smoothstep(0.12, 0.40, fwBlock.x);
 diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50, fwHigh) * fwFringe * (0.6 + 0.8 * fwTone));`,
     relief: `
-  float wood = mix(bwNoise(vec3(p.x * 9.0, p.yz * 85.0)) * 0.0006 * fibreSeen, barkFissures(p) * 0.0022 + smoothstep(0.02, 0.26, blocks(p, 5.2, 9.0).x) * 0.0066 + bwNoise(p * 60.0) * 0.0007, smoothstep(0.15, 0.85, reliefBark));
-  return mix(wood, bwNoise(BW_ROT * p * 40.0) * 0.0008 + smoothstep(0.0, 0.46, charBlocks(p).x) * 0.0046 + bwNoise(vec3(p.x * 9.0, p.yz * 90.0)) * 0.0003 * fibreSeen, reliefChar);`,
+  float wood = mix(bwNoise(vec3(p.x * 9.0, p.yz * 85.0)) * 0.0006 * fibreSeen, barkFissures(p) * 0.0013 + smoothstep(0.0, 0.40, blocks(p, 5.2, 9.0).x) * 0.0042 + bwNoise(p * 60.0) * 0.0007, smoothstep(0.15, 0.85, reliefBark));
+  return mix(wood, bwNoise(BW_ROT * p * 40.0) * 0.0008 + smoothstep(0.0, 0.52, charBlocks(p).x) * 0.0031 + bwNoise(vec3(p.x * 9.0, p.yz * 90.0)) * 0.0003 * fibreSeen, reliefChar);`,
     // Last term: the flames behind catch the upper edges of the wood.
-    emissive: 'totalEmissiveRadiance = emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95 * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.66, fwHigh) + 0.30 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, 2.5, fwHigh) * fwOpen + vec3(1.0, 0.26, 0.035) * 0.42 * uFireHeat * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.2) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 7.0) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
-    lights: FLAME_FACING.replace('BILLET_FLOOR', '(0.10 + 0.12 * (1.0 - reliefChar) + 0.20 * billetEnd * (1.0 - 0.7 * reliefChar))'),
+    emissive: 'totalEmissiveRadiance = vec3(1.0, 0.125, 0.009) * 0.46 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.62 + 1.1 * bwNoise(vec3(fwP.x * 6.0, fwP.yz * 62.0)) + 0.5 * fwTone) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95 * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.56, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, 1.55, fwHigh) * fwOpen + vec3(1.0, 0.20, 0.022) * 0.34 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 7.0) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
+    lights: FLAME_FACING.replace('SHEEN', '0.05').replace('BILLET_FLOOR', '(0.07 + 0.10 * (1.0 - reliefChar) + 0.20 * billetEnd * (1.0 - 0.7 * reliefChar))'),
   });
   const compile = wood.onBeforeCompile;
   wood.onBeforeCompile = (shader, renderer) => {
@@ -405,12 +410,12 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), at = new THREE.Vector3(), size = new THREE.Vector3();
   // Welded, so that each lump is shaded as one worn body and not as a cut gem.
   const lumpOf = (detail: number) => { const cut = new THREE.IcosahedronGeometry(1, detail); cut.deleteAttribute('uv'); cut.deleteAttribute('normal'); const g = mergeVertices(cut, 1e-4); cut.dispose(); return g; };
-  for (let i = 0; i < 640; i++) {
+  for (let i = 0; i < 900; i++) {
     // Packed toward the front, where they are seen; thinner and smaller at the ends.
-    const across = (random() + random() * 0.7 - 0.85) / 0.85, back = random() ** 1.5;
-    const x = across * BED.width * 0.5, z = (0.5 - back) * BED.depth, reach = Math.min(1, Math.hypot(across, (back - 0.34) * 1.35));
-    const r = (0.011 + random() ** 1.9 * 0.042) * (1.12 - reach * 0.5);
-    const g = lumpOf(r > 0.030 ? 4 : r > 0.018 ? 3 : 2);
+    const across = (random() + random() * 0.7 - 0.85) / 0.85, back = random() ** 1.25;
+    const x = across * BED.width * 0.5, z = (0.5 - back) * BED.depth, ragged = 1 + 0.30 * noise3(across * 4.6, 7.7, back > 0.34 ? 9 : 0) + 0.14 * noise3(across * 13, 2.1, 5), reach = Math.min(1, Math.hypot(across, (back - 0.34) * 1.35) * ragged);
+    const r = (0.009 + random() ** 2.6 * 0.046) * (1.22 - 0.86 * THREE.MathUtils.smoothstep(reach, 0.25, 1));
+    const g = lumpOf(r > 0.032 ? 4 : r > 0.020 ? 3 : r > 0.013 ? 2 : 1);
     const p = g.attributes.position;
     for (let k = 0; k < p.count; k++) {
       const px = p.getX(k), py = p.getY(k), pz = p.getZ(k);
@@ -441,6 +446,19 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.50
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).map((_, k) => [ember, 0.8 - 0.6 * ember, (1 - ember) * (0.55 + 0.45 * ((i * 0.618) % 1))][k % 3]), 3));
     pieces.push(g);
   }
+  // A few lumps have slid down the front of the bed and lie half buried, so it has no straight edge.
+  const lot = (n: number) => { const s = Math.sin(n * 91.7 + 17.3) * 43758.5453; return s - Math.floor(s); };
+  for (let i = 0; i < 34; i++) {
+    const x = (lot(i) + lot(i + 0.31) - 1) * BED.width * 0.50, slid = lot(i + 0.57) ** 1.6, z = BED.depth * (0.40 + 0.17 * slid);
+    const r = (0.008 + lot(i + 0.83) ** 2 * 0.021) * (1.15 - 0.45 * slid), lies = Math.min(1, Math.hypot(x / (BED.width * 0.68), z / (BED.depth * 0.6)));
+    const g = lumpOf(r > 0.018 ? 3 : 2), p = g.attributes.position;
+    for (let k = 0; k < p.count; k++) { const px = p.getX(k), py = p.getY(k), pz = p.getZ(k), w = 0.36 / Math.max(Math.abs(px), Math.abs(py) * 1.1, Math.abs(pz)) + 0.50 + fbm3(px * 1.5 + i * 3, py * 1.5, pz * 1.5 + 11, 3) * 0.42; p.setXYZ(k, px * w, py * w, pz * w); }
+    matrix.compose(at.set(x, BED.y - 0.016 + (1 - lies * lies) * 0.09 + r * 0.34, BED.z + z), turn.setFromEuler(new THREE.Euler(lot(i + 1.1) * 3, lot(i + 1.3) * 3, lot(i + 1.7) * 3)), size.set(r * (1 + 0.6 * lot(i + 1.9)), r * 0.8, r));
+    g.applyMatrix4(matrix); g.computeVertexNormals();
+    const alight = lot(i + 2.3) < 0.45 * (1 - 0.6 * slid) ? 0.75 + 0.25 * lot(i + 2.9) : 0.15, lump = new Float32Array(p.count * 3);
+    for (let k = 0; k < p.count; k++) lump.set([alight, THREE.MathUtils.clamp((p.getY(k) - at.y) / (r * 1.5) + 0.5, 0, 1), alight > 0.5 ? 0.2 : 0.75], k * 3);
+    g.setAttribute('color', new THREE.BufferAttribute(lump, 3)); pieces.push(g);
+  }
   const ash = new THREE.PlaneGeometry(2, 2, 96, 48); ash.rotateX(-Math.PI / 2);
   const ap = ash.attributes.position;
   for (let i = 0; i < ap.count; i++) {
@@ -461,23 +479,31 @@ float clUp = normalize(vSurfaceNormal).y;
 float clGrain = bwNoise(clP * 70.0) * bwResolve(length(fwidth(clP)) * 70.0), clPatch = bwFbm3(BW_ROT * clP * 13.0);
 float clAsh = smoothstep(0.30, 0.95, clUp * 0.42 + clLump.y * 0.35 + clLump.z * 0.42 + clPatch * 0.55 + 0.10 * clGrain);
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
-diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.22, 0.215, 0.21) * (0.85 + 0.2 * clGrain), clAsh * 0.46);
+diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.34, 0.33, 0.32) * (0.85 + 0.2 * clGrain), clAsh * mix(0.28, 0.92, smoothstep(0.45, 0.80, clLump.z)));
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
 float clPx = length(fwidth(clP)), clCrumb = bwNoise(clP * 120.0) * bwResolve(clPx * 120.0) + 0.8 * bwNoise(clP * 48.0) * bwResolve(clPx * 48.0);
 float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(clPx * 85.0);
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.070, 0.073, 0.078), vec3(0.245, 0.250, 0.258), smoothstep(-0.55, 0.60, clPatch + 0.40 * clCrumb)) * (1.0 - 0.55 * clSpeck), clBed);
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.048, 0.057, 0.060), vec3(0.184, 0.216, 0.222), smoothstep(-0.55, 0.60, clPatch + 0.40 * clCrumb)) * (1.0 - 0.55 * clSpeck), clBed);
 // Draught passing over the bed: slow bright patches crossing from lump to lump.
 float clDraught = 0.5 + 0.8 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.19, uFireTime * 0.17, clP.z * 5.0));
 float clHeat = (1.0 - smoothstep(0.62, 1.20 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught) * uFireHeat;
 // The bed keeps its heat between the lumps; their crowns cool under a skin of ash.
 // One lump in three has caught right through and glows on its faces too.
-float clCaught = smoothstep(0.58, 0.82, clLump.x) * (1.0 - 0.6 * clAsh);
+float clCaught = smoothstep(0.50, 0.74, clLump.x) * (1.0 - 0.45 * clAsh);
 float clLive = clBed * smoothstep(0.40, 0.62, bwNoise(clP * vec3(38.0, 1.0, 38.0) + 3.0)) * smoothstep(-0.2, 0.35, bwNoise(clP * vec3(7.0, 1.0, 7.0))) * exp(-max(clReach - 0.60, 0.0) * 5.0) * (0.6 + 0.6 * clDraught);
-clHeat *= mix(mix(1.0, 0.34, clAsh) * (1.0 - 0.42 * smoothstep(0.35, 0.95, clUp)) * mix(1.26, 0.62, smoothstep(0.12, 0.85, clLump.y)), 0.60, 0.62 * clCaught) * (0.94 + 0.34 * clPatch);`,
+// The crust is opaque: light comes out of its cracks and from between the lumps, never through it.
+float clCrack = (1.0 - smoothstep(0.0, 0.17 + clPx * 26.0, abs(bwNoise(clP * 34.0) + 0.35 * bwNoise(clP * 71.0)))) * (1.0 - clBed) * smoothstep(-0.22, 0.30, bwNoise(clP * 19.0 + 4.0));
+clHeat *= mix(mix(0.62, 0.92, clCrack), 1.0, clBed);
+// What lies in the ash is dusted with it, and cold where it is covered.
+vec2 clAt = (clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.68).toFixed(3)}, ${(BED.depth * 0.6).toFixed(3)});
+float clSunk = (1.0 - smoothstep(0.004, 0.040, clP.y - (${(BED.y - 0.016).toFixed(3)} + 0.09 * max(0.0, 1.0 - dot(clAt, clAt))) + 0.014 * clPatch)) * (1.0 - clBed);
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.120, 0.128, 0.138) * (0.9 + 0.4 * clCrumb), 0.80 * clSunk);
+clHeat *= 1.0 - 0.72 * clSunk;
+clHeat *= mix(mix(1.0, 0.34, clAsh) * (1.0 - 0.42 * smoothstep(0.35, 0.95, clUp)) * mix(1.42, 0.66, smoothstep(0.05, 0.60, clLump.y)), 0.98, 0.80 * clCaught) * (0.94 + 0.34 * clPatch);`,
     relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0012, clInBed) + bwNoise(p * 31.0) * 0.0020 - crust * crust * crust * 0.0022 * (1.0 - clInBed);',
     // Ash round the bed takes the colour of the coals beside it.
-    emissive: 'totalEmissiveRadiance = emberGlow(clHeat * 1.16) * 1.8 + vec3(0.34, 0.060, 0.008) * clBed * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.70, 0.0) * 6.5) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
-    lights: FLAME_FACING.replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),
+    emissive: 'totalEmissiveRadiance = emberGlow(clHeat * 1.16) * 1.8 + vec3(0.52, 0.128, 0.010) * clBed * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.74, 0.0) * 9.0) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
+    lights: FLAME_FACING.replace('SHEEN', '0.16').replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),
   });
   const coals = new THREE.Mesh(mergeGeometries(pieces, false)!, coalMaterial);
   pieces.forEach(g => g.dispose());
@@ -509,14 +535,17 @@ clHeat *= mix(mix(1.0, 0.34, clAsh) * (1.0 - 0.42 * smoothstep(0.35, 0.95, clUp)
         vec3 p = vec3(seed.x * (1.0 - 0.45 * life), 0.34 + (1.25 * life + 0.45 * life * (1.0 - life)) * (0.75 + 0.5 * fract(seed.z * 17.3)), ${BED.z.toFixed(2)} + seed.y);
         p.x += sin(uTime * 1.7 * seed.w + seed.z * 40.0) * 0.09 * life + sin(seed.z * 91.0) * 0.12 * life;
         p.z += cos(uTime * 0.53 + seed.z * 23.0) * 0.04 * life;
-        float alight = step(0.66, fract(seed.z * 7.13 + floor(clock) * 0.618));
+        float alight = step(0.74, fract(seed.z * 7.13 + floor(clock) * 0.618));
         vGlow = alight * smoothstep(0.0, 0.08, life) * pow(1.0 - life, 1.4);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        gl_PointSize = clamp(7.0 * (0.5 + 0.7 * seed.w) / -mv.z, 1.2, 3.2) * uPixel;
+        gl_PointSize = clamp(26.0 * (0.5 + 0.7 * seed.w) / -mv.z, 5.0, 11.0) * uPixel;
         gl_Position = projectionMatrix * mv;
       }`,
-    fragmentShader: `varying float vGlow; void main() { float d = length(gl_PointCoord - 0.5) * 2.0;
-      gl_FragColor = vec4(vec3(5.0, 1.5, 0.28) * vGlow * (1.0 - smoothstep(0.1, 1.0, d)), 1.0);
+    fragmentShader: `varying float vGlow; void main() {
+      // A hot point with the short streak of its climb below it.
+      vec2 q = (gl_PointCoord - vec2(0.5, 0.30)) * 2.0; float trail = q.y > 0.0 ? 0.42 : 2.6;
+      float d = length(vec2(q.x * 3.6, q.y * trail * 2.0));
+      gl_FragColor = vec4(mix(vec3(3.4, 0.62, 0.07), vec3(6.0, 2.4, 0.6), exp(-dot(q, q) * 30.0)) * vGlow * exp(-d * d * 3.2), 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

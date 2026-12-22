@@ -57,14 +57,24 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
   }
   // Pine cones: overlapping scales spiralling around a core.
   const cone = (at: THREE.Vector3, size: number) => {
-    const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(1.1 + random() * 0.8, random() * 3, (random() - 0.5) * 1.6));
-    const parts: THREE.BufferGeometry[] = [];
-    for (let k = 0; k < 62; k++) {
-      const f = k / 62, angle = k * 2.39996, r = size * 0.44 * Math.sin(Math.PI * (0.16 + 0.78 * f)) ** 0.8;
-      const g = new THREE.SphereGeometry(1, 6, 4);
-      g.scale(size * 0.13, size * 0.035, size * 0.16);
-      g.translate(0, 0, r); g.rotateX(-0.5 + f * 0.75); g.rotateY(angle); g.translate(0, size * (f - 0.5) * 1.05, 0);
-      parts.push(tinted(g, new THREE.Color('#6f4c31').multiplyScalar(0.55 + 0.6 * random())));
+    const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.25 + random() * 0.4, random() * 3, (random() < 0.5 ? -1 : 1) * (0.95 + random() * 0.45), 'ZXY'));
+    const parts: THREE.BufferGeometry[] = [], core = new THREE.SphereGeometry(1, 14, 10); core.scale(size * 0.24, size * 0.56, size * 0.24);
+    parts.push(tinted(core, new THREE.Color('#20140d')));
+    const scales = 46, husk = new THREE.Color('#7d5637'), root = new THREE.Color('#2a1a10');
+    for (let k = 0; k < scales; k++) {
+      // Overlapping from the tip down, opening wider toward the stalk.
+      const f = (k + 0.5) / scales, angle = k * 2.39996, r = size * 0.40 * Math.sin(Math.PI * (0.10 + 0.72 * (1 - f))) ** 0.8;
+      const g = new THREE.SphereGeometry(1, 10, 6), long = r * 0.62 + size * 0.05, wide = size * (0.10 + 0.10 * (r / (size * 0.4)));
+      g.scale(wide, size * 0.030, long);
+      const p = g.attributes.position, shade = new Float32Array(p.count * 3), c = new THREE.Color(), light = 0.8 + 0.4 * random();
+      for (let v = 0; v < p.count; v++) {
+        const out = p.getZ(v) / long; // -1 at the core, 1 at the lip
+        p.setY(v, p.getY(v) + size * 0.05 * out * out - size * 0.035 * (p.getX(v) / wide) ** 2);
+        c.copy(root).lerp(husk, THREE.MathUtils.smoothstep(out, 0.05, 0.95)).multiplyScalar(light * (p.getY(v) > 0 ? 1.15 : 0.6)); shade.set([c.r, c.g, c.b], v * 3);
+      }
+      g.computeVertexNormals(); g.deleteAttribute('uv'); g.setAttribute('color', new THREE.BufferAttribute(shade, 3));
+      g.translate(0, 0, r * 0.62); g.rotateX(-0.75 + 0.65 * (1 - f)); g.rotateY(angle); g.translate(0, size * (0.52 - f * 1.02), 0);
+      parts.push(g.toNonIndexed()); g.dispose();
     }
     const merged = mergeGeometries(parts, false)!; parts.forEach(g => g.dispose());
     merged.applyMatrix4(turn); merged.translate(at.x, at.y, at.z);
@@ -73,7 +83,9 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
   for (const t of [0.07, 0.24, 0.39, 0.63, 0.8, 0.95]) cone(path.getPointAt(t).add(new THREE.Vector3(0, 0.03, 0.075)), 0.085 + random() * 0.025);
   for (const t of [0.13, 0.31, 0.46, 0.55, 0.71, 0.88]) for (let k = 0; k < 6; k++) {
     const g = new THREE.SphereGeometry(0.011 + random() * 0.004, 12, 8), p = path.getPointAt(Math.min(1, t + (random() - 0.5) * 0.022));
-    g.translate(p.x, p.y + 0.02 + random() * 0.05, p.z + 0.065 + random() * 0.035);
+    const root = new THREE.Vector3(p.x, p.y - 0.01, p.z + 0.03), at = new THREE.Vector3(p.x + (random() - 0.5) * 0.02, p.y + 0.004 + random() * 0.034, p.z + 0.075 + random() * 0.035);
+    needle(root, at, 0.0016, bark); needle(at, root, 0.0016, bark);
+    g.translate(at.x, at.y, at.z);
     extras.push(tinted(g, new THREE.Color('#8e2a1e').multiplyScalar(0.8 + random() * 0.4)));
   }
   const needles = new THREE.BufferGeometry();
@@ -147,7 +159,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float fray = n2(vec2(dx * 26.0, q.y * 26.0) + seed);
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
-          if (tree > cover) snow = smoothstep(0.10, 0.34, whorl) * smoothstep(0.80, 0.42, whorl) * smoothstep(0.34, 0.72, fray + 0.25 * lot) * smoothstep(0.05, 0.5, far / max(spread, 0.02) + 0.3 * reach);
+          if (tree > cover) snow = smoothstep(0.10, 0.34, whorl) * smoothstep(0.80, 0.42, whorl) * smoothstep(0.20, 0.80, fray + 0.25 * lot) * smoothstep(0.20, 0.75, far / max(spread, 0.02)) * 0.62;
           cover = max(cover, tree);
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));

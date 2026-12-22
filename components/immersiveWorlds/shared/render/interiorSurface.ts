@@ -172,7 +172,7 @@ ${soot ? `{
 }` : ''}
 ${o.trowel ? `// Each pass leaves a shallow swathe that turns a little and overlaps the last.
 vec2 plAt = vec2(plP.x + plP.z, plP.y) + 0.22 * vec2(bwNoise(plP * 1.7 + 3.0), bwNoise(plP * 1.7 + 8.0));
-float plSweep = bwNoise(vec3(plAt.x * 2.6 + plAt.y * 1.9, plAt.y * 9.5 - plAt.x * 2.4, 5.0)) + 0.55 * bwNoise(vec3(plAt.x * 5.0 - plAt.y * 3.6, plAt.y * 17.0 + plAt.x * 5.5, 9.0));
+float plSweep = bwNoise(vec3(plAt.x * 3.1 + plAt.y * 2.6, plAt.y * 5.6 - plAt.x * 3.0, 5.0)) + 0.55 * bwNoise(vec3(plAt.x * 5.6 - plAt.y * 4.2, plAt.y * 9.8 + plAt.x * 5.2, 9.0));
 plColor *= 1.0 + ${glslFloat(0.055 * o.trowel)} * plSweep + ${glslFloat(0.05 * o.trowel)} * bwNoise(plP * 13.0);
 ` : ''}diffuseColor.rgb = plColor;`,
     height: `(plTrowel * 0.0011 + plBroad * 0.0016 + plFine * 0.00008${o.trowel ? ` + plSweep * ${glslFloat(0.00055 * o.trowel)}` : ''}) * ${glslFloat(o.bump)}`,

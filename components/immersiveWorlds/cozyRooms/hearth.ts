@@ -160,11 +160,11 @@ diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.14 * ttLate + 0.20 * ttFibre - 0.30 * ttFigure + 0.16 * bwFbm3(ttP * 5.0) + 0.3 * ttPore, 0.2, 1.0);',
     lights: 'material.specularColor *= ttShade; material.specularF90 *= ttShade; material.clearcoat *= ttShade;',
   });
-  const masonry = createRockMaterial('#ffffff', { key: 'hearth-masonry', depth: 0.5, scale: 4.3, bump: 1.10, crisp: true, cracks: 0, pitted: 0.90, veins: 0, stain: '#4d3d2e', stainAmount: 0.3, cavity: 1.4, strata: 0.12, drips: 0, wetness: 0, dryRoughness: 0.88, algaeAmount: 0 }, { vertexColors: true });
+  const masonry = createRockMaterial('#ffffff', { key: 'hearth-masonry', depth: 0.2, scale: 4.3, bump: 1.10, crisp: true, cracks: 0, pitted: 0.90, veins: 0, stain: '#4d3d2e', stainAmount: 0.3, cavity: 1.4, strata: 0.12, drips: 0, wetness: 0, dryRoughness: 0.88, algaeAmount: 0 }, { vertexColors: true });
   // Above the mantel the light is soft and frontal, so the split faces are cut deeper.
   const masonryUpper = createRockMaterial('#ffffff', { key: 'hearth-masonry-upper', depth: 0.5, scale: 4.8, bump: 2.5, crisp: true, cracks: 0, pitted: 0.75, veins: 0, stain: '#4d3d2e', stainAmount: 0.3, cavity: 0.8, strata: 0.16, drips: 0, wetness: 0, dryRoughness: 0.9, algaeAmount: 0 }, { vertexColors: true });
   const mortar = createRockMaterial('#877a6b', { key: 'hearth-mortar', veins: 0, cracks: 0, scale: 9, crisp: true, pitted: 0.55, bump: 1.9, cavity: 0.5, strata: 0, stainAmount: 0.18, drips: 0, wetness: 0, dryRoughness: 0.95, algaeAmount: 0 }, { vertexColors: true });
-  const hearthStone = createRockMaterial('#7d766b', { key: 'hearth-slab', crisp: true, pitted: 1.0, cracks: 0, veins: 0, scale: 8.4, bump: 1.8, stain: '#3e3a35', stainAmount: 0.38, cavity: 0.85, strata: 0.1, drips: 0, wetness: 0, dryRoughness: 0.86, algaeAmount: 0 }, { vertexColors: true });
+  const hearthStone = createRockMaterial('#7d766b', { key: 'hearth-slab', depth: 0.58, crisp: true, pitted: 0.95, cracks: 0, veins: 0, scale: 7.2, bump: 1.5, stain: '#3e3a35', stainAmount: 0.38, cavity: 0.85, strata: 0.1, drips: 0, wetness: 0, dryRoughness: 0.86, algaeAmount: 0 }, { vertexColors: true });
   const firebrick = patchSurface(new THREE.MeshStandardMaterial({ color: '#5a3424', roughness: 0.95 }), {
     key: 'hearth-firebrick',
     // Metres along the wall, measured round both corners from the middle of the back.
@@ -552,7 +552,7 @@ totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.5 + vec3(
     flags.push(tint(place(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
   });
   add(mergeGeometries(flags, false)!, hearthStone).name = 'hearth-flags';
-  add(place(new THREE.BoxGeometry(4.62, 0.066, 0.945), 0, 0.033, -2.8), new THREE.MeshStandardMaterial({ color: '#3a2f25', roughness: 1 }), false); // the bed the flags lie on
+  add(place(new THREE.BoxGeometry(4.41, 0.066, 0.945), -0.125, 0.033, -2.8), new THREE.MeshStandardMaterial({ color: '#3a2f25', roughness: 1 }), false); // the bed the flags lie on
   flags.forEach(g => g.dispose());
 
   // Mantel: one oak beam with an adzed face.
@@ -900,9 +900,9 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   const canvas = patchSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), {
     key: 'hearth-painting',
     color: `
-vec2 ptP = vSurfaceUv; float ptBrush = bwNoise(vec3(ptP * vec2(26.0, 60.0), 1.0)), ptWash = bwFbm3(vec3(ptP * vec2(3.0, 7.0), 4.0));
+vec2 ptP = vSurfaceUv; float ptBrush = 0.72 * bwNoise(vec3(ptP.x * 25.0 + ptP.y * 14.0, ptP.y * 34.0 - ptP.x * 9.0, 1.0)), ptWash = bwFbm3(vec3(ptP * vec2(3.0, 7.0), 4.0));
 // Strokes: every dab takes the colour under its own centre, so edges stay painterly.
-vec2 ptQ = ptP + 0.015 * vec2(ptBrush, bwNoise(vec3(ptP * vec2(34.0, 70.0), 9.0)));
+vec2 ptQ = ptP + 0.015 * vec2(ptBrush, bwNoise(vec3(ptP * vec2(34.0, 44.0), 9.0)));
 float ptSun = length((ptQ - vec2(0.62, 0.555)) * vec2(1.39, 1.0));
 vec3 ptC = mix(vec3(0.86, 0.50, 0.22), vec3(0.22, 0.34, 0.46), smoothstep(0.50, 0.98, ptQ.y + 0.12 * ptWash));
 ptC = mix(ptC, vec3(0.78, 0.44, 0.34), 0.7 * smoothstep(0.05, 0.4, bwFbm3(vec3(ptQ * vec2(2.4, 11.0), 6.0))) * smoothstep(0.56, 0.72, ptQ.y));
@@ -983,13 +983,12 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   [[-3.60, 0.135], [-3.30, 0.150], [-2.99, 0.138], [-2.73, 0.112]].forEach(([x, r], i) => {
     const stand = (g: THREE.BufferGeometry) => place(g, x, railY + 0.017 + r * 0.985, -3.935, Math.PI / 2 - 0.17, 0, 0);
     add(stand(plate(r)), railGlazes[i]);
-    // Bands thrown in the second glaze: one at the lip, one round the well.
-    const band = (at: number, wide: number, h: number) => new THREE.TorusGeometry(r * at, r * wide, 8, 72).rotateX(Math.PI / 2).scale(1, 0.35, 1).translate(0, h, 0);
-    add(stand(mergeGeometries([band(0.945, 0.055, 0.034), band(0.64, 0.050, 0.0125)], false)!), bandGlazes[i], false);
+    // The lip is dipped in the second glaze.
+    add(stand(thrown([[r * 0.99, 0.0335], [r * 1.008, 0.0385], [r * 0.97, 0.0412], [r * 0.90, 0.0352], [r * 0.845, 0.0285]], 72)), bandGlazes[i], false);
   });
   add(place(thrown([[0, 0], [0.050, 0.003], [0.064, 0.045], [0.060, 0.105], [0.038, 0.150], [0.034, 0.178], [0.042, 0.196], [0.035, 0.196], [0.028, 0.170], [0, 0.160]], 56), -2.495, railY + 0.017, -3.915), blueGlaze);
   // Skylight reaches a little way in: a cool edge on the sill, curtains and log store.
-  const dusk = new THREE.PointLight('#a9b8dd', 0.38, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
+  const dusk = new THREE.PointLight('#a9b8dd', 0.50, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
 
   // --- Foreground: rug, pouf and side table ----------------------------------------
   const rugGeometry = clothSheet(90, 90, (u, v, target) => {
@@ -1117,7 +1116,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   // a faint cool ambient so the deepest shadows keep their form.
   const floorBounce = new THREE.PointLight('#ffa368', 2.1, 0, 2); floorBounce.position.set(0.0, 1.0, -1.6); scene.add(floorBounce);
   // Sky from the window above, warm floor below: shadows keep both form and hue.
-  scene.add(new THREE.HemisphereLight('#8b97b0', '#a56a42', 0.60));
+  scene.add(new THREE.HemisphereLight('#8b97b0', '#a56a42', 0.70));
   // A low reading lamp behind the right shoulder (out of view) pools on the lap.
   const readingLamp = new THREE.SpotLight('#ffd3a0', 7.5, 0, 0.78, 0.95, 2);
   readingLamp.position.set(1.35, 2.25, 3.7); readingLamp.target.position.set(0.5, 0.5, 1.0);
@@ -1153,7 +1152,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
     post: {
       air: ['#3d3236', 4, 5, .06],
       exposure: 1.33, bloomStrength: 0.13, bloomThreshold: 0, smoothEdges: 1, aoStrength: 0.8, aoRadius: 0.24,
-      saturation: 1.04, contrast: 1.1, shadowTint: [0.86, 0.94, 1.1], highlightTint: [1.07, 1.0, 0.9], vignette: 0.36, grain: 0.03,
+      saturation: 1.04, contrast: 1.1, shadowTint: [0.86, 0.94, 1.1], highlightTint: [1.07, 1.0, 0.9], vignette: 0.27, grain: 0.008,
     },
     createVolume() {
       return createRoomVolume({
@@ -1188,7 +1187,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       if (aspect < 0.8) { tableBook.position.set(-0.24, 0.655, 0.25); tableBook.rotation.y = -0.62; } else { tableBook.position.set(-0.075, 0.655, 0.215); tableBook.rotation.y = -0.2; }
       readingLamp.angle = aspect < 0.8 ? 0.78 : 0.50; readingLamp.intensity = aspect < 0.8 ? 12 : 16; readingLamp.position.set(aspect < 0.8 ? -2.55 : 1.35, 2.25, aspect < 0.8 ? 2.7 : 3.7); readingLamp.target.position.set(aspect < 0.8 ? 0.25 : 0.85, 0.5, aspect < 0.8 ? 0.4 : 1.0); readingLamp.target.updateMatrixWorld();
       if (aspect < 0.8) { table.position.set(0.42, 0, 0.73); table.rotation.y = 0.45; legs.rotation.y = cup.rotation.y = 0; } else { table.position.set(1.12, 0, 0.20); table.rotation.y = 0.9; legs.rotation.y = -1.22; cup.rotation.y = -1.2; } // the mug stands clear of the bookcase
-      steam.scale.y = aspect < 0.8 ? 0.78 : 1; // on a phone it would reach across the coals
+      steam.scale.y = aspect < 0.8 ? 0.50 : 1; // on a phone it would reach across the coals
       mantelLeft.position.x = aspect < 0.8 ? 0.42 : 0; mantelRight.position.x = aspect < 0.8 ? -0.3 : 0;
       table.updateMatrixWorld(); { const at = cup.getWorldPosition(new THREE.Vector3()); mugAt.value.set(at.x, at.z); tableAt.value.set(table.position.x, table.position.z); }
       // Moved furniture needs its shadows redrawn once.

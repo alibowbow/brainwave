@@ -1166,20 +1166,20 @@ vec2 fringe(vec2 p, float px) {
   float cover = 0.0, tone = 0.0, farCover = 0.0, farTone = 0.9, blend = 0.0, under = 0.0;
   for (int j = -1; j <= 1; j++) {
     float id = floor(p.y / 0.047) + float(j), h = bwHash1(vec3(id, 1.0, 2.0)), g = bwHash1(vec3(id, 5.0, 9.0));
-    float reach = 0.070 + 0.062 * h, t = p.x / reach, mid = (id + 0.5 + 0.55 * (g - 0.5)) * 0.047;
+    float reach = 0.092 + 0.030 * h, t = p.x / reach, mid = (id + 0.5 + 0.26 * (g - 0.5)) * 0.047; // combed out: none curls back on itself
     for (int k = 0; k < 6; k++) {
       float s = float(k) - 2.5, r = bwHash1(vec3(id, float(k), 13.0));
-      float at = mid + s * mix(0.0016, 0.0062, smoothstep(0.18, 0.8, t)) + ((h - 0.5) * 0.052 + (r - 0.5) * 0.016) * t * t + 0.0016 * sin(p.x * 95.0 + r * 40.0) * t;
+      float at = mid + s * mix(0.0016, 0.0062, smoothstep(0.18, 0.8, t)) + ((h - 0.5) * 0.024 + (r - 0.5) * 0.016) * t * t + 0.0016 * sin(p.x * 95.0 + r * 40.0) * t;
       float wide = 0.0027, d = abs(p.y - at), soft = max(px, 0.0008);
       float a = clamp(1.0 - (d - max(0.0, wide - soft * 0.5)) / soft, 0.0, 1.0) * min(1.0, 2.0 * wide / soft) * (1.0 - smoothstep(0.86 - 0.22 * r, 1.0 - 0.18 * r, t));
       tone = mix(tone, 0.72 + 0.42 * r - 0.30 * smoothstep(0.3, 1.0, d / wide), a); cover = cover + a * (1.0 - cover);
     }
     // The knot at the hem.
     float far = smoothstep(0.0022, 0.0060, px), t1 = p.x / (reach * 0.93);
-    float body = mix(0.0080, 0.0132, smoothstep(0.05, 0.45, t1)) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t1)), lock = abs(p.y - mid - (h - 0.5) * 0.052 * t * t);
+    float body = mix(0.0080, 0.0132, smoothstep(0.05, 0.45, t1)) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t1)), lock = abs(p.y - mid - (h - 0.5) * 0.024 * t * t);
     float whole = clamp((body - lock) / max(px, 0.0008) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.50, 1.0, t1));
     farCover = max(farCover, whole * 0.86); farTone = mix(farTone, (0.72 + 0.34 * g) * (1.0 - 0.42 * smoothstep(0.2, 1.0, lock / body)) * (1.0 - 0.30 * (1.0 - smoothstep(0.02, 0.10, t1))), whole);
-    under = max(under, (1.0 - smoothstep(body * 0.6, body * 1.9, abs(p.y - mid - 0.009 - (h - 0.5) * 0.052 * t * t))) * (1.0 - smoothstep(0.70, 1.1, t1)));
+    under = max(under, (1.0 - smoothstep(body * 0.6, body * 1.9, abs(p.y - mid - 0.009 - (h - 0.5) * 0.024 * t * t))) * (1.0 - smoothstep(0.70, 1.1, t1)));
     blend = far;
     float knot = clamp((0.0084 - length((p - vec2(0.012, mid)) * vec2(0.62, 1.0))) / max(px, 0.0010) + 0.5, 0.0, 1.0);
     knot *= 1.0 - smoothstep(0.0040, 0.0090, px); // from afar the knots are only the root of the tassel

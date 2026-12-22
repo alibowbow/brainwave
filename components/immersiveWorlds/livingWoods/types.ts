@@ -10,6 +10,11 @@ export interface WorldContent {
   dispose?(): void;
   /** GPU-dependent setup (radiance probe) that needs the live renderer. */
   prepare?(renderer: THREE.WebGLRenderer): void;
+  /**
+   * Called before every frame with the camera at rest (no glance applied), for
+   * pictures a world keeps of its own. `still` means no further frame follows.
+   */
+  beforeFrame?(renderer: THREE.WebGLRenderer, camera: THREE.PerspectiveCamera, still: boolean): void;
   /** Image settings for the shared HDR pipeline. */
   post?: Partial<PostSettings>;
   /** Participating medium (god rays, mist); owned by the pipeline once created. */

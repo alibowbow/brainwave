@@ -6,13 +6,13 @@ import { OilSeaPoster } from './OilSeaPoster';
 import './oil-sea.css';
 
 interface Props {
-  /** The session is playing; the painting moves only while this is true. */
+  /** The session is playing; the scene moves only while this is true. */
   active: boolean;
   /** How hard the surf breaks (follows the wave sound's level). */
   waveEnergy: number;
 }
 
-/** The ocean-shore routine's sea, painted in oils as it plays; a drag moves the view across a little. */
+/** The ocean-shore routine's sea, a bright animated-film summer drawn as it plays; a drag moves the view across a little. */
 export default function OilSeaScene({ active, waveEnergy }: Props) {
   const rootRef = useRef<HTMLDivElement>(null);
   const mountRef = useRef<HTMLDivElement>(null);

@@ -4,7 +4,7 @@ import { SeasideEngine } from './engine/SeasideEngine';
 export type OilSeaStatus = LiveSceneStatus;
 export type OilSeaHolder = LiveSceneHolder;
 
-/** The painted seaside's shared engine, and how lively its surf is. */
+/** The seaside's shared engine, and how lively its surf is. */
 class OilSeaHost extends LiveSceneHost<SeasideEngine> {
   private energy = 1;
 

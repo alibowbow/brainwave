@@ -1,120 +1,137 @@
 import * as THREE from 'three';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
-import { CAMERA, fbm2, noise2 } from './world';
+import { runOnce, STYLE_GLSL } from './style';
+import { CAMERA } from './world';
 
 /** One cloud image in the atlas, in texels. */
-const TILE_W = 256;
-const TILE_H = 128;
+const TILE_W = 512;
+const TILE_H = 512;
 const COLUMNS = 4;
 const ROWS = 2;
-
-interface Puff {
-  x: number;
-  y: number;
-  r: number;
-}
+const PUFFS = 80;
 
 type Rand = () => number;
 
-/** Puffs heaped on a flat base: a cumulus seen from the side. */
-function heap(rand: Rand): { puffs: Puff[]; base: number } {
-  const puffs: Puff[] = [];
-  const base = 24 + rand() * 8;
-  const span = 150 + rand() * 60;
-  const x0 = (TILE_W - span) / 2;
-  const count = 12 + Math.floor(rand() * 10);
-  for (let i = 0; i < count; i++) {
-    const u = rand();
-    const middle = 1 - Math.pow(2 * u - 1, 2);
-    const r = 12 + 30 * middle * (0.55 + 0.45 * rand());
-    puffs.push({ x: x0 + u * span, y: base + r * 0.55 + 38 * middle * rand(), r });
+const random = (seed: number): Rand => () => {
+  seed = (seed * 1664525 + 1013904223) >>> 0;
+  return seed / 4294967296;
+};
+
+/** A towering thunderhead: a broad heap at its foot, billow on billow climbing to a bright crown. */
+function tower(rand: Rand) {
+  const puffs: number[] = [];
+  const lean = (rand() - 0.5) * 0.16;
+  for (let i = 0; i < PUFFS; i++) {
+    const t = Math.pow(i / PUFFS, 0.85);
+    const half = 0.35 * (1 - 0.6 * t) * (0.78 + 0.32 * Math.sin(t * 9 + lean * 40));
+    const r = 0.03 + 0.062 * (1 - 0.35 * t) * (0.35 + 0.9 * rand());
+    puffs.push(0.5 + lean * t + (rand() * 2 - 1) * half, 0.09 + t * 0.7 + rand() * 0.05, r);
   }
-  return { puffs, base };
+  return puffs;
 }
 
-/** A long low bank of small puffs: stratocumulus. */
-function bank(rand: Rand): { puffs: Puff[]; base: number } {
-  const puffs: Puff[] = [];
-  const base = 34 + rand() * 10;
-  const count = 26 + Math.floor(rand() * 10);
-  for (let i = 0; i < count; i++) {
-    const u = rand();
-    const middle = 1 - Math.pow(2 * u - 1, 2);
-    const r = 8 + 14 * (0.4 + 0.6 * middle) * rand();
-    puffs.push({ x: 20 + u * (TILE_W - 40), y: base + r * 0.6 + 14 * middle * rand(), r });
+/** A fair-weather cumulus: a mound of billows on a flat foot, taller towards its middle. */
+function mound(rand: Rand, height: number) {
+  const puffs: number[] = [];
+  const peak = 0.36 + 0.28 * rand();
+  for (let i = 0; i < PUFFS; i++) {
+    const x = 0.11 + 0.78 * rand();
+    const rise = Math.max(0, 1 - Math.pow(Math.abs(x - peak) / 0.46, 1.6));
+    const r = 0.034 + 0.075 * rise * (0.55 + 0.6 * rand());
+    puffs.push(x, 0.1 + rand() * rise * height, r);
   }
-  return { puffs, base };
+  return puffs;
 }
+
+/** A low, long bank for along the horizon. */
+function bank(rand: Rand) {
+  const puffs: number[] = [];
+  for (let i = 0; i < PUFFS; i++) {
+    const x = 0.08 + 0.84 * rand();
+    const r = 0.02 + 0.045 * rand() * (0.5 + 0.5 * Math.sin(x * 11 + rand()));
+    puffs.push(x, 0.09 + rand() * 0.07, r);
+  }
+  return puffs;
+}
+
+/** Each kind of cloud's images in the atlas. */
+const TOWERS = [0, 1];
+const MOUNDS = [2, 3, 4, 5];
+const BANKS = [6, 7];
 
 /**
- * Bakes the cloud atlas: for every tile a height field (the front surface
- * of the heaped puffs, blended smoothly, flattened at the base, its edges
- * eaten away by noise), stored as the surface normal (rg), the thickness (b)
- * and the coverage (a). The shader lights it for wherever the cloud hangs.
+ * The clouds, painted once on the graphics card: round billows with crisp
+ * edges, white where the sun strikes them and a clear pale blue in their own
+ * shade, laid in distinct tones. The image keeps light (r), how high up the
+ * cloud it is (g) and cover (a).
  */
-function bakeAtlas() {
-  const width = TILE_W * COLUMNS;
-  const height = TILE_H * ROWS;
-  const data = new Uint8Array(width * height * 4);
-  const field = new Float32Array(TILE_W * TILE_H);
-  let seed = 7;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
-  for (let tile = 0; tile < COLUMNS * ROWS; tile++) {
-    const { puffs, base } = tile < 5 ? heap(rand) : bank(rand);
-    const ox = rand() * 100;
-    const oy = rand() * 100;
-    let peak = 1;
-    for (let y = 0; y < TILE_H; y++) {
-      for (let x = 0; x < TILE_W; x++) {
-        // Smooth union of the puffs' front surfaces.
-        let sum = 0;
-        for (const p of puffs) {
-          const d2 = (x - p.x) * (x - p.x) + (y - p.y) * (y - p.y);
-          if (d2 < p.r * p.r) {
-            const h = Math.sqrt(p.r * p.r - d2);
-            sum += h * h * h * h;
+function bakeAtlas(renderer: THREE.WebGLRenderer) {
+  const target = new THREE.WebGLRenderTarget(TILE_W * COLUMNS, TILE_H * ROWS, {
+    depthBuffer: false,
+    generateMipmaps: true,
+    minFilter: THREE.LinearMipmapLinearFilter,
+    magFilter: THREE.LinearFilter,
+  });
+  const rand = random(7);
+  const images = [tower(rand), tower(rand), mound(rand, 0.34), mound(rand, 0.26), mound(rand, 0.4), mound(rand, 0.2), bank(rand), bank(rand)];
+  images.forEach((puffs, tile) => {
+    const x = (tile % COLUMNS) * TILE_W;
+    const y = Math.floor(tile / COLUMNS) * TILE_H;
+    target.viewport.set(x, y, TILE_W, TILE_H);
+    target.scissor.set(x, y, TILE_W, TILE_H);
+    target.scissorTest = true;
+    runOnce(renderer, new THREE.ShaderMaterial({
+      uniforms: { uPuffs: { value: Float32Array.from(puffs) }, uSeed: { value: tile * 7.3 } },
+      depthTest: false,
+      depthWrite: false,
+      vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+      fragmentShader: /* glsl */ `
+        varying vec2 vUv;
+        uniform vec3 uPuffs[${PUFFS}];
+        uniform float uSeed;
+        ${NOISE_GLSL}
+        // The cloud's front surface: billows, with smaller ones budding from
+        // them; xy its slope, z its height, w how far inside the edge.
+        vec4 surface(vec2 p) {
+          float best = -1.0;
+          float inside = -1.0;
+          vec2 slope = vec2(0.0);
+          for (int i = 0; i < ${PUFFS}; i++) {
+            vec2 c = uPuffs[i].xy;
+            float r = uPuffs[i].z;
+            vec2 q = (p - c) / r;
+            float d2 = dot(q, q);
+            inside = max(inside, (1.0 - sqrt(d2)) * r);
+            if (d2 >= 1.0) continue;
+            float z = sqrt(1.0 - d2) * r + 0.085 * fract(float(i) * 0.618) - 0.1 * c.y + 0.25 * (0.1 - r);
+            if (z > best) { best = z; slope = q; }
           }
+          return vec4(slope, best, inside);
         }
-        let h = Math.pow(sum, 0.25);
-        // Cauliflower billows on the surface, ragged edges, a flat base.
-        h += 5 * (fbm2(x * 0.06 + ox, y * 0.06 + oy, 3) - 0.5) + 2.5 * (noise2(x * 0.22 + ox, y * 0.22) - 0.5);
-        h -= 9 * fbm2(x * 0.025 + oy, y * 0.025 + ox, 3);
-        h *= Math.min(1, Math.max(0, (y - base + 3) / 9));
-        // Keep a clear margin so neighbouring tiles never bleed together.
-        const margin = Math.min(x, TILE_W - 1 - x, y, TILE_H - 1 - y);
-        h *= Math.min(1, Math.max(0, (margin - 2) / 10));
-        field[y * TILE_W + x] = Math.max(0, h);
-        peak = Math.max(peak, h);
-      }
-    }
-    const column = tile % COLUMNS;
-    const row = Math.floor(tile / COLUMNS);
-    for (let y = 0; y < TILE_H; y++) {
-      for (let x = 0; x < TILE_W; x++) {
-        const at = (px: number, py: number) => field[Math.min(TILE_H - 1, Math.max(0, py)) * TILE_W + Math.min(TILE_W - 1, Math.max(0, px))];
-        const h = at(x, y);
-        const dx = (at(x + 1, y) - at(x - 1, y)) * 0.5;
-        const dy = (at(x, y + 1) - at(x, y - 1)) * 0.5;
-        const length = Math.hypot(dx, dy, 1);
-        const i = ((row * TILE_H + y) * width + column * TILE_W + x) * 4;
-        data[i] = Math.round((-dx / length * 0.5 + 0.5) * 255);
-        data[i + 1] = Math.round((-dy / length * 0.5 + 0.5) * 255);
-        data[i + 2] = Math.round(Math.min(1, h / peak) * 255);
-        // Soft edges: coverage builds up over the first few texels of thickness.
-        data[i + 3] = Math.round(Math.min(1, Math.max(0, h / 7)) * 255);
-      }
-    }
-  }
-  const texture = new THREE.DataTexture(data, width, height, THREE.RGBAFormat);
-  texture.colorSpace = THREE.NoColorSpace;
-  texture.magFilter = THREE.LinearFilter;
-  texture.minFilter = THREE.LinearMipmapLinearFilter;
-  texture.generateMipmaps = true;
-  texture.needsUpdate = true;
-  return texture;
+        void main() {
+          vec2 p = vUv;
+          vec2 wobble = vec2(fbm3(p * 9.0 + uSeed), fbm3(p * 9.0 + uSeed + 31.0)) - 0.44;
+          vec2 fine = vec2(vnoise(p * 46.0 + uSeed), vnoise(p * 46.0 - uSeed + 9.0)) - 0.5;
+          vec4 s = surface(p + wobble * 0.075 + fine * 0.017);
+          float cover = smoothstep(0.0, 0.006, s.w);
+          // A flat, soft foot.
+          float foot = 0.085 + 0.02 * vnoise(vec2(p.x * 14.0, uSeed));
+          cover *= smoothstep(foot - 0.02, foot + 0.035, p.y);
+          cover *= smoothstep(0.0, 0.03, min(min(p.x, 1.0 - p.x), 1.0 - p.y));
+          // Lit from the upper left: each billow by its own roundness, and the
+          // whole cloud by its great shape; two clear tones and a rim of light.
+          float own = dot(vec3(s.xy, sqrt(max(0.0, 1.0 - dot(s.xy, s.xy)))), normalize(vec3(-0.62, 0.68, 0.4)));
+          float whole = clamp((p.y - 0.1) * 1.5 - (p.x - 0.5) * 0.55, -0.4, 0.9);
+          float sun = own * 0.62 + whole * 0.62 + (fbm3(p * 17.0 + uSeed) - 0.44) * 0.6;
+          float light = smoothstep(0.08, 0.2, sun) * 0.6 + smoothstep(0.34, 0.5, sun) * 0.4;
+          gl_FragColor = vec4(light, clamp(p.y * 1.15, 0.0, 1.0), smoothstep(0.03, 0.0, s.w), cover);
+        }
+      `,
+    }), target);
+  });
+  target.scissorTest = false;
+  target.viewport.set(0, 0, TILE_W * COLUMNS, TILE_H * ROWS);
+  return target;
 }
 
 /**
@@ -129,103 +146,66 @@ const SHADOW_SPEED = 7;
 /**
  * How fast the clouds themselves cross the sky, in radians per second as
  * seen from the headland: the near ones a little faster than the far ones,
- * as a layer of clouds in perspective moves. On a wide screen that is about
- * 10 to 15 pixels a second: clearly drifting, never rushing.
+ * as a layer of clouds in perspective moves.
  */
-const DRIFT_FAR = 0.0045;
-const DRIFT_NEAR = 0.0068;
+const DRIFT_FAR = 0.0022;
+const DRIFT_NEAR = 0.0052;
 
 /**
- * The clouds' shadows, drifting over land and sea as the clouds do: soft
- * patches a few hundred metres to a kilometre or two across. cloudShadow is
- * how deep in one a point is (0 in the open); cloudSun how much of the sun
- * gets through there. Right by the viewer a passing shadow only dims the
- * light a little, so the painting's foreground keeps its colours. Needs
- * NOISE_GLSL and uTime.
+ * What the wind carries over land and sea alike: the clouds' shadows, soft
+ * patches a few hundred metres to a kilometre or two across (0 in the open,
+ * 1 deep in one), and gusts sweeping over the headland, broad across the wind
+ * and narrow along it. Reads the noise texture; for either kind of shader.
  */
 export const CLOUD_SHADOW_GLSL = /* glsl */ `
-float cloudShadow(vec3 world) {
-  vec2 q = (world.xz - vec2(${(WIND.x * SHADOW_SPEED).toFixed(3)}, ${(WIND.z * SHADOW_SPEED).toFixed(3)}) * uTime) * 0.0017;
-  float cover = fbm3(q + vec2(0.3, 7.7)) + 0.3 * vnoise(q * 3.7 + 7.0);
-  return smoothstep(0.665, 0.735, cover) * mix(0.3, 1.0, smoothstep(60.0, 450.0, distance(world.xz, cameraPosition.xz)));
+uniform sampler2D tNoise;
+uniform float uTime;
+const vec2 WIND = vec2(${WIND.x.toFixed(5)}, ${WIND.z.toFixed(5)});
+float cloudShadow(vec2 p) {
+  vec2 q = (p - WIND * ${SHADOW_SPEED.toFixed(1)} * uTime) * 0.000215;
+  return smoothstep(0.62, 0.7, textureLod(tNoise, q + vec2(0.13, 0.42), 0.0).r);
 }
-float cloudSun(vec3 world) {
-  return 1.0 - 0.62 * cloudShadow(world);
+float gustAt(vec2 p) {
+  vec2 at = p - WIND * uTime * 7.0;
+  return smoothstep(0.52, 0.76, textureLod(tNoise, vec2(dot(at, WIND) * 0.0085, dot(at, vec2(-WIND.y, WIND.x)) * 0.0036), 2.0).g);
 }
 `;
 
 /*
- * The summer clouds: cloud images hung in a layer over the sea and the
- * land, upright and turned to the viewer. Perspective does the rest: near
- * clouds high and large, far ones small, flattened and crowded along the
- * horizon, where they fade into the haze. Each is lit where it hangs:
- * bright white where the sun strikes it, blue-grey in its own shade.
+ * The summer clouds: painted images hung over the sea and the land, upright
+ * and turned to the viewer. Great thunderheads stand on the horizon, white
+ * cumulus sail in front of and above them, and low banks lie far off.
  */
-export function createClouds(sunDirection: THREE.Vector3, count: number) {
-  const texture = bakeAtlas();
-  let seed = 404;
-  const rand = () => {
-    seed = (seed * 1664525 + 1013904223) >>> 0;
-    return seed / 4294967296;
-  };
+export function createClouds(renderer: THREE.WebGLRenderer, sunDirection: THREE.Vector3, count: number) {
+  const atlas = bakeAtlas(renderer);
+  const rand = random(404);
   const forward = new THREE.Vector3(Math.sin(CAMERA.yaw), 0, -Math.cos(CAMERA.yaw));
   const lateral = new THREE.Vector3(-forward.z, 0, forward.x);
-  interface Cloud { depth: number; side: number; altitude: number; width: number; height: number; tile: number; flip: number }
+  // Where each hangs, as angles seen from the headland (radians): across, up, how wide, how tall.
+  interface Cloud { depth: number; across: number; up: number; width: number; height: number; tile: number }
   const clouds: Cloud[] = [];
-  while (clouds.length < count) {
-    // Pick where in the sky it shows, then how far off that puts it
-    // (low clouds are far away, over the horizon; high ones close).
-    const elevation = 0.005 + Math.pow(rand(), 1.3) * 0.2;
-    const depth = Math.min(55000, Math.max(3000, (1500 / Math.tan(elevation)) * (0.7 + 0.6 * rand())));
-    // Across the sky in view, however far a drag turns it.
-    const side = (rand() * 2 - 1) * depth * 1.2;
-    // Clouds gather in groups: a big heap with smaller ones beside it.
-    const group = 1 + Math.floor(rand() * rand() * 4);
-    for (let k = 0; k < group && clouds.length < count; k++) {
-      const angular = (0.07 + 1.3 * Math.min(elevation, 0.1) + 0.8 * Math.max(0, elevation - 0.1)) * (0.6 + 0.9 * rand()) * (k === 0 ? 1 : 0.55 + 0.3 * rand());
-      const width = depth * angular;
-      const flatten = 0.4 + 0.6 * Math.min(1, elevation / 0.12);
-      const low = elevation < 0.03 && rand() < 0.6;
-      const tile = low ? 5 + Math.floor(rand() * 3) : Math.floor(rand() * 5);
-      const d = depth * (1 + (k === 0 ? 0 : (rand() - 0.3) * 0.08));
-      clouds.push({
-        depth: d,
-        side: side + (k === 0 ? 0 : (rand() - 0.5) * width * 1.6),
-        altitude: d * Math.tan(elevation) + (k === 0 ? 0 : (rand() - 0.6) * width * 0.25),
-        width,
-        height: width * 0.5 * flatten,
-        tile,
-        flip: rand() < 0.5 ? -1 : 1,
-      });
+  const add = (depth: number, across: number, up: number, width: number, height: number, tiles: number[]) => clouds.push({ depth, across, up, width, height, tile: tiles[Math.floor(rand() * tiles.length)] });
+  // The thunderheads: one stands over the open sea to the left, one over the hills.
+  add(52000, -0.34, -0.012, 0.52, 0.4, [0]);
+  add(50000, 0.36, -0.01, 0.62, 0.44, [1]);
+  add(54000, -0.95, -0.012, 0.5, 0.33, [1]);
+  add(54000, 0.98, -0.012, 0.5, 0.36, [0]);
+  for (let i = clouds.length; i < count; i++) {
+    const t = i / count;
+    if (t < 0.45) {
+      // Low banks and small heaps along the horizon.
+      const width = 0.12 + 0.2 * rand();
+      const heap = rand() < 0.55;
+      add(46000 - 8000 * rand(), rand() * 2.4 - 1.2, -0.012 + 0.02 * rand(), width, width * (heap ? 0.6 : 0.42), heap ? MOUNDS : BANKS);
+    } else {
+      // Cumulus sailing overhead: higher ones nearer and larger, and farther between.
+      const up = 0.07 + 0.55 * Math.pow(rand(), 1.7);
+      if (rand() < up * 1.05) continue;
+      const width = (0.1 + 0.36 * up) * (0.7 + 0.8 * rand());
+      add(26000 / (1 + 7 * up), rand() * 2.4 - 1.2, up, width, width * (0.62 + 0.2 * rand()), MOUNDS);
     }
   }
-  // High in the sky, where clouds loom largest (a tall view sees far up it),
-  // leave more of it blue.
-  let thinning = 77;
-  const keep = () => {
-    thinning = (thinning * 1664525 + 1013904223) >>> 0;
-    return thinning / 4294967296;
-  };
-  const shown = clouds.filter((cloud) => {
-    const elevation = Math.atan2(cloud.altitude, cloud.depth);
-    return elevation < 0.1 || keep() < Math.pow(0.1 / elevation, 2.2);
-  });
-  // Far to near, so nearer clouds are drawn over farther ones.
-  shown.sort((a, b) => b.depth - a.depth);
-  // Each cloud's own pace and phase: the near ones cross the sky a little
-  // faster than the far ones, and none at quite the same rate. (Their own
-  // draw keeps the layout of the sky as it was.)
-  let motionSeed = 505;
-  const pace = () => {
-    motionSeed = (motionSeed * 1664525 + 1013904223) >>> 0;
-    return motionSeed / 4294967296;
-  };
-  const motion = new Float32Array(shown.length * 2);
-  shown.forEach((cloud, i) => {
-    const near = 1 - Math.min(1, Math.max(0, (Math.log(cloud.depth) - Math.log(3000)) / (Math.log(55000) - Math.log(3000))));
-    motion[i * 2] = -(DRIFT_FAR + (DRIFT_NEAR - DRIFT_FAR) * near) * (0.85 + 0.3 * pace());
-    motion[i * 2 + 1] = pace() * 20;
-  });
+  clouds.sort((a, b) => b.depth - a.depth);
 
   const quad = new THREE.PlaneGeometry(1, 1);
   quad.translate(0, 0.5, 0);
@@ -233,24 +213,25 @@ export function createClouds(sunDirection: THREE.Vector3, count: number) {
   geometry.index = quad.index;
   geometry.setAttribute('position', quad.getAttribute('position'));
   geometry.setAttribute('uv', quad.getAttribute('uv'));
-  const place = new Float32Array(shown.length * 4);
-  const size = new Float32Array(shown.length * 4);
-  shown.forEach((cloud, i) => {
-    place.set([cloud.depth, cloud.side, cloud.altitude, cloud.depth], i * 4);
-    const column = cloud.tile % COLUMNS;
-    const row = Math.floor(cloud.tile / COLUMNS);
-    size.set([cloud.width, cloud.height, cloud.flip, column + row * COLUMNS], i * 4);
+  const place = new Float32Array(clouds.length * 4);
+  const size = new Float32Array(clouds.length * 4);
+  clouds.forEach((cloud, i) => {
+    const near = 1 - Math.min(1, cloud.depth / 50000);
+    const drift = -(DRIFT_FAR + (DRIFT_NEAR - DRIFT_FAR) * near) * (0.85 + 0.3 * rand()) * (cloud.tile < 2 ? 0.35 : 1);
+    place.set([cloud.depth, cloud.across, cloud.depth * Math.tan(cloud.up), drift], i * 4);
+    size.set([cloud.depth * cloud.width, cloud.depth * cloud.height, cloud.tile, rand()], i * 4);
   });
   geometry.setAttribute('aPlace', new THREE.InstancedBufferAttribute(place, 4));
   geometry.setAttribute('aSize', new THREE.InstancedBufferAttribute(size, 4));
-  geometry.setAttribute('aMotion', new THREE.InstancedBufferAttribute(motion, 2));
-  geometry.instanceCount = shown.length;
+  geometry.instanceCount = clouds.length;
 
   const material = new THREE.ShaderMaterial({
     uniforms: {
-      tClouds: { value: texture },
+      tClouds: { value: atlas.texture },
+      tBase: { value: null },
       uSunDir: { value: sunDirection },
       uTime: { value: 0 },
+      uGeo: { value: 0 },
       uForward: { value: forward },
       uLateral: { value: lateral },
     },
@@ -260,73 +241,49 @@ export function createClouds(sunDirection: THREE.Vector3, count: number) {
       uniform vec3 uLateral;
       attribute vec4 aPlace;
       attribute vec4 aSize;
-      attribute vec2 aMotion;
       varying vec2 vUv;
-      varying vec3 vWorld;
-      varying vec3 vRight;
-      varying float vFlip;
+      varying vec2 vScreen;
+      varying vec3 vAir;
       varying float vFade;
-      varying float vPhase;
+      varying float vFar;
+      ${SKY_GLSL}
+      ${STYLE_GLSL}
       void main() {
-        // Drifting sideways with the wind, round and round a band wider than any view.
-        float span = aPlace.w;
-        float side = mod(aPlace.y + uTime * aMotion.x * span + span, 2.0 * span) - span;
-        vPhase = aMotion.y;
-        vFade = smoothstep(span, span * 0.8, abs(side));
-        vec3 centre = vec3(cameraPosition.x, 0.0, cameraPosition.z) + uForward * aPlace.x + uLateral * side + vec3(0.0, aPlace.z, 0.0);
-        vec3 toCamera = cameraPosition - centre;
-        toCamera.y = 0.0;
-        toCamera = normalize(toCamera);
-        vec3 right = vec3(toCamera.z, 0.0, -toCamera.x);
-        vec3 p = centre + right * position.x * aSize.x + vec3(0.0, position.y * aSize.y, 0.0);
-        float tile = aSize.w;
-        vec2 cell = vec2(mod(tile, ${COLUMNS.toFixed(1)}), floor(tile / ${COLUMNS.toFixed(1)}));
-        vec2 local = vec2(aSize.z > 0.0 ? uv.x : 1.0 - uv.x, uv.y);
-        vUv = (cell + local) / vec2(${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)});
-        vFlip = aSize.z;
-        vRight = right;
-        vWorld = p;
+        // Drifting with the wind, round and round a band wider than any view.
+        const float SPAN = 1.25;
+        float across = mod(aPlace.y + uTime * aPlace.w + SPAN, 2.0 * SPAN) - SPAN;
+        vFade = smoothstep(SPAN, SPAN * 0.86, abs(across));
+        vec3 centre = vec3(cameraPosition.x, 0.0, cameraPosition.z) + (uForward + uLateral * across) * aPlace.x + vec3(0.0, aPlace.z, 0.0);
+        vec3 p = centre + uLateral * position.x * aSize.x + vec3(0.0, position.y * aSize.y, 0.0);
+        vec2 cell = vec2(mod(aSize.z, ${COLUMNS.toFixed(1)}), floor(aSize.z / ${COLUMNS.toFixed(1)}));
+        vUv = (cell + uv) / vec2(${COLUMNS.toFixed(1)}, ${ROWS.toFixed(1)});
+        vec3 dir = normalize(p - cameraPosition);
+        vAir = anime(skyLight(vec3(dir.x, max(dir.y, 0.0), dir.z), 1.0));
+        vFar = smoothstep(9000.0, 52000.0, aPlace.x);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
+        vScreen = gl_Position.xy / gl_Position.w * 0.5 + 0.5;
       }
     `,
     fragmentShader: /* glsl */ `
       uniform sampler2D tClouds;
+      uniform sampler2D tBase;
       varying vec2 vUv;
-      varying vec3 vWorld;
-      varying vec3 vRight;
-      varying float vFlip;
+      varying vec2 vScreen;
+      varying vec3 vAir;
       varying float vFade;
-      varying float vPhase;
-      ${NOISE_GLSL}
-      ${SKY_GLSL}
+      varying float vFar;
       void main() {
-        // The billows churn slowly as the cloud goes: its edges and folds shift a little.
-        vec2 churn = vec2(vnoise(vUv * vec2(48.0, 24.0) + vec2(uTime * 0.05 + vPhase, 3.0)), vnoise(vUv * vec2(48.0, 24.0) + vec2(9.0, vPhase - uTime * 0.04))) - 0.5;
-        vec4 cloud = texture2D(tClouds, vUv + churn * vec2(0.0035, 0.012));
+        vec4 cloud = texture2D(tClouds, vUv);
+        // Behind the land, whose edge is already smooth in the kept picture.
         float alpha = cloud.a * vFade;
         if (alpha < 0.004) discard;
-        vec3 toCamera = normalize(cameraPosition - vWorld);
-        vec2 slope = (cloud.rg * 2.0 - 1.0) * vec2(vFlip, 1.0);
-        vec3 n = normalize(vRight * slope.x + vec3(0.0, slope.y, 0.0) + toCamera * sqrt(max(0.0, 1.0 - dot(slope, slope))));
-        float thick = cloud.b;
-        // Sunlight on the side that faces it, wrapping a little round the billows.
-        float lit = clamp((dot(n, uSunDir) + 0.5) / 1.5, 0.0, 1.0);
-        // Before the sun: light scattered forwards through the thin edges.
-        float before = pow(max(dot(-toCamera, uSunDir), 0.0), 6.0);
-        float silver = before * pow(1.0 - thick, 1.5);
-        vec3 shade = vec3(0.68, 0.72, 0.92);
-        vec3 light = vec3(1.14, 1.09, 1.0);
-        vec3 col = mix(shade, light, lit * (1.0 - 0.55 * before * thick));
-        // Lit from the blue sky above as well; shaded in the dense core and underneath.
-        col += vec3(0.06, 0.08, 0.12) * smoothstep(0.0, 0.8, n.y);
-        col *= 1.0 - 0.1 * smoothstep(0.3, 1.0, thick) - 0.14 * smoothstep(0.0, -0.7, n.y);
-        col += vec3(1.0, 0.98, 0.92) * silver * 1.2;
-        // Far clouds sink into the haze along the horizon.
-        vec3 dir = -toCamera;
-        float dist = length(cameraPosition - vWorld);
-        float haze = 1.0 - exp(-dist / 38000.0);
-        col = mix(col, skyBase(vec3(dir.x, max(dir.y, 0.0), dir.z)), haze * 0.75);
-        alpha *= 1.0 - 0.45 * haze;
+        alpha *= 1.0 - texture2D(tBase, vScreen).a;
+        // Pale blue shade, a clear white in the sun, a glowing rim.
+        vec3 shade = mix(vec3(0.55, 0.75, 0.98), vec3(0.7, 0.85, 1.0), cloud.g);
+        vec3 col = mix(shade, vec3(1.0, 0.995, 0.975), min(1.0, cloud.r + cloud.b * 0.22));
+        // Far clouds, and the feet of all of them, sink into the bright air.
+        col = mix(col, vAir, vFar * 0.1 + 0.5 * vFar * smoothstep(0.5, 0.05, cloud.g));
+        alpha *= 1.0 - 0.7 * vFar * smoothstep(0.3, 0.05, cloud.g);
         gl_FragColor = vec4(col * alpha, alpha);
       }
     `,
@@ -338,6 +295,6 @@ export function createClouds(sunDirection: THREE.Vector3, count: number) {
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
-  mesh.renderOrder = -0.5;
-  return { mesh, material, texture };
+  mesh.renderOrder = 20;
+  return { mesh, material, atlas };
 }

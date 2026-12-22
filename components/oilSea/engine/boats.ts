@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
-import { CLOUD_SHADOW_GLSL } from './clouds';
+import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
 
 type Colour = [number, number, number];
@@ -22,7 +22,7 @@ interface Boat {
 // rest farther off, the last by the bay's headland.
 export const BOATS: Boat[] = [
   { x: -255, z: -1080, range: 160, period: 1300, size: 1.3, sail: [0.97, 0.96, 0.93], hull: [0.94, 0.94, 0.92] },
-  { x: -250, z: -2290, range: 110, period: 1100, size: 1.2, sail: [0.84, 0.5, 0.32], hull: [0.18, 0.24, 0.4] },
+  { x: -250, z: -2290, range: 110, period: 1100, size: 1.2, sail: [1.0, 0.45, 0.3], hull: [0.16, 0.32, 0.62] },
   { x: -880, z: -3290, range: 260, period: 1900, size: 1.6, sail: [0.97, 0.96, 0.93], hull: [0.94, 0.94, 0.92] },
   { x: -330, z: -5990, range: 200, period: 2300, size: 1.8, sail: [0.97, 0.96, 0.93], hull: [0.2, 0.22, 0.3] },
 ];
@@ -67,6 +67,7 @@ export function createBoats(sunDirection: THREE.Vector3) {
     uniforms: {
       uSunDir: { value: sunDirection },
       uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
       uPlace: { value: place },
     },
@@ -106,19 +107,20 @@ export function createBoats(sunDirection: THREE.Vector3) {
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
-      ${CLOUD_SHADOW_GLSL}
+      ${STYLE_GLSL}
       void main() {
         vec3 n = normalize(vNormal);
         // Sails are thin: lit on whichever side is seen (a boat heading back
         // is mirrored, so the facing of its triangles says nothing).
         n = dot(n, cameraPosition - vWorld) < 0.0 ? -n : n;
-        vec3 col = lightGround(vColour, n, cloudSun(vWorld)) * 1.1;
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        vec3 col = lightGround(vColour, n, 1.0) * 1.1;
+        gl_FragColor = vec4(anime(addHaze(col, vWorld, cameraPosition)), 1.0);
       }
     `,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 15;
   return { mesh, material };
 }

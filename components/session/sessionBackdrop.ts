@@ -6,7 +6,7 @@ export type SessionBackdropVariant = 'campfire' | 'rainy-window' | 'oil-sea';
 
 /**
  * The deep-focus routine plays in front of the rainy night window, the ocean
- * shore in front of a sea painted in oils. Resuming either routine from
+ * shore in front of a live animated-film sea. Resuming either routine from
  * "last session" keeps the same place.
  */
 export function sessionBackdropFor(preset: { id: string; name: string; worldId?: unknown } | null | undefined): SessionBackdropVariant | undefined {

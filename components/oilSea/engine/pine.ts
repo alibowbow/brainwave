@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Raster } from './raster';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
 import { CLOUD_SHADOW_GLSL } from './clouds';
+import { inFront, STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
 import { terrainHeight } from './world';
 
@@ -164,7 +165,7 @@ interface Pad {
  * crooked limbs that reach seaward and up, each ending in flat pads of
  * needle tufts. It sways a little, more towards its crown.
  */
-export function createPine(sunDirection: THREE.Vector3) {
+export function createPine(sunDirection: THREE.Vector3, noise: THREE.Texture, smooth: boolean) {
   let s = 2024;
   const rand = () => {
     s = (s * 1664525 + 1013904223) >>> 0;
@@ -284,7 +285,6 @@ export function createPine(sunDirection: THREE.Vector3) {
   wood.setIndex(indices);
 
   const sway = /* glsl */ `
-    uniform float uTime;
     uniform vec3 uBase;
     vec3 swayed(vec3 p) {
       float rise = max(p.y - uBase.y, 0.0) / 15.0;
@@ -295,6 +295,8 @@ export function createPine(sunDirection: THREE.Vector3) {
   const uniforms = () => ({
     uSunDir: { value: sunDirection },
     uTime: { value: 0 },
+    uGeo: { value: 0 },
+    tNoise: { value: noise },
     uHaze: { value: 1 },
     uBase: { value: base.clone() },
   });
@@ -302,17 +304,16 @@ export function createPine(sunDirection: THREE.Vector3) {
   const woodMaterial = new THREE.ShaderMaterial({
     uniforms: uniforms(),
     vertexShader: /* glsl */ `
+      ${CLOUD_SHADOW_GLSL}
       ${sway}
       attribute vec3 aBark;
       varying vec3 vWorld;
       varying vec3 vNormal;
       varying vec3 vBark;
       varying float vSunlit;
-      ${NOISE_GLSL}
-      ${CLOUD_SHADOW_GLSL}
       void main() {
         vec3 p = swayed(position);
-        vSunlit = cloudSun(uBase);
+        vSunlit = 1.0 - 0.2 * cloudShadow(uBase.xz);
         vWorld = p;
         vNormal = normal;
         vBark = aBark;
@@ -327,6 +328,7 @@ export function createPine(sunDirection: THREE.Vector3) {
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
+      ${STYLE_GLSL}
       // Pine bark: plates longer than they are wide, split by deep cracks
       // (the distance to a plate's edge, and which plate it is).
       vec2 plates(vec2 q) {
@@ -354,7 +356,7 @@ export function createPine(sunDirection: THREE.Vector3) {
         float old = smoothstep(0.06, 0.3, vBark.z);
         float crack = (1.0 - smoothstep(0.02, 0.12, plate.x)) * old;
         // Plates grey-brown to a warm red-brown where the outer bark has flaked.
-        vec3 albedo = mix(vec3(0.4, 0.31, 0.25), vec3(0.58, 0.39, 0.27), smoothstep(0.35, 0.95, plate.y) * old);
+        vec3 albedo = mix(vec3(0.46, 0.33, 0.3), vec3(0.74, 0.47, 0.32), smoothstep(0.35, 0.95, plate.y) * old);
         albedo *= 0.88 + 0.24 * vnoise(surface * vec2(8.0, 2.5));
         // The plates' own grain: fine ridges along the limb, and flakes lifting at their edges.
         float grain = vnoise(surface * vec2(34.0, 9.0)) * 0.6 + vnoise(surface * vec2(70.0, 20.0) + 3.0) * 0.4;
@@ -368,7 +370,7 @@ export function createPine(sunDirection: THREE.Vector3) {
         // Undersides and the cracks' depths get little of the sky.
         float open = (0.55 + 0.45 * smoothstep(-0.7, 0.6, n.y)) * (1.0 - 0.25 * crack);
         vec3 col = lightGround(albedo, n, vSunlit) * 1.15 * open;
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        gl_FragColor = vec4(anime(col), 1.0);
       }
     `,
   });
@@ -411,7 +413,9 @@ export function createPine(sunDirection: THREE.Vector3) {
   const needleMaterial = new THREE.ShaderMaterial({
     uniforms: { ...uniforms(), tClump: { value: clumpTexture } },
     vertexShader: /* glsl */ `
+      ${CLOUD_SHADOW_GLSL}
       ${sway}
+      uniform vec3 uSunDir;
       attribute vec4 aClump;
       attribute vec4 aShade;
       varying vec2 vUv;
@@ -419,10 +423,9 @@ export function createPine(sunDirection: THREE.Vector3) {
       varying float vShade;
       varying float vHue;
       varying float vShadow;
-      ${NOISE_GLSL}
-      ${CLOUD_SHADOW_GLSL}
+      varying float vThrough;
       void main() {
-        vShadow = cloudShadow(uBase);
+        vShadow = 0.35 * cloudShadow(uBase.xz);
         float kind = floor(aShade.z);
         vUv = vec2((kind + (fract(aShade.z) > 0.25 ? 1.0 - uv.x : uv.x)) / ${CLUMP_KINDS.toFixed(1)}, uv.y);
         vHue = aShade.w;
@@ -436,6 +439,7 @@ export function createPine(sunDirection: THREE.Vector3) {
         vec3 p = centre + right * corner.x + up * corner.y;
         vWorld = p;
         vShade = aShade.x;
+        vThrough = 0.4 * pow(max(dot(normalize(cameraPosition - p), -uSunDir) * 0.5 + 0.5, 0.0), 4.0) * (1.0 - vShadow);
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.0);
       }
     `,
@@ -446,29 +450,38 @@ export function createPine(sunDirection: THREE.Vector3) {
       varying float vShade;
       varying float vHue;
       varying float vShadow;
+      varying float vThrough;
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
+      ${STYLE_GLSL}
       void main() {
         vec4 clump = texture2D(tClump, vUv);
+        #ifdef ALPHA_TO_COVERAGE
+        clump.a = clamp((clump.a - 0.5) / max(fwidth(clump.a), 1e-3) + 0.5, 0.0, 1.0);
+        if (clump.a < 0.02) discard;
+        #else
         if (clump.a < 0.5) discard;
+        #endif
         // The clump carries its own light and shade; the crown adds
         // sunlight above and shadow within. Each clump its own green:
         // old needles blue-green, fresh shoots yellower.
-        vec3 col = clump.rgb * mix(vec3(0.7, 0.8, 0.9), vec3(1.3, 1.22, 0.9), vShade);
+        vec3 col = clump.rgb * mix(vec3(0.6, 0.95, 1.05), vec3(1.42, 1.46, 0.95), smoothstep(0.35, 0.8, vShade)) + vec3(0.0, 0.035, 0.04);
         col *= mix(vec3(0.88, 1.0, 1.12), vec3(1.14, 1.06, 0.8), vHue);
         vec3 albedo = clump.rgb;
         // The sun shines through the thin edges of the crown.
-        float through = pow(max(dot(normalize(cameraPosition - vWorld), -uSunDir) * 0.5 + 0.5, 0.0), 4.0);
-        col += albedo * vec3(0.7, 0.95, 0.45) * through * vShade * 0.4 * (1.0 - vShadow);
+        col += albedo * vec3(0.7, 0.95, 0.45) * vThrough * vShade;
         col *= mix(vec3(1.0), vec3(0.6, 0.66, 0.8), vShadow);
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        gl_FragColor = vec4(anime(col), clump.a);
       }
     `,
     side: THREE.DoubleSide,
   });
   const needles = new THREE.Mesh(foliage, needleMaterial);
   needles.frustumCulled = false;
+  for (const material of [woodMaterial, needleMaterial]) inFront(material);
+  needleMaterial.alphaToCoverage = smooth;
+  if (smooth) needleMaterial.defines = { ...needleMaterial.defines, ALPHA_TO_COVERAGE: '' };
   const woodMesh = new THREE.Mesh(wood, woodMaterial);
   woodMesh.frustumCulled = false;
   const group = new THREE.Group();

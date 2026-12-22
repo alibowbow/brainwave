@@ -1,39 +1,39 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
-import { CLOUD_SHADOW_GLSL } from './clouds';
+import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
-import { CAMERA, coastDistance, farmland, fieldAt, headlandFall, terrainHeight } from './world';
+import { CAMERA, coastDistance, farmland, fieldAt, headlandFall, shoreX, terrainHeight } from './world';
 
 type Colour = [number, number, number];
 
 const WALLS: Colour[] = [
-  [0.93, 0.91, 0.86],
-  [0.95, 0.9, 0.78],
-  [0.88, 0.84, 0.76],
-  [0.96, 0.95, 0.93],
+  [0.98, 0.96, 0.9],
+  [1.0, 0.92, 0.76],
+  [0.86, 0.94, 0.98],
+  [1.0, 0.99, 0.96],
 ];
 const ROOFS: Colour[] = [
-  [0.72, 0.32, 0.2],
-  [0.66, 0.28, 0.18],
-  [0.5, 0.46, 0.44],
-  [0.78, 0.42, 0.26],
+  [0.95, 0.36, 0.22],
+  [0.86, 0.27, 0.2],
+  [0.26, 0.5, 0.74],
+  [0.98, 0.52, 0.26],
 ];
 
 /** The lighthouse on the bay's northern headland, above the cliff where it shows from the viewer's hill. */
 export const LIGHTHOUSE = { x: 22, z: -3795 };
 
 /** A gable roof: a prism one unit wide and deep, its ridge along z, one unit high. */
-function roofGeometry() {
+export function roofGeometry() {
   const p = [
     // Two slopes.
-    -0.5, 0, -0.5, 0, 1, -0.5, 0, 1, 0.5,
-    -0.5, 0, -0.5, 0, 1, 0.5, -0.5, 0, 0.5,
-    0.5, 0, -0.5, 0.5, 0, 0.5, 0, 1, 0.5,
-    0.5, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5,
+    -0.5, 0, -0.5, 0, 1, 0.5, 0, 1, -0.5,
+    -0.5, 0, -0.5, -0.5, 0, 0.5, 0, 1, 0.5,
+    0.5, 0, -0.5, 0, 1, 0.5, 0.5, 0, 0.5,
+    0.5, 0, -0.5, 0, 1, -0.5, 0, 1, 0.5,
     // Gable ends.
-    -0.5, 0, 0.5, 0, 1, 0.5, 0.5, 0, 0.5,
-    0.5, 0, -0.5, 0, 1, -0.5, -0.5, 0, -0.5,
+    -0.5, 0, 0.5, 0.5, 0, 0.5, 0, 1, 0.5,
+    0.5, 0, -0.5, -0.5, 0, -0.5, 0, 1, -0.5,
   ];
   const geometry = new THREE.BufferGeometry();
   geometry.setAttribute('position', new THREE.Float32BufferAttribute(p, 3));
@@ -44,8 +44,8 @@ function roofGeometry() {
 /**
  * The buildings of the coast, far and small: a village on the slope above
  * the far end of the beach with its church, farmhouses and barns among the
- * fields on the hills, and a lighthouse on the bay's northern headland.
- * One mesh, coloured per vertex, lit like the land.
+ * fields on the hills, parasols on the beach, and a lighthouse on the bay's
+ * northern headland. One mesh, coloured per vertex, lit like the land.
  */
 export function createBuildings(sunDirection: THREE.Vector3) {
   let s = 4711;
@@ -134,7 +134,7 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     // A barn beside it.
     const bx = x + (rand() - 0.5) * 50;
     const bz = z + (rand() - 0.5) * 50;
-    house(bx, bz, 12 + rand() * 4, 22 + rand() * 8, 7, [0.58, 0.42, 0.32], [0.46, 0.44, 0.42], 0.4);
+    house(bx, bz, 12 + rand() * 4, 22 + rand() * 8, 7, [0.8, 0.5, 0.34], [0.36, 0.5, 0.64], 0.4);
     farms++;
   }
 
@@ -150,12 +150,29 @@ export function createBuildings(sunDirection: THREE.Vector3) {
     house(x + 22, z + 16, 10, 16, 6, [0.97, 0.97, 0.95], [0.8, 0.16, 0.12]);
   }
 
+  // Parasols and towels on the sand, in bright colours, thickest at this end of the beach.
+  const canopy = new THREE.ConeGeometry(1, 1, 8).translate(0, 0.5, 0);
+  canopy.deleteAttribute('uv');
+  const BRIGHT: Colour[] = [[1, 0.36, 0.34], [1, 0.82, 0.26], [0.3, 0.74, 1], [1, 1, 1], [1, 0.56, 0.72], [0.36, 0.86, 0.66]];
+  for (let i = 0; i < 90; i++) {
+    const z = -170 - Math.pow(rand(), 1.4) * 1700;
+    const x = shoreX(z) + 13 + rand() * 20;
+    const h = terrainHeight(x, z);
+    const inland = -coastDistance(x, z);
+    if (inland < 11 || inland > 34 || headlandFall(x, z) < 1.05) continue;
+    const pick = Math.floor(rand() * BRIGHT.length);
+    const yaw = rand() * Math.PI;
+    add(cylinder, x, h - 0.5, z, 0, 0.09, 3.2, 0.09, [0.98, 0.96, 0.9]);
+    add(canopy, x, h + 2.1, z, yaw, 2.3, 1.1, 2.3, BRIGHT[pick]);
+    add(box, x + 1.6, h - 0.1, z + 0.6, yaw, 1.4, 0.3, 2.6, BRIGHT[(pick + 2) % BRIGHT.length]);
+  }
+
   const geometry = mergeGeometries(parts, false);
   geometry.computeBoundingSphere();
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: sunDirection },
-      uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
     },
     vertexShader: /* glsl */ `
@@ -178,15 +195,15 @@ export function createBuildings(sunDirection: THREE.Vector3) {
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
-      ${CLOUD_SHADOW_GLSL}
+      ${STYLE_GLSL}
       void main() {
-        vec3 col = lightGround(vColour, normalize(vNormal), cloudSun(vWorld));
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        vec3 col = lightGround(vColour, normalize(vNormal), 1.0);
+        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, 40.0);
       }
     `,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
-  for (const base of [box, roof, cylinder, cone, pyramid]) base.dispose();
+  for (const base of [box, roof, cylinder, cone, pyramid, canopy]) base.dispose();
   return { mesh, material };
 }

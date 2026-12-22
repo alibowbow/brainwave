@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CLOUD_SHADOW_GLSL } from './clouds';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
+import { STYLE_GLSL } from './style';
 import { cliffTop, headlandFall, SUN, terrainHeight, woodsDensity, WORLD_GLSL } from './world';
 
 /** Grid lines from `from` to `to`, `spacing(v)` apart: dense near the viewer, sparse far away. */
@@ -126,6 +126,8 @@ export function buildTerrainGeometry(detail = 1) {
       const b = a + 1;
       const d = a + columns;
       const e = d + 1;
+      // Leave out what lies wholly under the sea.
+      if (Math.max(positions[a * 3 + 1], positions[b * 3 + 1], positions[d * 3 + 1], positions[e * 3 + 1]) < -0.05) continue;
       if (alongContour(positions, a, b, d, e)) indices.set([a, d, b, b, d, e], k);
       else indices.set([a, d, e, a, e, b], k);
       k += 6;
@@ -146,7 +148,7 @@ export function buildTerrainGeometry(detail = 1) {
   }
   geometry.setAttribute('aLand', new THREE.BufferAttribute(land, 2));
   geometry.setAttribute('aCliff', cliffTops(positions));
-  geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+  geometry.setIndex(new THREE.BufferAttribute(indices.slice(0, k), 1));
   geometry.computeVertexNormals();
   geometry.computeBoundingSphere();
   return geometry;
@@ -215,11 +217,12 @@ export function buildBackdropGeometry(detail = 1) {
 export const LIGHT_GLSL = /* glsl */ `
 uniform float uHaze;
 vec3 lightGround(vec3 albedo, vec3 n, float sunlight) {
+  // Light and shade in two clear tones, as cel painters lay them, with a soft step between.
   float wrap = clamp((dot(n, uSunDir) + 0.2) / 1.2, 0.0, 1.0);
-  // A warm sun; shade lit by the blue sky (a little violet), open and cool; a warm bounce off the ground.
-  vec3 sun = vec3(1.0, 0.92, 0.74) * 1.6 * wrap * sunlight;
-  vec3 sky = vec3(0.44, 0.56, 0.98) * (0.44 + 0.24 * n.y);
-  vec3 bounce = vec3(0.42, 0.38, 0.2) * 0.16;
+  wrap = mix(wrap, smoothstep(0.34, 0.6, wrap), 0.55);
+  vec3 sun = vec3(1.0, 0.95, 0.8) * 1.24 * wrap * sunlight;
+  vec3 sky = vec3(0.5, 0.66, 1.0) * (0.62 + 0.14 * n.y);
+  vec3 bounce = vec3(0.4, 0.42, 0.24) * 0.18;
   return albedo * (sun + sky + bounce);
 }
 // The air between the eye and a point: its colour (rgb) and how much of it (a).
@@ -231,8 +234,8 @@ vec4 hazeAt(vec3 world, vec3 eye) {
   // ridge after ridge stays readable against it, each paler than the last.
   // The air thins with height: high ground shows through more of it.
   float thin = exp(-max(0.0, 0.5 * (world.y + eye.y)) / 1500.0);
-  float haze = (1.0 - exp(-dist / 6500.0 * uHaze * thin)) * 0.8 + (1.0 - exp(-dist / 60000.0)) * 0.12;
-  vec3 air = mix(skyLight(vec3(dir.x, max(dir.y, 0.0) * 0.3, dir.z), 0.4), vec3(0.64, 0.70, 0.92), 0.55);
+  float haze = (1.0 - exp(-dist / 7600.0 * uHaze * thin)) * 0.78 + (1.0 - exp(-dist / 60000.0)) * 0.12;
+  vec3 air = mix(skyLight(vec3(dir.x, max(dir.y, 0.0) * 0.3, dir.z), 0.4), vec3(0.50, 0.78, 0.98), 0.5);
   return vec4(air, haze);
 }
 vec3 addHaze(vec3 col, vec3 world, vec3 eye) {
@@ -245,11 +248,10 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
   const material = new THREE.ShaderMaterial({
     uniforms: {
       uSunDir: { value: sunDirection },
-      uTime: { value: 0 },
       uHaze: { value: 1 },
+      uGeo: { value: 0 },
     },
     vertexShader: /* glsl */ `
-      uniform float uTime;
       attribute float aSun;
       attribute vec2 aLand;
       attribute float aCliff;
@@ -258,13 +260,11 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
       varying float vSun;
       varying vec2 vLand;
       varying float vCliff;
-      ${NOISE_GLSL}
-      ${CLOUD_SHADOW_GLSL}
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vWorld = world.xyz;
         vNormal = normal;
-        vSun = aSun * cloudSun(world.xyz);
+        vSun = aSun;
         vLand = aLand;
         vCliff = aCliff;
         gl_Position = projectionMatrix * viewMatrix * world;
@@ -280,7 +280,10 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
       ${SKY_GLSL}
       ${WORLD_GLSL}
       ${LIGHT_GLSL}
+      ${STYLE_GLSL}
       void main() {
+        // The sea lies over everything lower.
+        if (vWorld.y < 0.0) discard;
         vec3 n = normalize(vNormal);
         vec2 p = vWorld.xz;
         float inland = -coastDistance(p);
@@ -291,11 +294,11 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         float fine = vnoise(p * 0.25);
         // Hills: summer pasture and scrub, hay-coloured where it has been
         // cut or the soil is thin, dark woods in the folds.
-        vec3 col = mix(vec3(0.25, 0.45, 0.15), vec3(0.45, 0.58, 0.2), smoothstep(0.3, 0.7, mid));
+        vec3 col = mix(vec3(0.24, 0.58, 0.2), vec3(0.5, 0.74, 0.24), smoothstep(0.3, 0.7, mid));
         // Mottled: the pasture is never one green.
         col *= 0.84 + 0.3 * fbm3(p * 0.012 + 3.3) + 0.1 * (vnoise(p * 0.08) - 0.5);
         float dry = smoothstep(0.5, 0.8, large + 0.25 * dot(n, uSunDir));
-        col = mix(col, vec3(0.76, 0.66, 0.28), dry * 0.55);
+        col = mix(col, vec3(0.78, 0.8, 0.3), dry * 0.45);
         // Fields on the gentler slopes, each its own crop or pasture, with
         // rows or mowing stripes across it and a hedgerow round it.
         float dist = length(vWorld - cameraPosition);
@@ -303,23 +306,23 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         if (farm > 0.0) {
           vec3 field = fieldAt(p);
           float kind = field.x;
-          vec3 crop = kind < 0.28 ? vec3(0.3, 0.48, 0.17) : kind < 0.5 ? vec3(0.21, 0.42, 0.14) : kind < 0.7 ? vec3(0.48, 0.6, 0.22) : kind < 0.84 ? vec3(0.76, 0.66, 0.3) : kind < 0.94 ? vec3(0.78, 0.72, 0.42) : vec3(0.54, 0.42, 0.28);
+          vec3 crop = kind < 0.28 ? vec3(0.32, 0.64, 0.22) : kind < 0.5 ? vec3(0.2, 0.54, 0.24) : kind < 0.7 ? vec3(0.52, 0.76, 0.26) : kind < 0.86 ? vec3(0.9, 0.8, 0.32) : kind < 0.95 ? vec3(0.66, 0.82, 0.36) : vec3(0.72, 0.54, 0.36);
           float angle = field.y * 3.1416;
           float rows = sin(dot(p, vec2(cos(angle), sin(angle))) * 0.9);
           crop *= 1.0 + 0.07 * rows * smoothstep(1400.0, 500.0, dist);
           crop *= 0.94 + 0.12 * vnoise(p * 0.05 + field.xy * 50.0);
           float hedge = 1.0 - smoothstep(2.0, 6.0, field.z);
-          crop = mix(crop, vec3(0.07, 0.18, 0.06), hedge * 0.85);
+          crop = mix(crop, vec3(0.08, 0.3, 0.16), hedge * 0.85);
           col = mix(col, crop, farm);
         }
         // The ground under the woods, dark and mossy (the trees stand on it).
-        col = mix(col, vec3(0.05, 0.14, 0.05), smoothstep(0.1, 0.6, vLand.x) * 0.9);
+        col = mix(col, vec3(0.06, 0.25, 0.14), smoothstep(0.1, 0.6, vLand.x) * 0.9);
         // Far away the land is painted by the stretch: forest and meadow,
         // alpine grass higher up, bare rock on the tops and crests.
         float farAway = smoothstep(2500.0, 6000.0, dist) * smoothstep(3.0, 20.0, height);
         if (farAway > 0.0) {
           float patchy = fbm3(p * 0.0012 + 7.0) + 0.15 * (vnoise(p * 0.006) - 0.5);
-          vec3 far = mix(vec3(0.07, 0.18, 0.07), vec3(0.3, 0.44, 0.16), smoothstep(0.44, 0.6, patchy));
+          vec3 far = mix(vec3(0.08, 0.3, 0.18), vec3(0.34, 0.62, 0.24), smoothstep(0.44, 0.6, patchy));
           far = mix(far, vec3(0.42, 0.5, 0.28), smoothstep(700.0, 1200.0, height) * 0.8);
           float bare = smoothstep(1100.0, 1700.0, height + 500.0 * (fbm3(p * 0.002) - 0.5)) + smoothstep(0.28, 0.5, steep) * smoothstep(350.0, 800.0, height);
           far = mix(far, mix(vec3(0.42, 0.4, 0.4), vec3(0.66, 0.64, 0.62), fbm3(p * 0.004)), min(1.0, bare));
@@ -329,31 +332,14 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         }
         // The headland: olive grass over dark earth.
         float headland = smoothstep(8.0, 20.0, height) * smoothstep(-260.0, -150.0, p.y) * smoothstep(260.0, 160.0, p.x);
-        col = mix(col, mix(vec3(0.15, 0.25, 0.08), vec3(0.25, 0.36, 0.12), mid), headland);
+        col = mix(col, mix(vec3(0.14, 0.4, 0.14), vec3(0.28, 0.54, 0.18), mid), headland);
         // Sand, wet towards the water.
         float beach = smoothstep(52.0, 30.0, inland) * smoothstep(9.0, 4.5, height);
-        col = mix(col, mix(vec3(0.97, 0.91, 0.76), vec3(0.9, 0.83, 0.67), fine), beach);
+        col = mix(col, mix(vec3(1.0, 0.91, 0.7), vec3(0.98, 0.86, 0.62), fine), beach);
         float wet = smoothstep(7.0, 0.5, inland) * smoothstep(2.5, 0.6, height);
-        col = mix(col, vec3(0.62, 0.6, 0.54), wet);
-        // The swash: each wave runs up the sand in a thin sheet with a line
-        // of foam at its edge, quickly, then slides back more slowly, a
-        // little ahead of or behind its neighbours along the shore.
-        float swashZone = smoothstep(16.0, 10.0, inland) * smoothstep(3.0, 0.8, height) * smoothstep(-2.0, 0.0, inland);
-        if (swashZone > 0.0) {
-          float shore = p.y - 0.55 * p.x;
-          float wave = uTime / 9.0 + 0.6 * vnoise(vec2(shore * 0.012, 2.0)) + 0.25 * vnoise(vec2(shore * 0.05, 5.0));
-          float phase = fract(wave);
-          // Some waves run farther up than others (each changes as the last has drained away).
-          float reach = 11.0 * sin(3.1416 * pow(phase, 0.45)) * (0.6 + 0.4 * vnoise(vec2(shore * 0.03, floor(wave))));
-          float sheet = smoothstep(reach + 0.6, reach - 0.6, inland) * swashZone;
-          float edge = smoothstep(reach - 2.2, reach - 0.2, inland) * sheet * (0.5 + 0.5 * smoothstep(0.55, 0.15, phase));
-          vec3 view = normalize(vWorld - cameraPosition);
-          vec3 film = mix(col * vec3(0.72, 0.78, 0.8), skyLight(vec3(view.x, abs(view.y) + 0.1, view.z), 0.3), 0.45);
-          col = mix(col, film, sheet * 0.75);
-          col = mix(col, vec3(0.95, 0.96, 0.95), edge * (0.6 + 0.4 * vnoise(vec2(shore * 0.6, inland * 0.8))));
-        }
+        col = mix(col, vec3(0.84, 0.77, 0.6), wet);
         // Rock where the ground is steep.
-        vec3 rock = mix(vec3(0.32, 0.3, 0.28), vec3(0.6, 0.57, 0.51), smoothstep(0.3, 0.8, fine + 0.3 * mid));
+        vec3 rock = mix(vec3(0.42, 0.41, 0.46), vec3(0.74, 0.7, 0.64), smoothstep(0.3, 0.8, fine + 0.3 * mid));
         col = mix(col, rock, smoothstep(0.36, 0.6, steep));
         // Cliffs along the headlands: pale rock streaked down the face, up
         // to a little under the cliff's top, then a cap of turf (painted to
@@ -365,7 +351,7 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         float cliffFace = cliffiness(p.y) * smoothstep(15.0, 40.0, vCliff) * smoothstep(edge + 0.04, edge - 0.04, rise) * smoothstep(2.0, 10.0, height) * smoothstep(420.0, 280.0, inland) * smoothstep(1500.0, 3000.0, dist);
         // Gullies streak it; it is greyer and damp towards the foot.
         float gully = vnoise(vec2(along * 0.03, height * 0.008)) * 0.7 + vnoise(vec2(along * 0.11, height * 0.03)) * 0.3;
-        vec3 chalk = mix(vec3(0.6, 0.58, 0.53), vec3(0.88, 0.86, 0.8), smoothstep(0.25, 0.75, gully));
+        vec3 chalk = mix(vec3(0.7, 0.7, 0.74), vec3(0.98, 0.95, 0.88), smoothstep(0.35, 0.65, gully));
         chalk = mix(chalk * vec3(0.78, 0.8, 0.8), chalk, smoothstep(0.04, 0.3, rise));
         col = mix(col, chalk, cliffFace);
         col *= 0.9 + 0.2 * fine;
@@ -373,7 +359,7 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
         // Wet sand gives back the sky.
         vec3 view = normalize(vWorld - cameraPosition);
         col = mix(col, skyLight(vec3(view.x, abs(view.y) + 0.15, view.z), 0.3), wet * 0.3);
-        gl_FragColor = vec4(addHaze(col, vWorld, cameraPosition), 1.0);
+        gl_FragColor = still(addHaze(col, vWorld, cameraPosition), vWorld, headland > 0.5 && beach < 0.5 && steep < 0.45 ? GRASS : inland);
       }
     `,
   });
@@ -383,4 +369,26 @@ export function createTerrain(sunDirection: THREE.Vector3, detail = 1) {
   backdrop.frustumCulled = false;
   mesh.add(backdrop);
   return { mesh, material };
+}
+
+/**
+ * The headland's own surface, drawn as nothing but depth before the plants
+ * that move, so that those beyond its brow stay hidden. Shares the land's vertices.
+ */
+export function createGround(land: THREE.BufferGeometry) {
+  const position = land.getAttribute('position');
+  const index = land.getIndex()!;
+  const near: number[] = [];
+  const onHeadland = (v: number) => position.getY(v) > 2 && Math.abs(position.getX(v)) < 190 && position.getZ(v) > -190;
+  for (let i = 0; i < index.count; i += 3) {
+    const [a, b, c] = [index.getX(i), index.getX(i + 1), index.getX(i + 2)];
+    if (onHeadland(a) && onHeadland(b) && onHeadland(c)) near.push(a, b, c);
+  }
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', position);
+  geometry.setIndex(near);
+  const mesh = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({ colorWrite: false }));
+  mesh.frustumCulled = false;
+  mesh.renderOrder = -10;
+  return mesh;
 }

@@ -5,7 +5,7 @@ import { chromium } from 'playwright-core';
 import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 
-// Drives the ocean-shore routine end to end: the sea painted in oils replaces
+// Drives the ocean-shore routine end to end: the animated-film sea replaces
 // the illustrated coast. SwiftShader provides WebGL 2 on GPU-less CI runners so
 // the real renderer (not the still) is exercised.
 const BASE = (process.env.SCENE_BASE_URL || 'http://127.0.0.1:4173').replace(/\/?$/, '/');
@@ -82,7 +82,7 @@ const shoot = async () => page.screenshot({ animations: 'disabled', clip: await 
   await press('일시정지');
   await page.waitForFunction(() => document.querySelector('.oil-sea')?.getAttribute('data-motion') === 'paused');
   assert.equal(await motion(), 'paused');
-  // A painted seascape compresses poorly; a blank or flat canvas would be tiny.
+  // A detailed seascape compresses poorly; a blank or flat canvas would be tiny.
   await page.waitForTimeout(1500);
   const still = await shoot();
   assert.ok(still.length > 150_000, `the painting renders detail (${still.length} bytes)`);
@@ -176,4 +176,4 @@ const shoot = async () => page.screenshot({ animations: 'disabled', clip: await 
   await persist();
 }
 
-if (report.status === 'passed') console.log('PASS: the ocean shore plays in front of the sea painted in oils (no illustration), starts from its link with a policy-safe fallback, shows the finished painting when paused, moves while playing, moves across a little under a drag, freezes on pause, shares one canvas with fullscreen, resumes, honours reduced motion, and releases on stop.');
+if (report.status === 'passed') console.log('PASS: the ocean shore plays in front of the live animated-film sea (no illustration), starts from its link with a policy-safe fallback, shows the finished painting when paused, moves while playing, moves across a little under a drag, freezes on pause, shares one canvas with fullscreen, resumes, honours reduced motion, and releases on stop.');

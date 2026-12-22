@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import { CLOUD_SHADOW_GLSL } from './clouds';
 import { NOISE_GLSL, SKY_GLSL } from './sky';
+import { STYLE_GLSL } from './style';
 import { LIGHT_GLSL } from './terrain';
 
 /**
@@ -27,7 +27,7 @@ export const GULL_WANDER = 18;
 
 /**
  * How much larger than life the gulls are drawn: at life size they would
- * be specks the brushwork paints over, as a painter would not.
+ * be specks lost against the sky, as an artist would not leave them.
  */
 const SIZE = 3.5;
 
@@ -149,6 +149,7 @@ export function createGulls(sunDirection: THREE.Vector3, count = GULLS.length) {
     uniforms: {
       uSunDir: { value: sunDirection },
       uTime: { value: 0 },
+      uGeo: { value: 0 },
       uHaze: { value: 1 },
     },
     vertexShader: /* glsl */ `
@@ -212,7 +213,7 @@ export function createGulls(sunDirection: THREE.Vector3, count = GULLS.length) {
       ${NOISE_GLSL}
       ${SKY_GLSL}
       ${LIGHT_GLSL}
-      ${CLOUD_SHADOW_GLSL}
+      ${STYLE_GLSL}
       void main() {
         vec3 n = normalize(vNormal);
         // Seen from above: grey back and wings; from below: white.
@@ -223,16 +224,17 @@ export function createGulls(sunDirection: THREE.Vector3, count = GULLS.length) {
         // Sun from above, the sky all round, and from below the light
         // thrown up off the bright sea, which with the sun glowing through
         // the thin feathers keeps an underside white.
-        float sun = clamp((dot(n, uSunDir) + 0.3) / 1.3, 0.0, 1.0) * cloudSun(vWorld);
+        float sun = clamp((dot(n, uSunDir) + 0.3) / 1.3, 0.0, 1.0);
         float through = max(dot(-n, uSunDir), 0.0) * 0.35;
         vec3 light = vec3(1.0, 0.97, 0.9) * 1.25 * sun + vec3(0.55, 0.63, 0.74) * (0.5 + 0.2 * n.y) + vec3(0.5, 0.55, 0.58) * (0.5 - 0.5 * n.y) + through;
-        gl_FragColor = vec4(addHaze(albedo * light, vWorld, cameraPosition), 1.0);
+        gl_FragColor = vec4(anime(addHaze(albedo * light, vWorld, cameraPosition)), 1.0);
       }
     `,
     side: THREE.DoubleSide,
   });
   const mesh = new THREE.Mesh(geometry, material);
   mesh.frustumCulled = false;
+  mesh.renderOrder = 30;
   base.dispose();
   return { mesh, material };
 }

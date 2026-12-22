@@ -135,6 +135,8 @@ export interface ReliefStoneOptions {
   receding?: number;
   /** GLSL float expression scaling the pattern block by block (above 1: finer), from `vStSeed` and `vStWorld`. */
   zoom?: string;
+  /** Depth of the mortar bed (world z): flanks stay lit down to it and darken only where they meet it. */
+  bed?: number;
   /** GLSL expression, 1 where a flank stands open to the room or the fire, 0 where a neighbour shades it. */
   open?: string;
   /** GLSL that may scale `stTint` (vec3), reading `vStWorld`, `stFace` and `stLarge(p)`, a broad mottling in 0..1. */
@@ -187,8 +189,8 @@ ${o.measured === false ? 'const float stSky = 1.0; const vec2 stLit = vec2(0.0);
 // The wall was measured from the front. A flank takes its light from the lip of its own stone, and loses it with depth.
 float stSide = (1.0 - smoothstep(0.35, 0.80, abs(stFace.z))) * (1.0 - clamp(${o.open ?? '0.0'}, 0.0, 1.0));
 vec4 stEdge = texture2D(uStoneWall, (vStWorld.xy - stFace.xy * 0.024 - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
-float stLip = 1.0 - smoothstep(0.004, 0.050, ${WALL.back.toFixed(2)} + ${WALL.range.toFixed(2)} * stEdge.a - vStWorld.z);
-stWall.rgb = mix(stWall.rgb, stEdge.rgb * mix(0.10, 0.92, stLip), stSide);
+float stLip = ${o.bed === undefined ? `1.0 - smoothstep(0.004, 0.050, ${WALL.back.toFixed(2)} + ${WALL.range.toFixed(2)} * stEdge.a - vStWorld.z)` : `smoothstep(${(o.bed + 0.001).toFixed(3)}, ${(o.bed + 0.020).toFixed(3)}, vStWorld.z)`};
+stWall.rgb = mix(stWall.rgb, stEdge.rgb * mix(0.12, 0.90, stLip), stSide);
 // Deep inside the opening the measure says nothing.
 float stKnown = smoothstep(-3.46, -3.40, vStWorld.z), stSky = mix(1.0, stWall.r, stKnown); vec2 stLit = mix(vec2(0.0), stWall.gb, stKnown);`}
 vec3 stTint = vec3(mix(0.80, 1.20, stDetail.y)) * mix(vec3(1.05, 1.0, 0.92), vec3(0.95, 1.0, 1.07), smoothstep(0.30, 0.70, stDetail.y));

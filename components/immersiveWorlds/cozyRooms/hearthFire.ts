@@ -297,7 +297,7 @@ void main() {
   radiance *= mix(1.0, 0.24 + 1.45 * strand * strand * strand, 0.92 * flank);
   // A brighter line where air meets fuel gives each fold its outline.
   float rim = smoothstep(0.0, 0.05, body) * (1.0 - smoothstep(0.05, 0.19, body));
-  radiance += 0.24 * rim * (1.0 - 0.5 * h);
+  radiance += 0.24 * rim * (1.0 - 0.5 * h) * mix(1.0, smoothstep(0.30, 0.85, reach), low);
   float streams = smoothstep(0.42, 0.92, 1.0 - abs(mid(vec3(x * 1.45 + seed * 2.3, rise * 0.16 - t * 0.12, seed + 0.27))));
   float opacity = cover * mix(0.04, 1.0, root * root) * mix(streams, 1.0, max(lick, smoothstep(0.16, 0.52, p.y)));
   // Out at the sides the fire has little to burn: low, sheer licks and no wall.
@@ -305,6 +305,7 @@ void main() {
   opacity *= mix(1.0, (0.16 + 0.95 * strand * strand) * smoothstep(0.05, 0.30, p.y + 0.12 * threads + 0.06 * wisps), 0.92 * flank);
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
+  opacity *= mix(1.0, smoothstep(0.10, 0.36, heat), low * (1.0 - smoothstep(0.55, 0.90, reach))); // no cool curl stays behind at the sides
   opacity *= rooted; // no veil of gas hangs there: the small tongues fill it
   // High up the cool skin of a tongue is all but clear: its tip has no outline.
   opacity *= mix(1.0, smoothstep(0.02, 0.30, heat + 0.10 * wisps), 0.72 * (1.0 - lick) * smoothstep(0.42, 0.85, h));
@@ -324,13 +325,16 @@ void main() {
   // Between two small flames the wood shows: the coolest gas there is all but clear.
   opacity *= mix(1.0, smoothstep(0.02, 0.34, heat), 0.85 * lick);
   color *= mix(vec3(1.0), vec3(1.0, 0.80, 0.56), lick); // close to the embers it burns a deeper orange
+  // Yellow that hardly glows turns olive against the bricks: what is dim is red.
+  color = mix(vec3(1.0, 0.150, 0.010), color, smoothstep(0.30, 1.15, radiance));
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 3.6), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low * (1.0 - smoothstep(0.60, 0.92, reach)));
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 5.2), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -344,7 +348,7 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [0.22, -3.68, 0.733, 0.76, 1.92, 0.90],
   [0.00, -3.62, 0.287, 0.90, 1.80, 0.98],
   // Two lesser fires at its sides, so it stands broad and uneven.
-  [-0.34, -3.78, 0.291, 0.56, 1.26, 0.88],
+  [-0.31, -3.78, 0.291, 0.54, 1.26, 0.88],
   [0.33, -3.76, 0.867, 0.54, 1.20, 0.90],
   // Tongues that rise from just behind the billets: the great flames have their roots in these.
   [-0.22, -3.69, 0.377, 0.44, 0.74, 0.92, 0.42],

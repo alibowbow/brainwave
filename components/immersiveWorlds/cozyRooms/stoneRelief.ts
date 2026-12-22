@@ -127,7 +127,9 @@ export interface ReliefStoneOptions {
   seeded?: boolean;
   /** How strongly hollows darken and crests pale (0..1, default .6). */
   worn?: number;
-  /** GLSL that may scale `stTint` (vec3), reading `vStWorld`. */
+  /** False for surfaces off the measured wall: vertex colours alone carry their shade (default true). */
+  measured?: boolean;
+  /** GLSL that may scale `stTint` (vec3), reading `vStWorld`, `stFace` and `stLarge(p)`, a broad mottling in 0..1. */
   tint?: string;
 }
 
@@ -161,17 +163,18 @@ vec4 stTap(vec2 p) {
   vec2 g = (t.xy * 2.0 - 1.0) * ${SLOPE.toFixed(2)};
   return vec4(g.x * vStSeed.z + g.y * vStSeed.w, -g.x * vStSeed.w + g.y * vStSeed.z, t.zw);
 }
+float stLarge(vec2 p) { return texture2D(uStoneTile, p).a; }
 // Light from a stretch of small flames: direction to the nearest part of it, and how it thins with distance.
 vec3 stToward(vec3 mid, vec3 halfLine) { return mid + halfLine * clamp(dot(vStWorld - mid, halfLine) / dot(halfLine, halfLine), -1.0, 1.0) - vStWorld; }`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 // Some blocks are torn, some worn smooth by a river.
-float stRough = mix(0.42, 0.86, fract(vStSeed.x * 7.3 + vStSeed.y * 3.1));
+float stRough = ${o.seeded ? 'mix(0.42, 0.86, fract(vStSeed.x * 7.3 + vStSeed.y * 3.1))' : '0.7'};
 vec3 stFace = normalize(vStN), stShare = pow(abs(stFace), vec3(5.0)); stShare /= stShare.x + stShare.y + stShare.z;
 vec4 stX = stTap(vStWorld.zy), stY = stTap(vStWorld.xz + 0.37), stZ = stTap(vStWorld.xy);
 vec2 stDetail = stX.zw * stShare.x + stY.zw * stShare.y + stZ.zw * stShare.z; stDetail.x = mix(0.5, stDetail.x, stRough);
-vec4 stWall = texture2D(uStoneWall, (vStWorld.xy - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
+${o.measured === false ? 'const float stSky = 1.0; const vec2 stLit = vec2(0.0);' : `vec4 stWall = texture2D(uStoneWall, (vStWorld.xy - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
 // The wall was measured from the front: deep inside the opening that says nothing.
-float stKnown = smoothstep(-3.46, -3.40, vStWorld.z), stSky = mix(1.0, stWall.r, stKnown); vec2 stLit = mix(vec2(0.0), stWall.gb, stKnown);
+float stKnown = smoothstep(-3.46, -3.40, vStWorld.z), stSky = mix(1.0, stWall.r, stKnown); vec2 stLit = mix(vec2(0.0), stWall.gb, stKnown);`}
 vec3 stTint = vec3(mix(0.80, 1.20, stDetail.y)) * mix(vec3(1.05, 1.0, 0.92), vec3(0.95, 1.0, 1.07), smoothstep(0.30, 0.70, stDetail.y));
 stTint *= mix(1.0 - ${(0.95 * (o.worn ?? 0.6)).toFixed(3)}, 1.0, smoothstep(0.02, 0.50, stDetail.x)) * (1.0 + ${(0.30 * (o.worn ?? 0.6)).toFixed(3)} * smoothstep(0.55, 1.0, stDetail.x));
 ${o.tint ?? ''}
@@ -220,6 +223,12 @@ normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
   return { uniforms, material, prepare, dispose() { owned.splice(0).forEach(t => t.dispose()); } };
 }
 
+/** Colour and place on the tile for every vertex of one block. */
+function own(g: THREE.BufferGeometry, seed: number, turn: number) {
+  const tile = [hash(seed + 37.1), hash(seed + 41.3), Math.cos(turn), Math.sin(turn)];
+  g.setAttribute('stoneSeed', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 4).map((_, i) => tile[i % 4]), 4));
+}
+
 const hash = (n: number) => { const s = Math.sin(n * 91.7 + 17.3) * 43758.5453; return s - Math.floor(s); };
 
 /**
@@ -227,7 +236,7 @@ const hash = (n: number) => { const s = Math.sin(n * 91.7 + 17.3) * 43758.5453; 
  * their own way, and a ring of steep ones struck off round the edge. Stones stand out by
  * different amounts. `clear(x, y)` in 0..1 holds back the dressing, for edges that must keep their line.
  */
-export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: number; deep: number; clear?: (x: number, y: number) => number }) {
+export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: number; deep: number; clear?: (x: number, y: number) => number; /** Keep the far side too. */ keep?: boolean }) {
   g.computeBoundingBox();
   const { min, max } = g.boundingBox!, p = g.attributes.position, hx = (max.x - min.x) / 2, hy = (max.y - min.y) / 2, cx = min.x + hx, cy = min.y + hy, small = Math.min(hx, hy, 0.16);
   const planes: number[][] = [];
@@ -252,13 +261,49 @@ export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: nu
     p.setZ(i, p.getZ(i) + (out - cut * (o.clear ? o.clear(p.getX(i), p.getY(i)) : 1)) * (1 - back / depth));
   }
   // Nobody sees the bed of a block: only its face and the first of its flanks are kept.
-  if (g.index) {
+  if (g.index && !o.keep) {
     const kept: number[] = [], ix = g.index, floor = min.z + 0.004;
     for (let i = 0; i < ix.count; i += 3) { const a = ix.getX(i), b = ix.getX(i + 1), c = ix.getX(i + 2); if (p.getZ(a) > floor || p.getZ(b) > floor || p.getZ(c) > floor) kept.push(a, b, c); }
     g.setIndex(kept);
   }
-  const turn = (hash(seed + 31.7) - 0.5) * 2.4, tile = [hash(seed + 37.1), hash(seed + 41.3), Math.cos(turn), Math.sin(turn)];
-  g.setAttribute('stoneSeed', new THREE.BufferAttribute(new Float32Array(p.count * 4).map((_, i) => tile[i % 4]), 4));
+  own(g, seed, (hash(seed + 31.7) - 0.5) * 2.4);
   g.computeVertexNormals();
+  return g;
+}
+
+/**
+ * A wall of bricks laid in running bond, each one a body of its own with worn and broken arrises,
+ * standing a little proud of its neighbours or behind them. It spans x in [x0, x1] from y = 0 and faces +z;
+ * `turn` is where the pattern starts, so courses carry on round a corner.
+ */
+export function layBricks(x0: number, x1: number, height: number, turn: number, seed: number, tint: (tone: number, fired: number) => THREE.Color) {
+  const long = 0.23, tall = 0.075, joint = 0.0085, set = 0.013;
+  const across = [0, 0, 0.018, 0.07, 0.22, 0.4, 0.6, 0.78, 0.93, 0.982, 1, 1], up = [0, 0, 0.055, 0.22, 0.5, 0.78, 0.945, 1, 1];
+  const at: number[] = [], color: number[] = [], tile: number[] = [], index: number[] = [];
+  for (let row = 0; row * tall < height; row++) for (let col = Math.floor((x0 + turn) / long) - 1; col * long < x1 + turn; col++) {
+    const from = (col + (row % 2) * 0.5) * long - turn, a = Math.max(x0, from + joint / 2), b = Math.min(x1, from + long - joint / 2);
+    if (b - a < 0.02) continue;
+    const id = seed + row * 57.3 + col * 13.1, w = b - a, h = tall - joint, y0 = row * tall + joint / 2, first = at.length / 3;
+    const c = tint(hash(id + 3), hash(id + 8)), stand = (hash(id + 1) - 0.55) * 0.012, lean = (hash(id + 2) - 0.5) * 0.030, tip = (hash(id + 4) - 0.5) * 0.09, spin = (hash(id + 5) - 0.5) * 2.2;
+    // One or two corners have been knocked off, and every edge has lost a little.
+    const lost = [0, 1, 2, 3].map(k => hash(id + 11 + k) > 0.80 ? 0.010 + 0.020 * hash(id + 17 + k) : 0.002);
+    up.forEach((v, j) => across.forEach((u, i) => {
+      const side = i === 0 || j === 0 || i === across.length - 1 || j === up.length - 1, n = hash(id * 1.7 + i * 5.1 + j * 9.7) - 0.5;
+      const x = u * w, y = v * h, edge = Math.min(x, w - x, y, h - y);
+      const near = lost.reduce((d, r, k) => d + Math.max(0, r - Math.hypot(k % 2 ? w - x : x, k > 1 ? h - y : y)), 0);
+      const z = side ? -set - 0.004 : stand + lean * (u - 0.5) * w * 2 + tip * (v - 0.5) * h - 0.0040 * (1 - THREE.MathUtils.smoothstep(edge, 0, 0.0055)) - near * 0.75 + n * 0.0014;
+      at.push(a + x + (edge < 0.002 ? n * 0.0035 : 0), y0 + y + (edge < 0.002 ? (hash(id + i * 3.3 + j * 7.9) - 0.5) * 0.0030 : 0), z);
+      const shade = side ? 0.16 : 0.72 + 0.28 * THREE.MathUtils.smoothstep(edge, 0, 0.004);
+      color.push(c.r * shade, c.g * shade, c.b * shade); tile.push(hash(id + 37.1), hash(id + 41.3), Math.cos(spin), Math.sin(spin));
+      if (i && j) { const k = first + j * across.length + i, m = across.length; index.push(k - m - 1, k - m, k, k - m - 1, k, k - 1); }
+    }));
+  }
+  // The bed of mortar behind them, raked back and dark with soot.
+  const k = at.length / 3, dark = tint(0.5, 0).multiplyScalar(0.26);
+  for (const [x, y] of [[x0 - 0.04, 0], [x1 + 0.04, 0], [x1 + 0.04, height], [x0 - 0.04, height]]) { at.push(x, y, -set); color.push(dark.r, dark.g, dark.b); tile.push(0.3, 0.7, 1, 0); }
+  index.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3)); g.setAttribute('stoneSeed', new THREE.Float32BufferAttribute(tile, 4));
+  g.setIndex(index); g.computeVertexNormals();
   return g;
 }

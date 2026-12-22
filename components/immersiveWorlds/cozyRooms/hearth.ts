@@ -8,7 +8,7 @@ import { createBulbs, createEveningPane, createGarland, createSteam, createPouf,
 import { batchStatic, clothSheet, stoneBlock, withLocalFrame } from './geometry';
 import { captureRoomProbe, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
-import { createStoneRelief, dressStone } from './stoneRelief';
+import { createStoneRelief, dressStone, layBricks } from './stoneRelief';
 import { createRockMaterial } from '../shared/render/rockSurface';
 import { createWoodMaterial } from '../shared/render/woodSurface';
 import { createFabricMaterial } from '../shared/render/fabricSurface';
@@ -221,82 +221,30 @@ diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.
 float mrOut = vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)};
 stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut));` });
   mortar.color.set('#7d705f');
-  const hearthStone = patchSurface(new THREE.MeshStandardMaterial({ color: '#7e766b', roughness: 0.88, vertexColors: true }), {
-    key: 'hearth-flags',
-    // Pits, broken rather than drilled. x: depth, y: the pale bruise round the lip.
-    fragmentHeader: `
-vec2 hsPits(vec2 q, float often) {
-  vec2 cell = floor(q), f = q - cell, found = vec2(0.0);
-  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
-    vec2 o = vec2(float(i), float(j)), at = cell + o;
-    vec3 h = fract(sin(vec3(dot(at, vec2(127.1, 311.7)), dot(at, vec2(269.5, 183.3)), dot(at, vec2(419.2, 371.9)))) * 43758.5453);
-    if (h.z > often) continue;
-    float k = h.z / often, turn = 6.2832 * fract(k * 7.3); vec2 d = o + 0.5 + (h.xy - 0.5) * 0.62 - f;
-    d = vec2(cos(turn) * d.x + sin(turn) * d.y, cos(turn) * d.y - sin(turn) * d.x) * vec2(1.0, 1.25 + 0.7 * fract(k * 3.1));
-    float e = length(d) / (0.15 + 0.32 * k * k);
-    found = max(found, vec2(1.0 - smoothstep(0.35, 1.0, e), smoothstep(0.75, 1.05, e) * (1.0 - smoothstep(1.05, 1.60, e))));
-  }
-  return found;
-}
-// Seen from the room the top is foreshortened, so its marks are laid out a little longer than broad.
-vec2 hsPlane(vec3 p, float top) { return mix(vec2(p.x + p.z, p.y), vec2(p.x, p.z * 0.62), top); }
-float hsTop = 1.0, hsPixel = 0.001;`,
-    color: `
-hsTop = step(0.62, normalize(vSurfaceNormal).y);
-vec2 hsQ = hsPlane(vSurfaceWorld, hsTop);
-hsPixel = sqrt(length(dFdx(hsQ)) * length(dFdy(hsQ)));
-vec2 hsBent = hsQ + 0.012 * vec2(bwNoise(vec3(hsQ * 26.0, 1.0)), bwNoise(vec3(hsQ * 26.0, 9.0)));
-vec2 hsLarge = hsPits(hsBent * 13.0, 0.15) * bwResolve(hsPixel * 13.0), hsSmall = hsPits(hsBent * 34.0 + 7.0, 0.30) * bwResolve(hsPixel * 30.0);
-float hsBroad = bwFbm3(vec3(hsQ * 3.1, 3.0)), hsMid = bwFbm3(vec3(hsQ * 11.0, 12.0));
-float hsGrain = 0.92 * bwNoise(vec3(hsQ * 74.0, 5.0)) * bwResolve(hsPixel * 74.0) + 0.55 * bwNoise(vec3(hsQ * 168.0, 8.0)) * bwResolve(hsPixel * 168.0);
-vec3 hsStone = diffuseColor.rgb * mix(vec3(0.80, 0.83, 0.90), vec3(1.16, 1.05, 0.90), smoothstep(-0.30, 0.34, hsBroad)) * (1.0 + 0.62 * hsMid + 0.62 * hsGrain);
-hsStone *= (1.0 - 0.40 * hsLarge.x) * (1.0 + 0.07 * hsLarge.y) * (1.0 - 0.34 * hsSmall.x);
-// Ash and cinder dust spill from the bed and thin out over the flags.
-float hsSpill = hsTop * (1.0 - smoothstep(0.45, 0.85, abs(vSurfaceWorld.x) + 0.10 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.52, vSurfaceWorld.z + 0.24 * hsBroad + 0.26 * hsMid));
-hsStone = mix(hsStone, vec3(0.30, 0.31, 0.34) * hsStone * (1.0 + 0.9 * hsMid + 0.6 * hsGrain), hsSpill);
-hsStone *= 1.0 + 0.24 * hsTop * smoothstep(0.36, 0.58, bwNoise(vec3(hsQ * 58.0, 21.0))) * bwResolve(hsPixel * 58.0); // mica
-// Arrises rubbed pale by feet and logs; cinders trodden in near the fire.
-hsStone *= 1.0 + 0.34 * (1.0 - smoothstep(0.80, 0.985, max(abs(normalize(vSurfaceNormal).y), abs(normalize(vSurfaceNormal).z)))) * (0.6 + 0.8 * smoothstep(-0.2, 0.3, hsMid));
-float hsNear = exp(-pow(vSurfaceWorld.x / 0.95, 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vSurfaceWorld.z + 0.22 * hsBroad)) * hsTop;
-hsStone *= 1.0 - hsNear * (0.14 + 0.34 * smoothstep(-0.12, 0.30, hsMid + 0.5 * hsBroad) + 0.55 * smoothstep(0.30, 0.52, bwNoise(vec3(hsQ * 37.0, 31.0))));
-diffuseColor.rgb = hsStone;`,
-    relief: `
-  vec2 q = hsPlane(p, hsTop); q += 0.012 * vec2(bwNoise(vec3(q * 26.0, 1.0)), bwNoise(vec3(q * 26.0, 9.0)));
-  return bwFbm3(vec3(q * 9.0, 17.0)) * 0.0056 + bwNoise(vec3(q * 31.0, 5.0)) * 0.0010 + bwNoise(vec3(q * 74.0, 5.0)) * 0.0007 * bwResolve(hsPixel * 74.0)
-    - hsPits(q * 13.0, 0.15).x * 0.0022 * bwResolve(hsPixel * 13.0) - hsPits(q * 34.0 + 7.0, 0.30).x * 0.0009 * bwResolve(hsPixel * 30.0);`,
-  });
-  const firebrick = patchSurface(new THREE.MeshStandardMaterial({ color: '#5a3424', roughness: 0.95 }), {
-    key: 'hearth-firebrick',
-    // Metres along the wall, measured round both corners from the middle of the back.
-    // fbBrick: distance to the nearest joint, less where an arris is chipped, and the brick's own number.
-    fragmentHeader: `
-float fbAcross(vec3 p) { return p.x + (p.x < 0.0 ? -1.0 : 1.0) * (p.z + 3.96); }
-vec3 fbBrick(vec3 p) {
-  vec2 b = vec2(fbAcross(p), p.y) / vec2(0.23, 0.075);
-  b.x += mod(floor(b.y), 2.0) * 0.5;
-  vec2 e = min(fract(b), 1.0 - fract(b)) * vec2(0.23, 0.075);
-  return vec3(min(e.x, e.y) - 0.0050 * smoothstep(-0.15, 0.75, bwNoise(p * 23.0) + 0.3 * bwNoise(p * 70.0)), floor(b));
-}`,
-    color: `
-vec3 fbK = fbBrick(vSurfaceWorld);
-float fbPixel = length(fwidth(vSurfaceWorld));
-float fbMortar = (1.0 - smoothstep(0.0015, max(0.0065, 0.0015 + fbPixel * 1.8), fbK.x)) * mix(1.0, 0.7, smoothstep(0.003, 0.009, fbPixel));
-float fbTone = bwHash1(vec3(fbK.yz, 3.0)), fbFired = bwHash1(vec3(fbK.yz, 8.0));
-// Some bricks were fired hard and dark, some came out pale; each face is mottled.
-vec3 fbColor = diffuseColor.rgb * mix(vec3(0.58, 0.55, 0.55), vec3(1.34, 1.22, 1.08), fbTone) * (1.0 - 0.50 * step(0.84, fbFired)) * (0.86 + 0.34 * bwNoise(vSurfaceWorld * 18.0) + 0.24 * bwNoise(vSurfaceWorld * 47.0));
-fbColor = mix(fbColor, vec3(0.074, 0.064, 0.055) * (0.85 + 0.55 * bwNoise(vSurfaceWorld * 95.0) * bwResolve(fbPixel * 95.0)), fbMortar * 0.8);
-float fbSoot = smoothstep(0.65, 2.15, vSurfaceWorld.y + 0.35 * bwFbm3(vSurfaceWorld * 2.5));
-// Smoke has climbed the back wall in the same place for years.
-float fbSmoke = exp(-pow(vSurfaceWorld.x * 1.7 + 0.35 * bwNoise(vec3(vSurfaceWorld.x * 2.0, vSurfaceWorld.y * 0.8, 2.0)), 2.0)) * smoothstep(0.60, 1.50, vSurfaceWorld.y + 0.30 * bwNoise(vec3(vSurfaceWorld.x * 7.0, vSurfaceWorld.y * 1.1, 6.0)));
-fbColor = mix(fbColor, vec3(0.012, 0.011, 0.01), clamp(fbSoot * 0.62 + 0.40 * fbSmoke * smoothstep(0.95, 1.65, vSurfaceWorld.y) + 0.10 + 0.22 * bwFbm3(vSurfaceWorld * 3.1 + 5.0), 0.0, 0.94));
-// Swept clean and hot behind the flames, blacker toward the corners.
-vec2 fbHeart = (vSurfaceWorld.xy - vec2(0.0, 0.80)) * vec2(1.25, 0.78);
-fbColor *= 0.62 + 0.74 * exp(-dot(fbHeart, fbHeart) * 1.7);
+  // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
+  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.15, relief: 0.62, worn: 0.55, roughness: 0.86, tint: `
+float hsBroad = stLarge(vStWorld.xz * vec2(0.55, 0.40)) - 0.5, hsMid = stLarge(vStWorld.xz * vec2(2.1, 1.5) + 0.4) - 0.5, hsTop = smoothstep(0.5, 0.8, stFace.y);
+stTint *= mix(vec3(0.82, 0.86, 0.93), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 0.22, hsBroad)) * (1.0 + 0.55 * hsMid);
+float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
+stTint = mix(stTint, vec3(0.32, 0.33, 0.36) * (0.8 + 0.8 * stDetail.y), 0.92 * hsSpill);
+float hsNear = hsTop * exp(-pow(vStWorld.x / 0.95, 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
+stTint *= 1.0 - hsNear * (0.16 + 0.60 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
+stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));` });
+  hearthStone.color.set('#7e766b');
+  const ashFloor = relief.material({ key: 'hearth-ash', measured: false, scale: 0.6, relief: 0.55, worn: 0.4, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(0.9, 1.1)) - 0.5; stTint *= mix(vec3(0.42, 0.40, 0.39), vec3(1.7, 1.66, 1.60), smoothstep(-0.12, 0.20, asDrift + 0.35 * (stDetail.y - 0.5)));' });
+  ashFloor.color.set('#4a4540');
+  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, measured: false, scale: 0.42, relief: 0.62, worn: 0.5, roughness: 0.95, tint: `
+float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge(vStWorld.xy * vec2(1.5, 0.62) + 0.3);
+stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
+// Smoke has climbed the back wall in the same place for years, in tongues; below it the fire keeps the brick clean.
+float fbPlume = exp(-pow(vStWorld.x * 1.55 + 1.3 * (fbBroad - 0.5), 2.0)) * smoothstep(0.75, 1.75, vStWorld.y + 1.1 * (fbFine - 0.5));
+float fbSoot = max(smoothstep(0.62, 1.90, vStWorld.y + 0.9 * (fbBroad - 0.5)) * 0.84, 0.86 * fbPlume);
+stTint = mix(stTint, vec3(0.085, 0.092, 0.108) * (0.7 + 0.6 * stDetail.y), clamp(fbSoot + 0.45 * smoothstep(0.55, 0.80, fbBroad), 0.0, 0.93));
+vec2 fbHeart = (vStWorld.xy - vec2(0.0, 0.80)) * vec2(1.25, 0.78);
+stTint *= 0.66 + 0.80 * exp(-dot(fbHeart, fbHeart) * 1.7);
 // The corners of the box gather shade from both walls.
-fbColor *= 1.0 - 0.52 * exp(-(max(0.0, vSurfaceWorld.z + 3.96) + max(0.0, 0.98 - abs(vSurfaceWorld.x))) / 0.075);
-diffuseColor.rgb = fbColor;`,
-    relief: 'return smoothstep(-0.001, 0.009, fbBrick(p).x) * 0.0026 + bwNoise(p * 26.0) * 0.0013 + bwNoise(p * 71.0) * 0.0006;',
-  });
+stTint *= 1.0 - 0.58 * exp(-(max(0.0, vStWorld.z + 3.96) + max(0.0, 0.98 - abs(vStWorld.x))) / 0.075);` });
+  const brickTint = (tone: number, fired: number) => { const c = new THREE.Color('#5c3628'), k = fired > 0.84 ? 0.46 : 1; return c.setRGB(c.r * THREE.MathUtils.lerp(0.60, 1.42, tone) * k, c.g * THREE.MathUtils.lerp(0.56, 1.36, tone) * k, c.b * THREE.MathUtils.lerp(0.58, 1.22, tone) * k); };
   const ironwork = (color: string, roughness: number, metalness = 0.62, rim = 0) => patchSurface(new THREE.MeshStandardMaterial({ color, metalness, roughness }), {
     key: rim ? 'hearth-iron-lit' : 'hearth-iron',
     emissive: rim ? `totalEmissiveRadiance += vec3(1.0, 0.43, 0.14) * ${rim.toFixed(3)} * smoothstep(0.10, 0.95, (vec4(normal, 0.0) * viewMatrix).x);` : undefined, // the fire along one side
@@ -656,15 +604,16 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
 
   // Firebox: splayed firebrick cheeks, back and a soot-black throat.
   const fireboxBack = -3.96, inner = 0.98;
-  add(place(new THREE.PlaneGeometry(inner * 2, 2.3), 0, 1.15, fireboxBack), firebrick, false);
+  add(place(layBricks(-inner, inner, 2.1, 0, 5, brickTint), 0, 0, fireboxBack), firebrick, false);
   for (const side of [-1, 1]) {
     const from = new THREE.Vector3(side * OPENING.rx, 0, BREAST.front - 0.24), to = new THREE.Vector3(side * inner, 0, fireboxBack);
     const length = from.distanceTo(to);
     const angle = Math.atan2(to.x - from.x, to.z - from.z);
-    add(place(new THREE.PlaneGeometry(length, 2.3), (from.x + to.x) / 2, 1.15, (from.z + to.z) / 2, 0, angle + (side > 0 ? Math.PI / 2 : -Math.PI / 2)), firebrick, false);
+    // The courses carry on round the corner from the back.
+    add(place(layBricks(-length / 2, length / 2, 2.1, side > 0 ? inner + length / 2 : -inner - length / 2, 40 + side * 9, brickTint), (from.x + to.x) / 2, 0, (from.z + to.z) / 2, 0, angle + (side > 0 ? Math.PI / 2 : -Math.PI / 2)), firebrick, false);
   }
   add(place(new THREE.PlaneGeometry(2.6, 0.62), 0, 2.05, -3.66, Math.PI / 2), soot, false);
-  add(place(new THREE.PlaneGeometry(2.5, 0.7), 0, 0.1, -3.63, -Math.PI / 2), createRockMaterial('#3b3732', { key: 'hearth-inner', veins: 0, scale: 3, bump: 0.3, drips: 0, wetness: 0, strata: 0, stainAmount: 0.05, algaeAmount: 0, dryRoughness: 0.95 }), false);
+  add(tint(place(new THREE.PlaneGeometry(2.5, 0.7), 0, 0.1, -3.63, -Math.PI / 2), new THREE.Color(1, 1, 1)), ashFloor, false);
 
   // Hearth: three heavy flags in front of the opening.
   const flags: THREE.BufferGeometry[] = [];
@@ -676,7 +625,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   };
   [[-2.35, -0.712], [-0.708, 0.788], [0.792, 2.14]].forEach(([a, b], i) => {
     // Soot and cinders have darkened the stone in front of the fire.
-    flags.push(tint(place(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
+    flags.push(tint(place(dressStone(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008, 0, 0.016, 0.02), 820 + i, { proud: 0.012, deep: 0.020, keep: true }), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
   });
   add(mergeGeometries(flags, false)!, hearthStone).name = 'hearth-flags';
   // The bed the flags lie on, and the mortar that fills the joints between them.

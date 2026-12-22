@@ -159,7 +159,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float fray = n2(vec2(dx * 26.0, q.y * 26.0) + seed);
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
-          if (tree > cover) snow = smoothstep(0.10, 0.34, whorl) * smoothstep(0.80, 0.42, whorl) * smoothstep(0.20, 0.80, fray + 0.25 * lot) * smoothstep(0.20, 0.75, far / max(spread, 0.02)) * 0.95;
+          if (tree > cover) snow = smoothstep(0.10, 0.18, whorl) * smoothstep(0.66, 0.50, whorl + 0.24 * (fray - 0.5)) * smoothstep(0.30, 0.55, fray + 0.25 * lot) * smoothstep(0.22, 0.45, far / max(spread, 0.02)) * 0.90;
           cover = max(cover, tree);
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
@@ -181,11 +181,11 @@ export function createEveningPane(width: number, height: number, time: { value: 
         vec3 stand = pines(p, 34.0, 0.112, 3.0, 0.08);
         color = mix(color, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
         color = mix(color, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((p.y - 0.105) * 14.0, 2.0)));
-        stand = pines(p + vec2(0.13, 0.0), 19.0, 0.078, 8.0, 0.035);
+        stand = pines(p + vec2(0.13, 0.0), 19.0, 0.092, 8.0, 0.030);
         color = mix(color, mix(vec3(0.052, 0.088, 0.162), vec3(0.215, 0.275, 0.385), stand.y * 0.90), stand.x * 0.90);
         color = mix(color, vec3(0.150, 0.205, 0.315), stand.z);
-        color = mix(color, vec3(0.120, 0.172, 0.275), 0.45 * exp(-pow((p.y - 0.060) * 18.0, 2.0)));
-        stand = pines(p + vec2(0.405, 0.0), 11.0, 0.040, 21.0, 0.012);
+        color = mix(color, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((p.y - 0.080) * 22.0, 2.0)));
+        stand = pines(p + vec2(0.405, 0.0), 11.0, 0.062, 21.0, 0.010);
         color = mix(color, mix(vec3(0.018, 0.034, 0.068), vec3(0.300, 0.360, 0.470), stand.y), stand.x * 0.97);
         color = mix(color, vec3(0.225, 0.285, 0.400) * (0.86 + 0.28 * n1(p.x * 9.0 + 4.0)), stand.z);
         // A few flakes drifting down, near and far.
@@ -202,10 +202,10 @@ export function createEveningPane(width: number, height: number, time: { value: 
         // Frost grown in from the lower corners of every pane.
         vec2 q = fract(vPane * vec2(2.0, 3.0)), corner = vec2(min(q.x, 1.0 - q.x) * ${(width / 2).toFixed(3)}, q.y * ${(height / 3 * 1.2).toFixed(3)});
         float fern = 0.55 * n2(vPane * 26.0) + 0.30 * n2(vPane.yx * 61.0) + 0.15 * n2(vPane * 140.0);
-        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.55 * smoothstep(0.115, 0.030, length(corner) - 0.09 * (fern - 0.5)));
+        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.38 * smoothstep(0.100, 0.030, length(corner) - 0.09 * (fern - 0.5)));
         // The lit room, faintly mirrored in old glass.
         vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
-        color += vec3(0.105, 0.040, 0.010) * exp(-dot(g, g) * 26.0) + vec3(0.012, 0.007, 0.004);
+        color += vec3(0.040, 0.018, 0.007) * exp(-dot(g, g) * 26.0) + vec3(0.012, 0.007, 0.004);
         gl_FragColor = vec4(color * 0.92, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

@@ -138,6 +138,8 @@ export interface PlasterOptions {
   scale?: number;
   /** Relief strength multiplier. */
   bump?: number;
+  /** Overlapping sweeps of the plasterer's trowel (0..1), felt where light rakes the wall. */
+  trowel?: number;
   /** Faint water/age stains (0..1). */
   stains?: number;
   /** Floor height: walls darken slightly toward it (scuffs, settled dust). */
@@ -168,8 +170,12 @@ ${soot ? `{
   float sootMask = exp(-dot(sd.xz, sd.xz) / ${glslFloat(soot.radius * soot.radius)}) * smoothstep(-0.4, 0.6, sd.y) * (0.75 + 0.25 * plBroad);
   plColor *= 1.0 - ${glslFloat(soot.amount)} * sootMask;
 }` : ''}
-diffuseColor.rgb = plColor;`,
-    height: `(plTrowel * 0.0011 + plBroad * 0.0016 + plFine * 0.00008) * ${glslFloat(o.bump)}`,
+${o.trowel ? `// Each pass leaves a shallow swathe that turns a little and overlaps the last.
+vec2 plAt = vec2(plP.x + plP.z, plP.y) + 0.22 * vec2(bwNoise(plP * 1.7 + 3.0), bwNoise(plP * 1.7 + 8.0));
+float plSweep = bwNoise(vec3(plAt.x * 2.6 + plAt.y * 1.9, plAt.y * 9.5 - plAt.x * 2.4, 5.0)) + 0.55 * bwNoise(vec3(plAt.x * 5.0 - plAt.y * 3.6, plAt.y * 17.0 + plAt.x * 5.5, 9.0));
+plColor *= 1.0 + ${glslFloat(0.055 * o.trowel)} * plSweep + ${glslFloat(0.05 * o.trowel)} * bwNoise(plP * 13.0);
+` : ''}diffuseColor.rgb = plColor;`,
+    height: `(plTrowel * 0.0011 + plBroad * 0.0016 + plFine * 0.00008${o.trowel ? ` + plSweep * ${glslFloat(0.00055 * o.trowel)}` : ''}) * ${glslFloat(o.bump)}`,
     roughness: 'roughnessFactor = clamp(roughnessFactor * (0.94 + 0.08 * plTrowel) - 0.05 * plStain, 0.3, 1.0);',
   });
 }

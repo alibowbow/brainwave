@@ -204,7 +204,7 @@ void main() {
   // The burning stretch of wood wanders, so the foot of the fire never sits still.
   float s = abs(x - 0.13 * broad(vec3(seed * 2.0, t * 0.070, 0.37))) / (halfWidth * (1.0 + 0.16 * broad(vec3(0.61, t * 0.06, seed))));
   // Drawn in at the foot, where the draught feeds it, so no flame starts from a straight edge.
-  s *= 1.0 + 0.20 * (1.0 - smoothstep(0.10, 0.50, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.42 * smoothstep(0.10, 0.60, h);
+  s *= 1.0 + 0.20 * (1.0 - smoothstep(0.10, 0.50, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.62 * smoothstep(0.02, 0.60, h);
   float lick = 1.0 - step(0.8, tall); // the small flames in front of the billets
   float fold = mix(1.0, 0.98, lick); // small flames carry smaller folds
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
@@ -218,7 +218,7 @@ void main() {
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.03 + 0.30 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
   // Small flames neither match in height nor keep in step.
-  top *= mix(1.0, 0.40 + 1.05 * smoothstep(-0.40, 0.50, broad(vec3(x * 1.7 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
+  top *= mix(1.0, 0.38 + 0.70 * smoothstep(-0.40, 0.50, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
@@ -284,7 +284,7 @@ const SHEETS: Array<[number, number, number, number, number, number]> = [
   [0.18, -3.68, 0.733, 0.56, 1.68, 0.90],
   [0.0, -3.62, 0.287, 0.77, 1.48, 0.98],
   // Licks that come round the front of the billets.
-  [0.23, -3.27, 0.911, 0.46, 0.54, 0.70],
+  [0.12, -3.27, 0.911, 0.42, 0.47, 0.70],
   [-0.22, -3.23, 0.613, 0.36, 0.40, 0.66],
   [-0.12, -3.25, 0.189, 0.62, 0.33, 0.60],
 ];

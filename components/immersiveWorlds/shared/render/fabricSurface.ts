@@ -33,6 +33,8 @@ export interface FabricSurfaceOptions {
   pattern?: string;
   /** GLSL helpers available to `pattern`. */
   patternHeader?: string;
+  /** Optional GLSL height in metres added to the weave, e.g. a motif standing proud of its ground. */
+  lift?: string;
 }
 
 export function applyFabricSurface<T extends THREE.MeshStandardMaterial>(material: T, options: FabricSurfaceOptions): T {
@@ -74,7 +76,7 @@ fbColor *= 1.0 + ${glslFloat(o.threadContrast)} * 0.22 * (fbThread - 0.5);
 // Thread crowns catch light; valleys between threads stay shaded.
 fbColor *= 0.82 + 0.3 * fbH + ${glslFloat(o.fuzz)} * 0.08 * fbFuzz;
 diffuseColor.rgb = fbColor;`,
-    height: `((fbH - 0.5) + ${glslFloat(o.fuzz)} * 0.3 * fbFuzz) * ${glslFloat(o.depth)} * mix(0.25, 1.0, fbAa)`,
+    height: `((fbH - 0.5) + ${glslFloat(o.fuzz)} * 0.3 * fbFuzz) * ${glslFloat(o.depth)} * mix(0.25, 1.0, fbAa)${o.lift ? ` + ${o.lift}` : ''}`,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.06 * (0.5 - fbH), 0.3, 1.0);',
   });
 }

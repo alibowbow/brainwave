@@ -49,6 +49,8 @@ export interface RockSurfaceOptions {
   cracks?: number;
   /** Feature scale along z relative to the other axes (default 1): below 1 for faces only ever seen foreshortened. */
   depth?: number;
+  /** Round pits, pale flecks and patches of tone on a slab seen at a low angle: drawn out along z so they read as round (0..1). */
+  chips?: number;
   /** Unique key: each distinct option set compiles to its own program. */
   key: string;
 }
@@ -117,6 +119,9 @@ rockColor *= 1.0 - ${f(o.cavity)} * (0.35 * rockCrack + 0.22 * rockPit);
 ${options.pitted ? `float rockPixel = sqrt(length(dFdx(rockP)) * length(dFdy(rockP)));
 float rockHollow = 0.22 * smoothstep(0.10, -0.60, bwFbm3(rockP * 7.0)) + 0.62 * smoothstep(0.10, -0.60, 0.60 * bwNoise(rockP * 29.0) + 0.55 * bwNoise(BW_ROT * rockP * 53.0 + 3.0) * bwResolve(rockPixel * 53.0)) * bwResolve(rockPixel * 29.0) + 0.35 * bwNoise(rockP * 6.0 + 9.0);
 rockColor *= 1.0 - ${f(options.pitted)} * clamp(rockHollow, -0.3, 1.0);
+` : ''}${options.chips ? `vec3 chipAt = vRockWorld * vec3(1.0, 1.0, 0.30);
+float chipSeen = bwResolve(length(dFdx(vRockWorld)) * 62.0);
+rockColor *= (1.0 + ${f(options.chips)} * 0.42 * bwFbm3(chipAt * 5.0 + 3.0)) * (1.0 - ${f(options.chips)} * chipSeen * (0.30 * smoothstep(0.05, 0.62, bwNoise(chipAt * 41.0 + 2.0) + 0.45 * bwNoise(chipAt * 97.0) + 0.55 * bwFbm3(chipAt * 9.0)) + 0.16 * smoothstep(0.0, 0.55, bwNoise(chipAt * 83.0 + 5.0)))) * (1.0 + ${f(options.chips)} * 0.20 * chipSeen * smoothstep(0.05, 0.60, bwNoise(chipAt * 71.0 + 9.0)));
 ` : ''}float rockAbove = vRockWorld.y - ${f(o.waterY)};
 float rockBand = 1.0 - smoothstep(0.0, ${f(o.wetBand)}, rockAbove + 0.12 * bwNoise(rockP * 1.7));
 float rockDrip = smoothstep(0.42, 0.72, bwFbm3(vec3(rockP.x * 2.2, rockP.y * 0.11, rockP.z * 2.2) + 19.0)) * ${f(o.drips)} * 2.0;

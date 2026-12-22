@@ -202,10 +202,10 @@ export function createEveningPane(width: number, height: number, time: { value: 
         // Frost grown in from the lower corners of every pane.
         vec2 q = fract(vPane * vec2(2.0, 3.0)), corner = vec2(min(q.x, 1.0 - q.x) * ${(width / 2).toFixed(3)}, q.y * ${(height / 3 * 1.2).toFixed(3)});
         float fern = 0.55 * n2(vPane * 26.0) + 0.30 * n2(vPane.yx * 61.0) + 0.15 * n2(vPane * 140.0);
-        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.38 * smoothstep(0.100, 0.030, length(corner) - 0.09 * (fern - 0.5)));
+        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.58 * smoothstep(0.110, 0.025, length(corner) - 0.09 * (fern - 0.5)));
         // The lit room, faintly mirrored in old glass.
         vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
-        color += vec3(0.040, 0.018, 0.007) * exp(-dot(g, g) * 26.0) + vec3(0.012, 0.007, 0.004);
+        color += vec3(0.085, 0.040, 0.016) * exp(-dot(g, g) * 20.0) + vec3(0.012, 0.007, 0.004);
         gl_FragColor = vec4(color * 0.92, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -258,7 +258,7 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.002 * folds + 0.014 * noise3(u * 3.2, seed, 9)), z + folds * (0.0080 + 0.0058 * drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.013 * folds + 0.016 * noise3(u * 3.2, seed, 9)), z + folds * (0.0080 + 0.0058 * drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

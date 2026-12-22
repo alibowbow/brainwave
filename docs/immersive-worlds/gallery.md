@@ -36,7 +36,7 @@
 | 온기 | 쉼 |
 | --- | --- |
 | ![모닥불 밤](../../public/immersive-worlds/previews/v1/amb-campfire_night.webp)<br>**모닥불 밤** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/amb-campfire_night.webp) | ![모닥불 캠핑](../../public/immersive-worlds/previews/v1/nature-campfire.webp)<br>**모닥불 캠핑** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-campfire.webp) |
-| ![불멍 힐링](../../public/immersive-worlds/previews/v1/relax.webp)<br>**불멍 힐링** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/relax.webp) | ![겨울 산장](../../public/immersive-worlds/previews/v1/nature-winter_lodge.webp)<br>**겨울 산장** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-winter_lodge.webp) |
+| ![불멍 힐링](../../public/immersive-worlds/previews/v2/relax.webp)<br>**불멍 힐링** · [세로 보기](../../public/immersive-worlds/previews/v2/portrait/relax.webp) | ![겨울 산장](../../public/immersive-worlds/previews/v1/nature-winter_lodge.webp)<br>**겨울 산장** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-winter_lodge.webp) |
 | ![눈 내리는 밤](../../public/immersive-worlds/previews/v1/amb-snowy_night.webp)<br>**눈 내리는 밤** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/amb-snowy_night.webp) | ![수면 준비](../../public/immersive-worlds/previews/v1/sleep_prep.webp)<br>**수면 준비** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/sleep_prep.webp) |
 | ![파워 냅](../../public/immersive-worlds/previews/v1/power_nap.webp)<br>**파워 냅** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/power_nap.webp) | ![포근한 심장](../../public/immersive-worlds/previews/v1/nature-womb.webp)<br>**포근한 심장** · [세로 보기](../../public/immersive-worlds/previews/v1/portrait/nature-womb.webp) |
 

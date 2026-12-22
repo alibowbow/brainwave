@@ -43,7 +43,8 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
   const greens = ['#58794a', '#6a8a52', '#4c7052', '#7c965c'].map(c => new THREE.Color(c));
   const bark = new THREE.Color('#4a3524');
   for (let i = 0; i < sprigs; i++) {
-    const t = (i + random() * 0.8) / sprigs, root = path.getPointAt(Math.min(1, t)), along = path.getTangentAt(Math.min(1, t));
+    // More of them where the garland bends over the ends of the beam.
+    const even = (i + random() * 0.8) / sprigs, t = even - 0.056 * Math.sin(even * Math.PI * 2), root = path.getPointAt(Math.min(1, t)), along = path.getTangentAt(Math.min(1, t));
     const lay = random() < 0.5 ? 1 : -1;
     const direction = along.clone().multiplyScalar(lay * (0.6 + random() * 0.5)).add(new THREE.Vector3((random() - 0.5) * 0.5, (random() - 0.42) * 0.85, 0.15 + random() * 0.55)).normalize();
     const length = (0.11 + random() * 0.10) * fullness, twig = 22;
@@ -59,9 +60,9 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
     }
   }
   // The thick of it: shadowed foliage that no single needle can be told from.
-  const heart = taperedTube(path.getPoints(90), t => 0.036 * fullness * Math.sqrt(Math.min(1, t / 0.05, (1 - t) / 0.05)) * (1 + 0.45 * noise3(t * 60, 1.7, 4.2)), 260, 10);
-  { const p = heart.attributes.position; for (let i = 0; i < p.count; i++) { const swell = 0.010 * noise3(p.getX(i) * 46, p.getY(i) * 46, p.getZ(i) * 46); p.setXYZ(i, p.getX(i), p.getY(i) + swell, p.getZ(i) + swell); } heart.computeVertexNormals(); }
-  extras.push(tinted(heart, new THREE.Color('#1d2a17')));
+  const heart = taperedTube(path.getPoints(90), t => 0.030 * fullness * (0.55 + 0.45 * THREE.MathUtils.smoothstep(Math.min(t, 1 - t), 0.07, 0.13)) * Math.sqrt(Math.min(1, t / 0.05, (1 - t) / 0.05)) * (1 + 0.45 * noise3(t * 60, 1.7, 4.2)), 260, 10);
+  { const p = heart.attributes.position; for (let i = 0; i < p.count; i++) { const swell = 0.010 * noise3(p.getX(i) * 46, p.getY(i) * 46, p.getZ(i) * 46); p.setXYZ(i, p.getX(i), p.getY(i) + swell, p.getZ(i) + swell - 0.012); } heart.computeVertexNormals(); }
+  extras.push(tinted(heart, new THREE.Color('#1a2615')));
   // Pine cones: overlapping scales spiralling around a core.
   const cone = (at: THREE.Vector3, size: number) => {
     const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.25 + random() * 0.4, random() * 3, (random() < 0.5 ? -1 : 1) * (0.95 + random() * 0.45), 'ZXY'));

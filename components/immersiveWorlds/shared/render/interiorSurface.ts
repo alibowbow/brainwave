@@ -191,6 +191,8 @@ export interface GlazeOptions {
   calmRims?: boolean;
   /** Extra GLSL adding to `totalEmissiveRadiance`, for light that no lamp in the scene stands for. */
   glow?: string;
+  /** Extra GLSL after the material is set up, scaling `material.diffuseContribution` where no shadow map reaches. */
+  shade?: string;
 }
 
 /** Fired stoneware glaze: speckles, pooled depth and a glassy clearcoat. */
@@ -211,7 +213,7 @@ diffuseColor.rgb = glColor;`,
     height: 'glFlow * 0.0004',
     emissive: o.glow,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.06 * glFlow, 0.05, 1.0);',
-    lights: o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim;' : undefined,
+    lights: `${o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim;' : ''}${o.shade ?? ''}` || undefined,
   });
 }
 

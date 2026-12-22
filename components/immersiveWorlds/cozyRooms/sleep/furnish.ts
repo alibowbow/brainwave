@@ -113,10 +113,10 @@ export function hangCurtains(add: Add, mode: Mode) {
     const cols = 150, rows = 46, folds = 7, points = new Float64Array(cols * rows * 3), width = (x1 - x0) * 2.1, wide = x1 - x0;
     for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
       const u = i / (cols - 1), v = j / (rows - 1), head = THREE.MathUtils.smoothstep(v, .0, .13), foot = THREE.MathUtils.smoothstep(v, .86, 1);
-      // Folds drift and merge on the way down; each has its own depth.
+      // Folds drift and merge on the way down; each has its own depth. None tucks behind the next: the sliver left showing would be thinner than a pixel and break up.
       const turnAt = (u * folds + .3 * wander(u * 3.1, v * 1.1, seed) * head + .1 * wander(u * 9, v * 2.2, seed + 2) * head) * Math.PI * 2;
-      const deep = (.03 + head * .032) * (1 + .5 * wander(Math.floor(u * folds + .25) * 1.7, v * .8, seed + 5)) * (1 + foot * .25);
-      const x = x0 + wide * u + Math.sin(turnAt * 2) * deep * .34 * head + (u - .5) * .07 * foot + .02 * wander(v * 1.3, u, seed + 8) * head;
+      const deep = (.028 + head * .027) * (1 + .5 * wander(Math.floor(u * folds + .25) * 1.7, v * .8, seed + 5)) * (1 + foot * .25);
+      const x = x0 + wide * u + Math.sin(turnAt * 2) * deep * .08 * head + (u - .5) * .07 * foot + .02 * wander(v * 1.3, u, seed + 8) * head;
       points.set([x, Math.max(.012, top - v * (top - .006) + .012 * wander(u * 6, 1, seed) * foot), z + Math.sin(turnAt) * deep + foot * .02], (j * cols + i) * 3);
     }
     add(clothSurface(points, cols, rows, width, top, 2), cloth).name = 'sleep-curtain';

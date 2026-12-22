@@ -83,14 +83,16 @@ void main() {
   float hem = smoothstep(0.045, 0.035, min(vUv.y, 1.0 - vUv.y));
   float seam = smoothstep(0.0016, 0.0008, abs(vUv.x - 0.31));
   vec3 cloth = vec3(1.0, 0.6, 0.27);
-  vec3 colour;
+  vec3 colour, v = normalize(cameraPosition - vWorld);
   if (gl_FrontFacing) {
     float glow = (lit * 0.9 + round_ * 0.42) * (1.0 + 0.13 * slub + 0.12 * cloud) * (0.9 + 0.2 * weave);
     // Thick places pass less light and redden what they pass.
     colour = pow(cloth, vec3(1.0 + 0.55 * hem + 0.5 * seam)) * glow * (1.0 - 0.62 * hem) * (1.0 - 0.35 * seam);
-    vec3 v = normalize(cameraPosition - vWorld); float edge = 1.0 - clamp(dot(n, v), 0.0, 1.0);
+    float edge = 1.0 - clamp(dot(n, v), 0.0, 1.0);
     colour *= 1.0 - 0.5 * edge * edge;
-  } else colour = vec3(1.0, 0.72, 0.42) * (lit * 2.6 + round_ * 1.3) * (0.92 + 0.12 * weave);
+  } else colour = vec3(1.0, 0.72, 0.42) * (lit * 2.6 + round_ * 1.3) * (0.92 + 0.12 * weave)
+    // The bright inside must not peep past the outline as a row of dots.
+    * mix(0.3, 1.0, smoothstep(0.04, 0.3, abs(dot(n, v))));
   // Dimmed filaments burn redder.
   colour *= mix(vec3(1.0, 0.72, 0.5), vec3(1.0), uLevel) * uLevel * 0.56;
   colour += vec3(0.012, 0.016, 0.026);

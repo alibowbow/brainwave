@@ -2,7 +2,7 @@
 //   node components/immersiveWorlds/cozyRooms/qa/sleep-review.mjs <output> [view,view…]
 //   SLEEP_SKIP_BUILD=1 reuses the bundle in <output>/bundle; SLEEP_STRICT=1 makes undefined maths show as NaN,
 //   which
-//   the last pass paints magenta and `undefinedPixels` counts (SLEEP_STRICT=control plants one in the lake, to prove the check can see it).
+//   the last pass paints magenta and `undefinedPixels` counts (SLEEP_STRICT=control plants one outside the window, to prove the check can see it).
 // SwiftShader draws correctly but slowly: looks and counts are real, frame time is not a phone's.
 import { build, preview } from 'vite';
 import react from '@vitejs/plugin-react';

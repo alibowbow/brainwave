@@ -7,18 +7,14 @@ import * as THREE from 'three';
  * foreshortened pool stable. Values are deterministic: the same seed always
  * yields the same texels.
  *
- *  - fall   (128x256): R long flow streaks, G aerated clumps, B fine streaks, A slow warp
  *  - water  (128x128): R foam lace (equalised), G bubbles, B foam patches (equalised), A caustic web
  *  - ripple (128x128): RG surface slope of a tileable height field, B height, A churn (equalised)
- *  - bed    (256x256, sRGB): pebble and gravel albedo with crevices; A stone height
  *  - puff   (128x128): R and G two soft billowing mist puffs, B round falloff, A wisp
  */
 
 export interface WaterfallTextures {
-  fall: THREE.DataTexture;
   water: THREE.DataTexture;
   ripple: THREE.DataTexture;
-  bed: THREE.DataTexture;
   puff: THREE.DataTexture;
   dispose(): void;
 }
@@ -115,37 +111,19 @@ function equalise(values: Float32Array) {
   return values;
 }
 
-function texture(data: Uint8Array, width: number, height: number, srgb = false, anisotropy = 1, wrap: THREE.Wrapping = THREE.RepeatWrapping) {
+function texture(data: Uint8Array, width: number, height: number, anisotropy = 1, wrap: THREE.Wrapping = THREE.RepeatWrapping) {
   const map = new THREE.DataTexture(data, width, height, THREE.RGBAFormat, THREE.UnsignedByteType);
   map.wrapS = map.wrapT = wrap;
   map.magFilter = THREE.LinearFilter;
   map.minFilter = THREE.LinearMipmapLinearFilter;
   map.generateMipmaps = true;
   map.anisotropy = anisotropy;
-  map.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace;
+  map.colorSpace = THREE.NoColorSpace;
   map.needsUpdate = true;
   return map;
 }
 
 const byte = (x: number) => Math.round(clamp01(x) * 255);
-
-function bakeFall(anisotropy: number) {
-  const W = 128, H = 256;
-  // Streak cells are long along the flow (y) and narrow across it (x).
-  const streak = periodicFbm(16, 2, 3, 11, .55);
-  const clumps = periodicFbm(4, 8, 2, 23, .5);
-  const fine = periodicFbm(48, 3, 2, 37, .5);
-  const warp = periodicFbm(3, 1, 2, 51, .5);
-  const data = new Uint8Array(W * H * 4);
-  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-    const u = x / W, v = y / H, i = (y * W + x) * 4;
-    data[i] = byte(.5 + streak(u, v) * .95);
-    data[i + 1] = byte(.5 + clumps(u, v) * 1.05);
-    data[i + 2] = byte(.5 + fine(u, v) * 1.1);
-    data[i + 3] = byte(.5 + warp(u, v) * .9);
-  }
-  return texture(data, W, H, false, anisotropy);
-}
 
 function bakeWater(anisotropy: number) {
   const N = 128, count = N * N;
@@ -172,7 +150,7 @@ function bakeWater(anisotropy: number) {
   }
   equalise(lace); equalise(patch);
   for (let k = 0; k < count; k++) { data[k * 4] = byte(lace[k]); data[k * 4 + 2] = byte(patch[k]); }
-  return texture(data, N, N, false, anisotropy);
+  return texture(data, N, N, anisotropy);
 }
 
 function bakeRipple(anisotropy: number) {
@@ -196,53 +174,7 @@ function bakeRipple(anisotropy: number) {
     data[k * 4 + 2] = byte(.5 + height[k] * .9);
     data[k * 4 + 3] = byte(churn[k]);
   }
-  return texture(data, N, N, false, anisotropy);
-}
-
-function bakeBed(anisotropy: number) {
-  const N = 256, count = N * N;
-  const stones = worley(6, 131), pebbles = worley(15, 137);
-  const grain = periodicFbm(16, 16, 1, 139, .5), silt = periodicFbm(3, 3, 3, 149, .55);
-  const height = new Float32Array(count);
-  const albedo = new Float32Array(count * 3);
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const u = x / N, v = y / N, k = y * N + x;
-    // Rounded river stones: a dome from the distance ratio, packed between with pebbles.
-    const s = stones(u, v);
-    const stoneDome = Math.sqrt(clamp01(1 - Math.pow(s.f1 / Math.max(1e-4, .5 * (s.f1 + s.f2)), 2.2)));
-    const sid = s.id;
-    const p = pebbles(u, v);
-    const pebbleDome = Math.sqrt(clamp01(1 - Math.pow(p.f1 / Math.max(1e-4, .5 * (p.f1 + p.f2)), 2)));
-    const mud = .5 + .5 * silt(u, v);
-    const fine = .5 + .5 * grain(u, v);
-    const stoneH = stoneDome * (.75 + .25 * hash(sid, 4, 167)), pebbleH = pebbleDome * .45;
-    const isStone = stoneH > pebbleH;
-    // Silt settles in hollows and over whole patches of the bed.
-    const siltCover = smooth(.55, .8, mud) * (1 - .7 * stoneH) + (1 - Math.max(stoneH, pebbleH)) * .35;
-    height[k] = Math.max(stoneH, pebbleH) * (1 - .6 * siltCover) + fine * .03;
-    const id = isStone ? sid : p.id + 977;
-    const tone = .62 + .38 * hash(id, 1, 151), hue = hash(id, 2, 157);
-    // Grey, olive and rust-brown stones.
-    let r = .30 + .12 * hue, g = .31 + .06 * Math.abs(hue - .5) * 2, b = .26 - .05 * hue;
-    if (hue > .78) { r *= .7; g *= .78; b *= .7; }
-    r *= tone; g *= tone; b *= tone;
-    const siltR = .25, siltG = .25, siltB = .16;
-    const t = clamp01(siltCover);
-    albedo[k * 3] = (r * (1 - t) + siltR * t) * (.85 + .3 * fine);
-    albedo[k * 3 + 1] = (g * (1 - t) + siltG * t) * (.85 + .3 * fine);
-    albedo[k * 3 + 2] = (b * (1 - t) + siltB * t) * (.85 + .3 * fine);
-  }
-  // Light the relief once from above-left so stones read as rounded.
-  const data = new Uint8Array(count * 4);
-  const at = (x: number, y: number) => height[(((y % N) + N) % N) * N + (((x % N) + N) % N)];
-  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
-    const k = y * N + x;
-    const dx = (at(x + 1, y) - at(x - 1, y)) * 6, dy = (at(x, y + 1) - at(x, y - 1)) * 6;
-    const shade = clamp01(.82 - dx * .5 - dy * .35) * (.7 + .3 * height[k]);
-    for (let c = 0; c < 3; c++) data[k * 4 + c] = byte(Math.pow(clamp01(albedo[k * 3 + c] * shade * 1.15), 1 / 2.2));
-    data[k * 4 + 3] = byte(height[k]);
-  }
-  return texture(data, N, N, true, anisotropy);
+  return texture(data, N, N, anisotropy);
 }
 
 function bakePuff() {
@@ -261,13 +193,13 @@ function bakePuff() {
     data[k + 2] = byte(round);
     data[k + 3] = byte(smooth(-.2, .6, wisp(u, v)) * round);
   }
-  return texture(data, N, N, false, 1, THREE.ClampToEdgeWrapping);
+  return texture(data, N, N, 1, THREE.ClampToEdgeWrapping);
 }
 
 export function bakeWaterfallTextures(renderer: THREE.WebGLRenderer): WaterfallTextures {
   // Test doubles have no capabilities; real renderers report their limit.
   const max = typeof renderer.capabilities?.getMaxAnisotropy === 'function' ? renderer.capabilities.getMaxAnisotropy() : 1;
   const anisotropy = Math.max(1, Math.min(8, max || 1));
-  const maps = { fall: bakeFall(anisotropy), water: bakeWater(anisotropy), ripple: bakeRipple(anisotropy), bed: bakeBed(anisotropy), puff: bakePuff() };
+  const maps = { water: bakeWater(anisotropy), ripple: bakeRipple(anisotropy), puff: bakePuff() };
   return { ...maps, dispose() { Object.values(maps).forEach(map => map.dispose()); } };
 }

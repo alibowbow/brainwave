@@ -58,6 +58,9 @@ export const DEFAULT_POST: PostSettings = {
 export interface VolumeEffect {
   material: THREE.ShaderMaterial;
   update?(time: number, camera: THREE.PerspectiveCamera): void;
+  /** Soft sheets blended into the medium, behind what it already holds. The
+   * target has no depth buffer; their material compares with `tDepth` itself. */
+  veils?: { scene: THREE.Scene; material: THREE.ShaderMaterial };
 }
 
 export const VOLUME_PRELUDE = /* glsl */ `
@@ -535,6 +538,10 @@ export class HdrPipeline {
         setUniform(material, 'uFrame', this.frame);
         this.volume.update?.(time, camera);
         this.pass.render(renderer, material, this.volumeTarget);
+        if (this.volume.veils) {
+          setUniform(this.volume.veils.material, 'tDepth', depth);
+          renderer.render(this.volume.veils.scene, camera);
+        }
         if (this.volumeBlurTarget) {
           const blur = this.volumeBlur.uniforms;
           blur.tSource.value = this.volumeTarget.texture;

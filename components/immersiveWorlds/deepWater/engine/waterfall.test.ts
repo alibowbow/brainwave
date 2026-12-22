@@ -1,6 +1,8 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { createWaterfall, fallSurge } from './waterfall';
+import { LAYERS } from './waterfallStill';
+import { buildGorgeWall, groundHeight, LIP, POOL_Y } from './waterfallTerrain';
 import type { WorldContent } from './types';
 
 describe('waterfall spatial contract', () => {
@@ -118,5 +120,40 @@ describe('waterfall spatial contract', () => {
     expect(world.interact?.(rayTo(-2.8, 4.5), 2)).toBeNull();
     // The factory itself rejects repeated impulses even if a caller omits the host's rate limiter.
     expect(world.interact?.(rayTo(0, -3), 1.1)).toBeNull();
+  });
+
+  it('cuts the river notch into the rim and keeps a deep pool between dry banks', () => {
+    const wall = buildGorgeWall();
+    // Water leaves lower than the stone on either side of it.
+    expect(wall.rimAt(wall.centre)).toBeLessThan(LIP.y + .6);
+    for (const side of [-6, 6]) expect(wall.rimAt(wall.centre + side)).toBeGreaterThan(wall.rimAt(wall.centre) + .8);
+    // Every column inside the frame has somewhere for plants to stand.
+    expect(wall.ledges.length).toBeGreaterThan(200);
+    const field = wall.geometry.attributes.aField;
+    for (let i = 0; i < field.count; i += 97) { expect(field.getX(i)).toBeGreaterThan(0); expect(field.getX(i)).toBeLessThanOrEqual(1); }
+    expect(groundHeight(LIP.x, -19)).toBeLessThan(POOL_Y - 1.5);
+    expect(groundHeight(0, -3)).toBeLessThan(POOL_Y - .3);
+    for (const x of [-13, 13.5]) expect(groundHeight(x, -8)).toBeGreaterThan(POOL_Y + .5);
+  }, 60_000);
+
+  it('shows each eye its own half of the scene and keeps the water in both', () => {
+    const { near, still, view, mirror, shadow } = LAYERS, named = (name: string) => world.scene.getObjectByName(name)!.layers;
+    const seen = (layers: THREE.Layers) => layers.test(world.camera.layers);
+    // The view draws stone from its still picture; the stone itself only sits for that picture.
+    for (const name of ['still-stone', 'gorge-plants', 'gorge-sky']) { expect(named(name).isEnabled(view)).toBe(true); expect(seen(named(name))).toBe(true); expect(named(name).isEnabled(mirror)).toBe(false); }
+    for (const name of ['gorge-wall', 'valley-floor', 'river-stones', 'rim-trunks', 'still-sky']) { expect(named(name).isEnabled(still)).toBe(true); expect(seen(named(name))).toBe(false); }
+    for (const name of ['still-plate', 'mirrored-plants', 'mirrored-sky']) { expect(named(name).isEnabled(mirror)).toBe(true); expect(seen(named(name))).toBe(false); }
+    expect(seen(named('plant-shadows'))).toBe(false); expect(named('plant-shadows').isEnabled(shadow)).toBe(true);
+    // Moving water belongs to every eye that looks at it.
+    for (const name of ['waterfall-curtains', 'waterfall-core']) expect(named(name).isEnabled(0)).toBe(true);
+    expect(world.scene.children.filter(object => object.layers.isEnabled(near)).length).toBeGreaterThan(3);
+  });
+
+  it('shows the billows once in the view, in the marched air or in front of it', () => {
+    const billows = world.scene.getObjectByName('waterfall-mist')!.layers;
+    world.setPostActive?.(true);
+    expect(billows.test(world.camera.layers)).toBe(false); expect(billows.isEnabled(LAYERS.mirror)).toBe(true);
+    world.setPostActive?.(false);
+    expect(billows.test(world.camera.layers)).toBe(true); expect(billows.isEnabled(LAYERS.mirror)).toBe(true);
   });
 });

@@ -262,7 +262,7 @@ void main() {
     over *= sign(over.y);
     float share = dot(off, along) / dot(along, along), gap = dot(off, over) - uLogStart[i].w;
     float ends = smoothstep(-0.12, 0.10, share) * (1.0 - smoothstep(0.90, 1.12, share));
-    float far = smoothstep(0.0, i == 2 ? 0.17 : 0.09, gap + 0.12 * threads + 0.05 * wisps + 0.03);
+    float far = smoothstep(0.0, i == 2 ? 0.17 : 0.09, gap + 0.20 * threads + 0.09 * wisps + 0.04);
     rooted *= mix(1.0, i == 2 ? mix(0.12, 1.0, far) : mix(0.62, 1.0, far), ends * step(-0.03, gap));
   }
   float edge = max(fwidth(body), 0.004);
@@ -327,6 +327,9 @@ void main() {
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
+  // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
+  float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
+  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
   solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 3.6), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
@@ -336,13 +339,13 @@ void main() {
 
 /** Back to front: x, z, seed, half-width, height, brightness. */
 const SHEETS: Array<[number, number, number, number, number, number, number?]> = [
-  [-0.02, -3.88, 0.137, 0.84, 1.88, 0.84],
-  [-0.17, -3.72, 0.421, 0.73, 2.04, 0.84],
-  [0.17, -3.68, 0.733, 0.68, 1.90, 0.90],
-  [0.02, -3.62, 0.287, 0.81, 1.78, 0.98],
+  [-0.03, -3.88, 0.137, 1.00, 1.92, 0.86],
+  [-0.24, -3.72, 0.421, 0.80, 2.04, 0.84],
+  [0.22, -3.68, 0.733, 0.76, 1.92, 0.90],
+  [0.00, -3.62, 0.287, 0.90, 1.80, 0.98],
   // Two lesser fires at its sides, so it stands broad and uneven.
-  [-0.31, -3.78, 0.291, 0.50, 1.22, 0.88],
-  [0.35, -3.76, 0.867, 0.47, 1.10, 0.90],
+  [-0.34, -3.78, 0.291, 0.56, 1.26, 0.88],
+  [0.33, -3.76, 0.867, 0.54, 1.20, 0.90],
   // Tongues that rise from just behind the billets: the great flames have their roots in these.
   [-0.22, -3.69, 0.377, 0.44, 0.74, 0.92, 0.42],
   [0.10, -3.71, 0.569, 0.46, 0.78, 0.92, 0.40],
@@ -659,7 +662,7 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
         p.x += sin(uTime * 1.7 * seed.w + seed.z * 40.0) * 0.10 * life + sin(life * (9.0 + 5.0 * seed.w) + seed.z * 61.0) * 0.055 * life + sin(seed.z * 91.0) * 0.22 * life;
         p.z += cos(uTime * 0.53 + seed.z * 23.0) * 0.04 * life;
         float alight = step(0.74, fract(seed.z * 7.13 + floor(clock) * 0.618));
-        vGlow = alight * smoothstep(0.20, 0.38, life) * 1.6 * pow(max(1.0 - life, 0.0), 1.4);
+        vGlow = alight * smoothstep(0.36, 0.60, life) * 2.0 * pow(max(1.0 - life, 0.0), 1.4);
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         vSize = 14.0; float lean = 0.75 * sin(uTime * 1.3 * seed.w + seed.z * 51.0); vLean = vec2(sin(lean), cos(lean));
         vGlow *= 0.55 + 0.75 * fract(seed.z * 31.7);
@@ -670,7 +673,7 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
       // A hot fleck drawn out along its path, in a small red halo.
       vec2 q = (gl_PointCoord - 0.5) * vSize; q = vec2(q.x * vLean.y + q.y * vLean.x, q.y * vLean.y - q.x * vLean.x);
       float hot = exp(-0.5 * (q.x * q.x / 0.42 + q.y * q.y / 2.6)), halo = exp(-0.5 * dot(q, q) / 4.8);
-      gl_FragColor = vec4((vec3(6.0, 2.3, 0.55) * hot + vec3(3.0, 0.50, 0.05) * 0.16 * halo) * vGlow * 0.80 * (1.0 - smoothstep(0.36, 0.5, length(gl_PointCoord - 0.5))), 1.0);
+      gl_FragColor = vec4((vec3(5.6, 1.75, 0.32) * hot + vec3(3.0, 0.50, 0.05) * 0.16 * halo) * vGlow * 0.80 * (1.0 - smoothstep(0.36, 0.5, length(gl_PointCoord - 0.5))), 1.0);
       #include <tonemapping_fragment>
       #include <colorspace_fragment>
     }`,

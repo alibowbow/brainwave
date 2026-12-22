@@ -133,6 +133,8 @@ export interface ReliefStoneOptions {
   measured?: boolean;
   /** Stretch of the pattern along z on faces that are only ever seen foreshortened (default 1: none). */
   receding?: number;
+  /** GLSL float expression scaling the pattern block by block (above 1: finer), from `vStSeed` and `vStWorld`. */
+  zoom?: string;
   /** GLSL expression, 1 where a flank stands open to the room or the fire, 0 where a neighbour shades it. */
   open?: string;
   /** GLSL that may scale `stTint` (vec3), reading `vStWorld`, `stFace` and `stLarge(p)`, a broad mottling in 0..1. */
@@ -164,7 +166,8 @@ ${o.seeded ? 'flat varying vec4 vStSeed;' : 'const vec4 vStSeed = vec4(0.0, 0.0,
 uniform sampler2D uStoneTile, uStoneWall; uniform vec3 uStoneNear, uStoneFire;
 // xy: slope along the two axes of the plane, z: hollow to crest, w: tone.
 vec4 stTap(vec2 p) {
-  vec2 q = vec2(p.x * vStSeed.z - p.y * vStSeed.w, p.x * vStSeed.w + p.y * vStSeed.z);
+${o.zoom ? `  p *= ${o.zoom};
+` : ''}  vec2 q = vec2(p.x * vStSeed.z - p.y * vStSeed.w, p.x * vStSeed.w + p.y * vStSeed.z);
   vec4 t = texture2D(uStoneTile, q / ${(TILE * (o.scale ?? 1)).toFixed(4)} + vStSeed.xy, -0.5);
   vec2 g = (t.xy * 2.0 - 1.0) * ${SLOPE.toFixed(2)};
   return vec4(g.x * vStSeed.z + g.y * vStSeed.w, -g.x * vStSeed.w + g.y * vStSeed.z, t.zw);
@@ -201,7 +204,7 @@ normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
   float ra = length(a), rb = length(b);
   // Bulbs are many and close: between them they fill the small hollows, and only the form of the stone turns away.
   vec3 stSoft = normalize(mix(stNormal, stFace, 0.22));
-  totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.16 + ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
+  totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.09 + ra + 1.9 * ra * ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
 { float dim = stSky * mix(0.55, 1.0, stSky); material.diffuseColor *= dim; material.diffuseContribution *= dim; material.specularColor *= dim; material.specularF90 *= dim; }`);
     };

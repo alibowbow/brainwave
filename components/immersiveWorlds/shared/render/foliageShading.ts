@@ -179,7 +179,8 @@ ${options.fragmentHeader ?? ''}
 {
   vec2 bwTexel = vMapUv * vec2(textureSize(map, 0));
   vec2 bwDx = dFdx(bwTexel), bwDy = dFdy(bwTexel);
-  float bwMip = max(0.0, 0.5 * log2(max(dot(bwDx, bwDx), dot(bwDy, bwDy))));
+  // log2(0) is undefined (NaN on some GPUs) where the texel footprint vanishes; it would make alpha NaN.
+  float bwMip = max(0.0, 0.5 * log2(max(max(dot(bwDx, bwDx), dot(bwDy, bwDy)), 1e-12)));
   diffuseColor.a *= 1.0 + bwMip * 0.25;
 }
 #endif`);

@@ -1,16 +1,17 @@
 import * as THREE from 'three';
-import { breeze, common, output, stream, type Valley } from './land';
+import { breeze, COUNTRY, output, stream, type Countryside } from './kit';
 
 // The center of each wood ring, and the attachment point of each leaf,
 // carry the same deformation at a fork. The root has zero compliance.
 const vertex = /* glsl */ `
-  ${common}
+  ${COUNTRY}
   ${breeze}
   attribute vec4 joint;
   attribute float shade;
   centroid varying vec2 vUv;
   centroid varying vec3 vWorld;
   centroid varying float vLight;
+  centroid varying vec3 vNormalAt;
   #ifdef LEAVES
     attribute vec2 flutter;
     centroid varying float vGlint;
@@ -39,6 +40,7 @@ const vertex = /* glsl */ `
     push.x += .064*f;
     vec3 d = position-q;
     vLight = shade;
+    vNormalAt = normal;
     #ifdef LEAVES
       // Bending the petiole and twisting the blade run at different rates.
       float beat = flutter.x + 1.15*phase-.47*t;
@@ -56,46 +58,66 @@ const vertex = /* glsl */ `
   }
 `;
 
+export const FOLIAGE = /* glsl */ `
+  /** One texel of a spray: leaf.r is the fold, g the age, b the veins; \`light\` how open to the sky it hangs. */
+  vec3 leafLit(vec3 p, vec3 n, vec3 v, vec4 sampleLeaf, float light, float glint) {
+    // The fold and veins of each leaf tilt it a little off its spray.
+    // Every leaf hangs its own way; its age serves as its dice. Waves rather than
+    // jumps, and calmer where a pixel spans several leaves, or a crown would sparkle.
+    float calm = 1./(1.+sq(fwidth(sampleLeaf.g)*9.)), own = sampleLeaf.g*9.;
+    n = unit(n + (sampleLeaf.r-.62)*vec3(1.1,.9,0.)*(.4+.6*calm) + vec3(sin(own),cos(own*1.7),sin(own*2.3+1.))*.55*calm);
+    float tone = .30+1.05*sampleLeaf.r, open = clamp(light,.06,1.3);
+    vec3 leaf = mix(vec3(.034,.056,.036),vec3(.088,.104,.052),sampleLeaf.g)*tone;
+    // Some of the moon always finds a way through a crown.
+    float moon = mix(.20*open,1.,moonAmong(p+uMoonWay*.22,.0066,fract(dot(p,vec3(.71,.53,.37))))), face = dot(n,uMoonWay);
+    vec3 c = uMoonLight*moon*(leaf*max(face,0.) + leaf*vec3(1.05,1.15,.72)*max(-face,0.)*.85);
+    float glance = max(dot(n,unit(uMoonWay+v)),0.); glance *= glance; glance *= glance; glance *= glance;
+    c += uMoonLight*vec3(.80,.98,.92)*moon*glance*(.07+.15*sat(glint))*tone*tone;
+    c += leaf*skyOn(n)*open*2.3 + vec3(.008,.013,.017)*open*sampleLeaf.b*.5;
+    c += leaf*vec3(.62,.80,.70)*lampsOn(p,n,.45);
+    return c;
+  }
+  vec3 barkLit(vec3 p, vec3 n, vec3 v, vec2 at, float light) {
+    // The longitudinal bark grain follows the sweep even on horizontal limbs.
+    vec2 coord = at*vec2(.49,.122);
+    vec4 relief = texture2D(uField,coord);
+    vec4 split = texture2D(uField,coord*1.74+.16*relief.rg), fine = texture2D(uField,coord*5.3);
+    float ridge = smoothstep(.36,.66,split.g*.72+.28*fine.b);
+    float lichen = smoothstep(.60,.74,relief.r*.48+.28*split.b+.24*relief.g);
+    vec3 side = unit(cross(n,vec3(0.,1.,0.)) + vec3(1e-4));
+    n = unit(n + side*(fine.g-.5)*1.1 + side*(split.g-.5)*.9);
+    vec3 bark = mix(vec3(.020,.016,.013),vec3(.098,.083,.068),ridge)*(.7+.6*fine.r);
+    bark = mix(bark,vec3(.105,.118,.088),lichen*.6);
+    float moon = moonReach(p+uMoonWay*.16,.0022);
+    vec3 c = bark*(uMoonLight*moon*max(dot(n,uMoonWay),0.) + skyOn(n)*(.35+.55*sat(light)) + lampsOn(p,n,.15));
+    float edge = 1.-abs(dot(n,v)); edge *= edge;
+    c += uMoonLight*moon*edge*max(dot(n,uMoonWay)+.25,0.)*.05*ridge;
+    return c;
+  }
+`;
+
 const fragment = /* glsl */ `
-  ${common}
+  ${COUNTRY}
+  ${FOLIAGE}
   centroid varying vec2 vUv;
   centroid varying vec3 vWorld;
   centroid varying float vLight;
+  centroid varying vec3 vNormalAt;
   #ifdef LEAVES
     uniform sampler2D uSpray;
     centroid varying float vGlint;
   #endif
   void main(){
-    vec3 p = vWorld;
+    vec3 p = vWorld, v = unit(cameraPosition-p), n = unit(vNormalAt);
     float coverage = 1.;
     #ifdef LEAVES
       vec4 sampleLeaf = texture2D(uSpray,vUv);
       if(sampleLeaf.a<.27) discard;
       coverage = smoothstep(.25,.64,sampleLeaf.a);
-      float tone = sampleLeaf.r;
-      float sky = tone*tone*clamp(vLight,0.,2.);
-      vec3 c = vec3(.001,.004,.008)+
-        mix(vec3(.014,.089,.049),vec3(.112,.195,.061),sampleLeaf.g)*sky;
-      float sheen = sky*sq(tone)*(.21+1.31*sat(vGlint));
-      c += vec3(.079,.20,.293)*sheen + vec3(.046,.133,.107)*sky*sampleLeaf.b;
-      float transmit = (.13+.96*sky)*(.75+.34*sat(vGlint));
+      vec3 c = leafLit(p,n,v,sampleLeaf,vLight,vGlint);
     #else
-      // The longitudinal bark grain follows the sweep even on horizontal limbs.
-      vec2 coord = vUv*vec2(.49,.122);
-      vec4 relief = texture2D(uField,coord);
-      vec4 split = texture2D(uField,coord*1.74+.16*relief.rg);
-      float ridge = smoothstep(.37,.71,split.g+.3*relief.b-.15);
-      float lichen = smoothstep(.61,.77,relief.r*.48+.28*split.b+.24*relief.g);
-      float grain = .24+.4*relief.g+.77*ridge+.56*split.b-.5*smoothstep(.45,.77,relief.b);
-      // At grazing angles subpixel triangles can overshoot the vertex range.
-      float key = sat(vLight);
-      vec3 c = mix(vec3(.006,.009,.014),vec3(.05,.078,.11),key*key)*grain;
-      c += vec3(.04,.07,.019)*lichen*(key+.18);
-      float transmit = .15+.21*key;
+      vec3 c = barkLit(p,n,v,vUv,vLight);
     #endif
-    float lamp = falloff((p-uLamp)*.56);
-    float windowLight = falloff((p-farmhouse+vec3(1.5,0.,-3.8))*vec3(.39,.7,.73));
-    c += vec3(.98,.39,.094)*transmit*(.53*lamp+.53*windowLight);
     gl_FragColor = vec4(haze(c,p),coverage);
     ${output}
   }
@@ -103,11 +125,13 @@ const fragment = /* glsl */ `
 
 // Four scales on a single mipmapped sheet. Red holds the leaf fold, green
 // the age of the leaf, and blue the edge and central vein.
-function leafTexture() {
+export function leafTexture() {
   const canvas = document.createElement('canvas');
-  const size = 384;
+  const size = 512;
   canvas.width = canvas.height = size * 2;
   const ctx = canvas.getContext('2d')!;
+  // Drawn in units of the first sheet, 384 to a cell.
+  ctx.scale(size / 384, size / 384);
   const random = stream(906);
   function leaf(x: number, y: number, a: number, length: number) {
     const w = length * (0.155 + random() * 0.09);
@@ -144,7 +168,7 @@ function leafTexture() {
     ctx.stroke();
     ctx.restore();
   }
-  function twig(x: number, y: number, a: number, len: number, count: number) {
+  function twig(x: number, y: number, a: number, len: number, count: number, leafSize = 1) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(a);
@@ -158,24 +182,25 @@ function leafTexture() {
     for (let i = 0; i < count; i++) {
       const t = 0.16 + (0.78 * i) / count;
       const angle = (i % 2 ? 1 : -1) * (1.36 - 0.74 * t + random() * 0.31);
-      leaf(bend * t * t, -t * len, angle, len * (0.32 + 0.18 * random() - 0.13 * t));
+      leaf(bend * t * t, -t * len, angle, leafSize * len * (0.32 + 0.18 * random() - 0.13 * t));
     }
-    leaf(bend, -len, bend / len, len * 0.28);
+    leaf(bend, -len, bend / len, len * 0.28 * leafSize);
     ctx.restore();
   }
   leaf(192, 380, 0, 369);
   twig(576, 380, -0.06, 276, 12);
   for (let tile = 0; tile < 2; tile++) {
-    const x = 192 + tile * size;
-    twig(x, 764, 0, 258, 12);
-    for (let j = 0; j < 6; j++) {
-      twig(x, 742 - j * 25, (j % 2 ? -1 : 1) * (1.02 - 0.096 * j + random() * 0.13), 137 + random() * 17, 11);
+    const x = 192 + tile * 384;
+    // Many small leaves on alternating shoots, darkest where they were drawn first.
+    for (let j = 0; j < 11; j++) {
+      twig(x, 748 - j * 20, (j % 2 ? -1 : 1) * (1.16 - 0.075 * j + random() * 0.16), 158 - 5 * Math.abs(j - 5) + random() * 18, 15, 0.62);
     }
+    twig(x, 764, 0, 268, 20, 0.62);
   }
   return new THREE.CanvasTexture(canvas);
 }
 
-export function treeMaterial(uniforms: Valley['uniforms'], leaves: boolean) {
+export function treeMaterial(uniforms: Countryside, leaves: boolean) {
   return new THREE.ShaderMaterial({
     side: THREE.DoubleSide,
     alphaToCoverage: leaves,

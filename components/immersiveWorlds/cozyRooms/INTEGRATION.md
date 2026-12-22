@@ -77,6 +77,6 @@ All meshes, GLSL and CanvasTexture maps are authored for this group. No generate
 - The pictures cost at most `PICTURE_LIMIT` pixels each, whatever the screen.
 - Without float render targets the same meshes fall back to three ordinary lights (`lightPlainly`).
 - Nothing that casts or receives the still light may move. A new moving object needs its own live material.
-- `sleep/plan.ts` holds the room's measurements; `sleep/cloth.ts` drapes the quilt and throw over the mattress and legs, and the result is kept for the life of the page.
+- `sleep/plan.ts` holds the room's measurements; `sleep/cloth.ts` drapes the quilt and throw over the mattress, and the result is kept for the life of the page.
 
 `qa/SLEEP_PREP_CRITERIA.md` lists what the scene is judged on and the latest scores. `qa/sleep-review.mjs [output] [view,view]` takes the pictures and the measurements, including one run with undefined shader maths made visible (`SLEEP_STRICT=1`).

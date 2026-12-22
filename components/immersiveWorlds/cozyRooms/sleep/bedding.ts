@@ -4,17 +4,11 @@ import { BED } from './plan';
 import { clothSurface, drape, linen, wander, type Support } from './cloth';
 import { stillSurface } from './stillRoom';
 
-const COLS = 117, ROWS = 117, WIDTH = 2.66, LENGTH = 3.1, NEAR = 3.06;
+const COLS = 117, ROWS = 117, WIDTH = 2.66, LENGTH = 2.66, NEAR = 3.06;
 /** Side of one sewn box. */
 const BOX = .34;
 
-/** Two legs from the hips toward the foot of the bed, one knee drawn up a little, the feet standing at the end: start, run, thickness and its change. */
-const LIMBS = new Float64Array([
-  -.52, BED.top + .08, 2.75, -.1, .07, -.66, .11, -.03, -.62, BED.top + .15, 2.09, -.05, -.1, -.62, .085, -.03, -.67, BED.top + .05, 1.47, -.05, .16, -.05, .055, -.012,
-  -.22, BED.top + .08, 2.75, .07, .0, -.68, .115, -.03, -.15, BED.top + .08, 2.07, .05, -.03, -.64, .085, -.03, -.1, BED.top + .05, 1.42, .03, .18, -.06, .055, -.012,
-]);
-
-/** Mattress with rounded edges, two legs and a pair of feet: distance to it and the way out. */
+/** Mattress with rounded edges: distance to it and the way out. */
 const under: Support = (x, y, z, out) => {
   const r = .075, cx = (BED.x0 + BED.x1) / 2, hx = (BED.x1 - BED.x0) / 2 - r, cz = (BED.z0 + BED.z1) / 2, hz = (BED.z1 - BED.z0) / 2 - r, cy = BED.top / 2, hy = BED.top / 2 - r;
   const lx = x - cx, ly = y - cy, lz = z - cz, qx = Math.abs(lx) - hx, qy = Math.abs(ly) - hy, qz = Math.abs(lz) - hz;
@@ -25,12 +19,6 @@ const under: Support = (x, y, z, out) => {
   } else {
     const a = Math.max(qx, 0), b = Math.max(qy, 0), c = Math.max(qz, 0), n = Math.sqrt(a * a + b * b + c * c);
     d = n - r; out[0] = a / n * Math.sign(lx); out[1] = b / n * Math.sign(ly); out[2] = c / n * Math.sign(lz);
-  }
-  if (y > BED.top - .1 && z > 1.1) for (let i = 0; i < LIMBS.length; i += 8) {
-    const ox = LIMBS[i], oy = LIMBS[i + 1], oz = LIMBS[i + 2], dx = LIMBS[i + 3], dy = LIMBS[i + 4], dz = LIMBS[i + 5];
-    const t = Math.max(0, Math.min(1, ((x - ox) * dx + (y - oy) * dy + (z - oz) * dz) / (dx * dx + dy * dy + dz * dz)));
-    const px = x - ox - dx * t, py = y - oy - dy * t, pz = z - oz - dz * t, n = Math.sqrt(px * px + py * py + pz * pz) + 1e-9, e = n - LIMBS[i + 6] - LIMBS[i + 7] * t;
-    if (e < d) { d = e; out[0] = px / n; out[1] = py / n; out[2] = pz / n; }
   }
   if (y < .012 && y < d) { d = y; out[0] = out[2] = 0; out[1] = 1; }
   return d;
@@ -44,9 +32,9 @@ function fall() {
   // Every other point first, for the fall itself; then all of them, for the finer folds.
   const half = (COLS + 1) / 2, rough = drape({ ...cloth, cols: half, rows: half, steps: 100,
     start(u, v, out) {
-      // Across runs toward -x so the sheet's own front faces up. Gathered lengthwise and pushed about, as a bed someone has just climbed into.
+      // Across runs toward -x so the sheet's own front faces up. Smoothed out flat, with only the little slack a made bed has.
       const x = (.5 - u) * WIDTH, z = v * LENGTH, wide = wander(x * 1.3, z * 1.3, 1.3), deep = wander(x * 1.3, z * 1.3, 8.1);
-      out.set(-.36 + x * .91 + wide * .13, BED.top + .36 + wander(x * 2.4, z * 2.4, 4.4) * .14, NEAR - z * .82 + deep * .16);
+      out.set(-.36 + x * .995 + wide * .008, BED.top + .06 + wander(x * 2.4, z * 2.4, 4.4) * .01, NEAR - z * .995 + deep * .008);
     },
   });
   return fallen = drape({ ...cloth, cols: COLS, rows: ROWS, steps: 36,
@@ -87,7 +75,7 @@ lnColour *= 1.0 - 0.14 * smoothstep(0.004, 0.0, qtD);`,
     return (at(i, j) * (1 - s) + at(i + 1, j) * s) * (1 - t) + (at(i, j + 1) * (1 - s) + at(i + 1, j + 1) * s) * t;
   };
   for (let j = 0; j < rows; j++) for (let i = 0; i < cols; i++) {
-    const u = i / (cols - 1), v = j / (rows - 1), x = (u - .5) * wide, z = 1.52 + v * deep + x * .075 + .035 * wander(x * 1.6, v, 3) + (v - .5) * .05 * wander(x * 3, 2, 6);
+    const u = i / (cols - 1), v = j / (rows - 1), x = (u - .5) * wide, z = 1.27 + v * deep + x * .075 + .035 * wander(x * 1.6, v, 3) + (v - .5) * .05 * wander(x * 3, 2, 6);
     for (let c = 0; c < 3; c++) lay[(j * cols + i) * 3 + c] = sample((x / WIDTH + .5) * (COLS - 1), z / LENGTH * (ROWS - 1), c);
   }
   const knit = applyFabricSurface(new THREE.MeshStandardMaterial({ color: '#ab937a', roughness: .96, side: THREE.DoubleSide }), { key: 'sleep-throw', weave: 'knit', threads: [38, 45], heather: .7, threadContrast: .32, fuzz: 1, depth: .0034 });

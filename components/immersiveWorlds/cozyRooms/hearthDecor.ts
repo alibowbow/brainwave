@@ -178,14 +178,14 @@ export function createEveningPane(width: number, height: number, time: { value: 
         sky += vec3(0.8, 0.9, 1.0) * star * (0.8 + 0.2 * sin(uTime * 0.7 + r * 90.0)) * 1.4;
         vec3 color = sky;
         // Ridges recede into mist; snow lies along the boughs of the nearer trees.
-        vec3 stand = pines(p, 34.0, 0.112, 3.0, 0.08);
+        vec3 stand = pines(p, 58.0, 0.118, 3.0, 0.10);
         color = mix(color, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
         color = mix(color, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((p.y - 0.105) * 14.0, 2.0)));
-        stand = pines(p + vec2(0.13, 0.0), 19.0, 0.092, 8.0, 0.030);
+        stand = pines(p + vec2(0.13, 0.0), 33.0, 0.098, 8.0, 0.040);
         color = mix(color, mix(vec3(0.052, 0.088, 0.162), vec3(0.180, 0.238, 0.350), stand.y * 0.85), stand.x * 0.90);
         color = mix(color, vec3(0.150, 0.205, 0.315), stand.z);
         color = mix(color, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((p.y - 0.080) * 22.0, 2.0)));
-        stand = pines(p + vec2(0.405, 0.0), 11.0, 0.062, 21.0, 0.010);
+        stand = pines(p + vec2(0.405, 0.0), 20.0, 0.064, 21.0, 0.014);
         color = mix(color, mix(vec3(0.028, 0.049, 0.092), vec3(0.190, 0.248, 0.362), stand.y), stand.x * 0.95);
         color = mix(color, vec3(0.225, 0.285, 0.400) * (0.86 + 0.28 * n1(p.x * 9.0 + 4.0)), stand.z);
         // A few flakes drifting down, near and far.
@@ -244,6 +244,8 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
 /** Where a tied-back curtain is held, as a share of its drop. */
 export const CURTAIN_TIE = 0.6;
 export const CURTAIN_PLEATS = 5;
+/** How far a fold stands forward, by its height on the drop. */
+export const CURTAIN_DEPTH = (drop: number) => 0.0115 + 0.0105 * drop;
 
 /** Curtain drawn to its outer edge (-1 left, 1 right) and held there by a tie: deep, uneven folds. */
 export function curtainSurface(x0: number, x1: number, top: number, bottom: number, z: number, seed: number, outer: -1 | 1) {
@@ -251,14 +253,14 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const drop = 1 - v, away = drop - CURTAIN_TIE;
     const held = Math.exp(-((away / (away < 0 ? 0.26 : 0.20)) ** 2)), width = 1 - 0.56 * held;
     // Gathers differ in width and depth, drift as they fall, and some die out on the way.
-    const run = u + (0.135 * noise3(u * 4, seed, 3) + 0.060 * noise3(u * 2.5, v * 1.8, seed)) * Math.min(1, drop * 5);
+    const run = u + (0.190 * noise3(u * 3.4, seed, 3) + 0.075 * noise3(u * 2.5, v * 1.8, seed)) * Math.min(1, drop * 5);
     const deep = (0.80 + 0.45 * noise3(run * 5, v * 0.9, seed + 2) * Math.min(1, drop * 5)) * (1 - 0.62 * held);
     const wave = -Math.cos(run * CURTAIN_PLEATS * Math.PI * 2), pinch = Math.exp(-((drop / 0.05) ** 2)); // pleats are pinched at the heading
     const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch)) * deep * (1 - 0.35 * pinch);
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.013 * folds + 0.016 * noise3(u * 3.2, seed, 9)), z + folds * (0.0080 + 0.0058 * drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.013 * folds + 0.016 * noise3(u * 3.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

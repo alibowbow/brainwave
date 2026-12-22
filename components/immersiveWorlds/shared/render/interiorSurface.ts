@@ -193,6 +193,8 @@ export interface GlazeOptions {
   glow?: string;
   /** Extra GLSL after the material is set up, scaling `material.diffuseContribution` where no shadow map reaches. */
   shade?: string;
+  /** How far the pooled colour takes over (0..1). */
+  flow?: number;
   /** Uniforms that `shade` or `glow` read, and their GLSL declarations. */
   uniforms?: Record<string, { value: unknown }>;
   header?: string;
@@ -200,7 +202,7 @@ export interface GlazeOptions {
 
 /** Fired stoneware glaze: speckles, pooled depth and a glassy clearcoat. */
 export function createGlazeMaterial(color: THREE.ColorRepresentation, options: GlazeOptions, params: THREE.MeshPhysicalMaterialParameters = {}) {
-  const o = { speckle: 0.5, pool: color, scale: 1, ...options };
+  const o = { speckle: 0.5, pool: color, scale: 1, flow: 0.55, ...options };
   const material = new THREE.MeshPhysicalMaterial({ color, roughness: 0.32, metalness: 0, clearcoat: 0.8, clearcoatRoughness: 0.12, ...params });
   return patchSurface(material, {
     key: `glaze|${o.key}`,
@@ -210,7 +212,7 @@ export function createGlazeMaterial(color: THREE.ColorRepresentation, options: G
 vec3 glP = vSurface * ${glslFloat(o.scale)};
 float glFlow = bwFbm3(vec3(glP.x * 9.0, glP.y * 3.0, glP.z * 9.0));
 float glSpeck = ${o.speckle > 0 ? `step(0.86 - 0.12 * ${glslFloat(o.speckle)}, bwValue(glP * 160.0)) * bwResolve(length(fwidth(glP)) * 160.0)` : '0.0'};
-vec3 glColor = mix(diffuseColor.rgb, ${glslVec3(o.pool)}, smoothstep(-0.2, 0.5, glFlow) * 0.55);
+vec3 glColor = mix(diffuseColor.rgb, ${glslVec3(o.pool)}, smoothstep(-0.2, 0.5, glFlow) * ${glslFloat(o.flow)});
 glColor *= 0.94 + 0.08 * bwNoise(glP * 40.0);
 glColor = mix(glColor, glColor * 0.32, glSpeck);
 diffuseColor.rgb = glColor;`,

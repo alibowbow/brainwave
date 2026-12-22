@@ -46,7 +46,7 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
     // More of them where the garland bends over the ends of the beam.
     const even = (i + random() * 0.8) / sprigs, t = even - 0.056 * Math.sin(even * Math.PI * 2), root = path.getPointAt(Math.min(1, t)), along = path.getTangentAt(Math.min(1, t));
     const lay = random() < 0.5 ? 1 : -1;
-    const direction = along.clone().multiplyScalar(lay * (0.6 + random() * 0.5)).add(new THREE.Vector3((random() - 0.5) * 0.5, (random() - 0.42) * 0.85, 0.15 + random() * 0.55)).normalize();
+    const direction = along.clone().multiplyScalar(lay * (0.6 + random() * 0.5)).add(new THREE.Vector3((random() - 0.5) * 0.5, (random() - 0.44) * 0.72, 0.15 + random() * 0.55)).normalize();
     const length = (0.11 + random() * 0.10) * fullness, twig = 22;
     const c = greens[Math.floor(random() * greens.length)].clone().multiplyScalar(0.8 + random() * 0.45);
     const tip = root.clone().addScaledVector(direction, length); tip.y -= length * 0.16;
@@ -257,13 +257,13 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
         for (int i = 0; i < 2; i++) {
           float k = float(i), up = p.y;
           float drift = (texture(uNoise, vec3(0.2 + k * 0.31, up * 0.30 - t * 0.045, t * 0.012 + k * 0.17)).r - 0.5) * 1.05 * up
-            + 0.115 * sin(up * (6.4 + 1.1 * k) - t * (0.46 + 0.05 * k) + k * 1.5) * smoothstep(0.0, 0.5, up);
-          float off = p.x - (k - 0.5) * 0.11 * (1.0 - 0.45 * up) - drift, wide = 0.042 + 0.150 * up;
+            + 0.150 * sin(up * (6.4 + 1.1 * k) - t * (0.46 + 0.05 * k) + k * 1.5) * smoothstep(0.0, 0.5, up);
+          float off = p.x - (k - 0.5) * 0.075 * (1.0 - 0.3 * up) - drift, wide = 0.056 + 0.175 * up;
           float dense = texture(uNoise, vec3(off * 0.6 + k * 0.37, up * 0.36 - t * 0.066, 0.3 + t * 0.01)).g;
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
           a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
-        a *= 0.80 * smoothstep(0.5, 0.36, abs(p.x));
+        a *= 0.66 * smoothstep(0.5, 0.36, abs(p.x));
         gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

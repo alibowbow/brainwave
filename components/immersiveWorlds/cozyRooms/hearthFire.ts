@@ -113,14 +113,15 @@ vec3 emberGlow(float t) {
 }
 // Charcoal shrinks into blocks: cracks across the grain, checks along it.
 // x: distance to the nearest gap (0 in the gap), y: the block's own tone.
+bool onEnd = false; // set where a billet is seen end on: its blocks lie across the face there
 vec2 blocks(vec3 p, float along, float around) {
-  vec2 q = vec2(p.x * along, atan(p.z, p.y) / 6.2831853 * around);
+  vec2 q = onEnd ? p.yz * around * 1.7 : vec2(p.x * along, atan(p.z, p.y) / 6.2831853 * around);
   q += 0.75 * vec2(bwNoise(p * 8.0), bwNoise(p * 8.0 + 7.0)) + 0.16 * vec2(bwNoise(p * 47.0), bwNoise(p * 47.0 + 3.0));
   vec2 c = floor(q), f = q - c, near = vec2(9.0);
   float tone = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 o = vec2(float(i), float(j)), k = c + o;
-    k.y = mod(k.y, around);
+    if (!onEnd) k.y = mod(k.y, around);
     vec3 h = fract(sin(vec3(dot(k, vec2(127.1, 311.7)), dot(k, vec2(269.5, 183.3)), dot(k, vec2(419.2, 371.9)))) * 43758.5453);
     vec2 d = o + 0.5 + (h.xy - 0.5) * 0.82 - f;
     float e = dot(d, d);
@@ -322,7 +323,8 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   // One at the far end of that billet, so the fire has no side to it.
   [-0.31, -3.345, 0.257, 0.32, 0.62, 0.82, 0.34],
   // A low row along its upper edge, where the great flames behind would end in a straight line.
-  [-0.12, -3.375, 0.671, 0.56, 0.46, 0.84, 0.43],
+  [-0.25, -3.375, 0.671, 0.27, 0.40, 0.80, 0.43],
+  [-0.03, -3.372, 0.377, 0.30, 0.52, 0.84, 0.43],
 ];
 
 function flameSheets() {
@@ -365,7 +367,7 @@ float barkFissures(vec3 p) {
   return 0.62 * a * a + 0.38 * mix(0.6, b * b, fissureSeen);
 }`,
     color: `
-vec3 fwP = vSurface;
+vec3 fwP = vSurface; onEnd = vKind.y > 0.5;
 fibreSeen = bwResolve(length(fwidth(fwP)) * 110.0); fissureSeen = bwResolve(length(fwidth(fwP)) * 80.0); // fibres finer than the pixels would break into dashes
 float fwEnd = vKind.y, fwRadius = length(fwP.yz);
 // Three woods in one billet: grey-brown bark, pale split grain, ringed sawn ends.
@@ -383,12 +385,12 @@ fwColor = mix(vec3(0.215, 0.130, 0.074) * (0.78 + 0.42 * fwFibre + 0.16 * bwNois
 fwColor = mix(fwColor, vec3(0.115, 0.076, 0.050) * (0.46 + 0.62 * fwRing), fwEnd);
 // The two lower billets show the saw's clean face, checked from the pith and paler toward the bark.
 float fwSawn = fwEnd * step(fwP.x, 4.2), fwRim = fwRadius / 0.108 + 0.10 * bwNoise(fwP * 26.0), fwTurn = atan(fwP.z, fwP.y);
-float fwYears = 0.5 + 0.5 * sin((length(fwP.yz - vec2(0.012, -0.008)) + 0.0035 * bwNoise(fwP * 30.0)) * 620.0);
+float fwYears = 0.5 + 0.5 * sin((length(fwP.yz - vec2(0.012, -0.008)) + 0.0045 * bwNoise(fwP * 30.0)) * 480.0);
 // Hair checks run out from the pith, a few long and the rest short.
 float fwSpoke = fwTurn * 0.637 + 0.16 * bwNoise(fwP * 34.0), fwRay = floor(fwSpoke), fwOff = abs(fract(fwSpoke) - 0.5 - 0.5 * (bwHash1(vec3(fwRay, floor(fwP.x), 3.0)) - 0.5)) / 0.637 * fwRadius;
 float fwLong = 0.16 + 0.70 * bwHash1(vec3(fwRay, floor(fwP.x), 8.0)), fwFine = length(fwidth(fwP)) * 0.6;
 float fwCheck = fwEnd * (1.0 - smoothstep(0.0006, 0.0022 + fwFine, fwOff)) * smoothstep(0.02, 0.10, fwRim) * smoothstep(fwLong + 0.10, fwLong, fwRim);
-fwColor = mix(fwColor, mix(vec3(0.074, 0.058, 0.048), vec3(0.150, 0.116, 0.094), smoothstep(0.10, 0.70, fwRim + 0.18 * bwNoise(fwP * 18.0))) * mix(0.88, 0.52 + 0.56 * fwYears, bwResolve(length(fwidth(fwP)) * 100.0)) * (0.88 + 0.3 * bwNoise(fwP * 60.0) + 0.24 * bwFbm3(fwP * 12.0)) * (1.0 - 0.40 * fwCheck), fwSawn);
+fwColor = mix(fwColor, mix(vec3(0.074, 0.058, 0.048), vec3(0.150, 0.116, 0.094), smoothstep(0.10, 0.70, fwRim + 0.18 * bwNoise(fwP * 18.0))) * mix(0.88, 0.52 + 0.56 * fwYears, bwResolve(length(fwidth(fwP)) * 78.0)) * (0.88 + 0.3 * bwNoise(fwP * 60.0) + 0.24 * bwFbm3(fwP * 12.0)) * (1.0 - 0.40 * fwCheck), fwSawn);
 // Where it meets the coals and the flames it is charcoal, then a skin of ash.
 float fwLow = 1.0 - smoothstep(0.20, 0.44, vSurfaceWorld.y + 0.05 * bwNoise(vSurfaceWorld * 8.0));
 float fwReach = abs(vSurfaceWorld.x) + 0.14 * bwFbm3(vSurfaceWorld * 5.0);
@@ -408,7 +410,7 @@ vec3 fwBlock = charBlocks(fwP);
 float fwBlur = length(fwidth(fwP)) * 14.0, fwCrackSeen = 0.17 / (0.17 + fwBlur);
 float fwCrack = (1.0 - smoothstep(0.02, 0.17 + fwBlur, fwBlock.x)) * fwCrackSeen;
 float fwTone = bwNoise(BW_ROT * fwP * 19.0);
-vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone);
+vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone) * mix(1.0, 0.45 + 2.6 * fwYears, fwSawn * bwResolve(length(fwidth(fwP)) * 78.0));
 float fwAsh = smoothstep(0.05, 0.55, bwFbm3(vSurfaceWorld * 15.0) + 0.34 * vSurfaceNormal.y) * fwChar;
 fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.07 + mix(0.20, 0.78, step(5.4, fwP.x)) * smoothstep(0.10, 0.90, vSurfaceNormal.y) * smoothstep(0.08, 0.42, dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld))) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
 fwColor = mix(fwColor, fwCoal * (1.0 - 0.6 * fwCrack), fwChar);
@@ -583,7 +585,7 @@ clHeat *= 1.0 - 0.82 * clSunk * smoothstep(0.45, 0.80, clReach);
 clHeat *= mix(mix(1.0, 0.34, clAsh) * (1.0 - 0.42 * smoothstep(0.35, 0.95, clUp)) * mix(1.42, 0.66, smoothstep(0.05, 0.60, clLump.y)), mix(1.12, 0.30, smoothstep(-0.10, 0.62, clUp + 0.35 * clPatch)), 0.80 * clCaught) * (0.94 + 0.34 * clPatch);`,
     relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0012, clInBed) + bwNoise(p * 31.0) * 0.0015 - crust * crust * crust * 0.0012 * (1.0 - clInBed);',
     // Ash round the bed takes the colour of the coals beside it.
-    emissive: 'totalEmissiveRadiance = emberGlow(clHeat * 1.16) * 1.8 + vec3(0.52, 0.128, 0.010) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.76, 0.0) * 5.4) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
+    emissive: 'float clHot = max(clHeat, 0.0) * 1.16; clHot *= pow(1.0 + clHot * clHot * clHot, -0.3333); totalEmissiveRadiance = emberGlow(clHot) * mix(1.75, 2.1, clBed) + vec3(0.52, 0.128, 0.010) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.76, 0.0) * 5.4) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
     lights: FLAME_FACING.replace('SHEEN', '0.16').replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),
   });
   const coals = new THREE.Mesh(mergeGeometries(pieces, false)!, coalMaterial);

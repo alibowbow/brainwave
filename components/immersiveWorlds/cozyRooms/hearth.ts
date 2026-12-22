@@ -852,7 +852,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
       if (r > best.r) best = { x, y, r };
     }
     if (best.r < 0.017) break;
-    stack.push(best);
+    stack.push({ ...best, r: best.r * 0.90 });
   }
   // Rounds, each just touching the next; some of the thick ones are split and laid back together.
   stack.flatMap((log, row) => log.r > 0.078 && bell(row * 4.7) < 0.2 ? [{ ...log, row, half: 1 }, { ...log, row, half: -1 }] : [{ ...log, row, half: 0 }]).forEach(({ x: lx, y: ly, r, row, half }) => {
@@ -884,7 +884,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   add(place(new THREE.BoxGeometry(2.03, 0.86, 0.02), -3.115, 0.48, -3.97), beam, false); // dark boards behind the stack
   // Low iron rack holding the stack.
   for (const x of [-3.82, -2.08]) for (const z of [-3.88, -3.46]) add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.1, 8), x, 0.55, z), iron);
-  for (const z of [-3.88, -3.46]) add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.74, 8), -2.95, 0.06, z, 0, 0, Math.PI / 2), iron);
+  for (const z of [-3.88, -3.46]) add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.74, 8), -2.95, 0.050, z, 0, 0, Math.PI / 2), iron);
 
   // Fire tools on a stand against the left pier.
   const toolsX = -1.74, toolsZ = -2.9;
@@ -983,7 +983,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     for (let i = 0; i < facing.count; i++) {
       const drop = (2.917 - hp.getY(i)) / 1.757, deep = CURTAIN_DEPTH(drop), proud = THREE.MathUtils.smoothstep(hp.getZ(i) + 3.82, -1.05 * deep, 0.95 * deep);
       const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = (0.34 + 0.82 * proud) * (1 - 0.34 * Math.exp(-(((drop - 0.945) / 0.006) ** 2)));
-      dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)], i * 3);
+      dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)].map(c => c * (i < 2 * 97 * 49 ? 1 : 0.55)), i * 3); // the hem's own edge stays quiet
     }
     hung.setAttribute('color', new THREE.BufferAttribute(dye, 3));
     add(hung, curtain);
@@ -1011,7 +1011,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   const plateGlaze = dish('hearth-plate', '#f0e0bd', '#dcc79e'), plateBlue = dish('hearth-plate-blue', '#6486a0', '#3a5268'), plateGreen = dish('hearth-plate-green', '#6c8272', '#40524a');
   const railGlazes = [plateGlaze, plateBlue, plateGlaze, plateGreen], bandGlazes = [plateBlue, plateGlaze, plateGreen, plateGlaze];
   [[-3.75, 0.135], [-3.45, 0.150], [-3.14, 0.138], [-2.88, 0.112]].forEach(([x, r], i) => {
-    const stand = (g: THREE.BufferGeometry) => place(g, x, railY + 0.017 + r * 0.985, -3.935, Math.PI / 2 - 0.17, 0, 0);
+    const stand = (g: THREE.BufferGeometry) => place(g, x, railY + 0.029 + r * 0.985, -3.935, Math.PI / 2 - 0.17, 0, 0);
     add(stand(plate(r)), railGlazes[i]);
     // The lip is dipped in the second glaze.
     add(stand(thrown([[r * 0.99, 0.0470], [r * 1.008, 0.0525], [r * 0.97, 0.0562], [r * 0.90, 0.0492], [r * 0.835, 0.0405]], 72)), bandGlazes[i], false);
@@ -1095,7 +1095,7 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
   const cupProfile = [[0.060, 0], [0.069, 0.001], [0.078, 0.005], [0.0855, 0.012], [0.0905, 0.021], [0.0935, 0.032], [0.0955, 0.05], [0.0975, 0.08], [0.1, 0.11], [0.1022, 0.126], [0.1032, 0.1318], ...Array.from({ length: 11 }, (_, i) => { const a = i / 10 * Math.PI; return [0.0988 + 0.0046 * Math.cos(a), 0.1342 + 0.0046 * Math.sin(a)]; }), [0.0940, 0.1310], [0.0932, 0.122], [0.092, 0.1], [0.09, 0.05], [0.08, 0.03], [0, 0.026]].map(([r, h]) => new THREE.Vector2(r, h));
   const saucer = new THREE.Mesh(new THREE.LatheGeometry([[0, 0], [0.1, 0], [0.118, 0.001], [0.137, 0.007], [0.153, 0.0145], [0.1635, 0.0205], [0.1655, 0.0232], [0.1640, 0.0255], [0.1605, 0.0258], [0.15, 0.0225], [0.135, 0.0175], [0.118, 0.0135], [0.1, 0.012], [0, 0.012]].map(([r, h]) => new THREE.Vector2(r, h)), 120), saucerGlaze);
   { const p = saucer.geometry.attributes.position, shade = new Float32Array(p.count * 3);
-    for (let i = 0; i < p.count; i++) shade.fill(0.26 + 0.74 * THREE.MathUtils.smoothstep(Math.hypot(p.getX(i), p.getZ(i)), 0.066, 0.150), i * 3, i * 3 + 3);
+    for (let i = 0; i < p.count; i++) shade.fill(0.14 + 0.86 * THREE.MathUtils.smoothstep(Math.hypot(p.getX(i), p.getZ(i)), 0.092, 0.150), i * 3, i * 3 + 3);
     saucer.geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3)); }
   saucer.position.set(-0.16, 0.655, -0.2); table.add(saucer);
   const cupBody = new THREE.LatheGeometry(cupProfile, 144);
@@ -1165,7 +1165,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   readingLamp.shadow.autoUpdate = false; readingLamp.shadow.needsUpdate = true;
   scene.add(readingLamp, readingLamp.target);
   // Candles and bulbs together: a low, raking glow that finds the relief of the stone.
-  for (const x of [-0.98, 0.92]) { const glow = new THREE.PointLight('#ffc48a', 0.92, 0, 2); glow.position.set(x, 2.96, -2.72); scene.add(glow); }
+  for (const x of [-0.98, 0.92]) { const glow = new THREE.PointLight('#ffc48a', 0.80, 0, 2); glow.position.set(x, 2.96, -2.72); scene.add(glow); }
 
   batchStatic(scene);
 
@@ -1174,7 +1174,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   const fireOpening = { centre: new THREE.Vector3(0, 1.0, BREAST.front + 0.02), right: new THREE.Vector3(OPENING.rx, 0, 0), up: new THREE.Vector3(0, 1.0, 0) };
   // Evergreen along the mantel, spilling a little over both ends, with lights woven in.
   const swag = new THREE.CatmullRomCurve3([[-2.06, 2.43, -2.84], [-2.05, 2.7, -2.86], [-1.88, 2.8, -2.95], [-1.2, 2.775, -2.93], [-0.5, 2.8, -2.95], [0.25, 2.775, -2.93], [0.95, 2.8, -2.95], [1.6, 2.775, -2.93], [1.93, 2.8, -2.95], [2.07, 2.71, -2.93], [2.10, 2.47, -2.96]].map(p => new THREE.Vector3(...p)));
-  const garland = createGarland(random, swag, 420, 1.22);
+  const garland = createGarland(random, swag, 380, 1.22);
   const needles = new THREE.Mesh(garland.needles, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }));
   const cones = new THREE.Mesh(garland.props, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.62 }));
   needles.receiveShadow = cones.receiveShadow = true; needles.name = 'hearth-garland'; scene.add(needles, cones);

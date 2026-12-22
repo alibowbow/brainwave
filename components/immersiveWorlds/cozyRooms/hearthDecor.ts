@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { noise3 } from '../shared/render/noise';
+import { taperedTube } from './geometry';
 
 /*
  * What dresses the hearth room: an evergreen garland with small lights woven
@@ -24,16 +25,18 @@ const tinted = (geometry: THREE.BufferGeometry, color: THREE.Color) => {
 export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, sprigs: number, fullness = 1) {
   const position: number[] = [], normal: number[] = [], color: number[] = [];
   const extras: THREE.BufferGeometry[] = [];
-  const up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), side = new THREE.Vector3(), n = new THREE.Vector3();
+  const up = new THREE.Vector3(0, 1, 0), a = new THREE.Vector3(), side = new THREE.Vector3(), n = new THREE.Vector3(), soft = new THREE.Vector3(0, 0.5, 0.87);
   const needle = (base: THREE.Vector3, tip: THREE.Vector3, width: number, c: THREE.Color) => {
     a.subVectors(tip, base).normalize();
     side.crossVectors(a, up).normalize();
     if (side.lengthSq() < 0.5) side.set(1, 0, 0);
     side.applyAxisAngle(a, random() * Math.PI);
     n.crossVectors(side, a).normalize();
+    if (n.z < 0) { n.negate(); side.negate(); }
+    n.lerp(soft, 0.5).normalize(); // a sprig is shaded as a tuft, not blade by blade
     const mid = base.clone().lerp(tip, 0.45);
     const l = mid.clone().addScaledVector(side, -width), r = mid.clone().addScaledVector(side, width);
-    for (const [p, gain] of [[base, 0.45], [r, 0.9], [l, 0.9], [l, 0.9], [r, 0.9], [tip, 1.25]] as const) {
+    for (const [p, gain] of [[base, 0.50], [r, 0.9], [l, 0.9], [l, 0.9], [r, 0.9], [tip, 1.12]] as const) {
       position.push(p.x, p.y, p.z); normal.push(n.x, n.y, n.z); color.push(c.r * gain, c.g * gain, c.b * gain);
     }
   };
@@ -43,7 +46,7 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
     const t = (i + random() * 0.8) / sprigs, root = path.getPointAt(Math.min(1, t)), along = path.getTangentAt(Math.min(1, t));
     const lay = random() < 0.5 ? 1 : -1;
     const direction = along.clone().multiplyScalar(lay * (0.6 + random() * 0.5)).add(new THREE.Vector3((random() - 0.5) * 0.5, (random() - 0.42) * 0.85, 0.15 + random() * 0.55)).normalize();
-    const length = (0.11 + random() * 0.10) * fullness, twig = 26;
+    const length = (0.11 + random() * 0.10) * fullness, twig = 22;
     const c = greens[Math.floor(random() * greens.length)].clone().multiplyScalar(0.8 + random() * 0.45);
     const tip = root.clone().addScaledVector(direction, length); tip.y -= length * 0.16;
     needle(root, tip, 0.0022, bark);
@@ -52,9 +55,13 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
       const spin = k * 2.4 + random() * 0.6;
       const out = new THREE.Vector3(Math.cos(spin), Math.sin(spin) * 0.8 + 0.12, Math.sin(spin * 0.7)).cross(direction).normalize();
       const reach = (0.026 + random() * 0.012) * fullness * (1 - 0.35 * f);
-      needle(at, at.clone().addScaledVector(out, reach).addScaledVector(direction, reach * 0.85), 0.0023, c);
+      needle(at, at.clone().addScaledVector(out, reach).addScaledVector(direction, reach * 0.85), 0.0034, c);
     }
   }
+  // The thick of it: shadowed foliage that no single needle can be told from.
+  const heart = taperedTube(path.getPoints(90), t => 0.036 * fullness * Math.sqrt(Math.min(1, t / 0.05, (1 - t) / 0.05)) * (1 + 0.45 * noise3(t * 60, 1.7, 4.2)), 260, 10);
+  { const p = heart.attributes.position; for (let i = 0; i < p.count; i++) { const swell = 0.010 * noise3(p.getX(i) * 46, p.getY(i) * 46, p.getZ(i) * 46); p.setXYZ(i, p.getX(i), p.getY(i) + swell, p.getZ(i) + swell); } heart.computeVertexNormals(); }
+  extras.push(tinted(heart, new THREE.Color('#1d2a17')));
   // Pine cones: overlapping scales spiralling around a core.
   const cone = (at: THREE.Vector3, size: number) => {
     const turn = new THREE.Matrix4().makeRotationFromEuler(new THREE.Euler(0.25 + random() * 0.4, random() * 3, (random() < 0.5 ? -1 : 1) * (0.95 + random() * 0.45), 'ZXY'));

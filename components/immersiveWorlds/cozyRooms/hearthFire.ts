@@ -233,7 +233,7 @@ void main() {
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
   // Small flames neither match in height nor keep in step.
-  top *= mix(1.0, 0.38 + 0.70 * smoothstep(-0.40, 0.50, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
+  top *= mix(1.0, 0.26 + 0.92 * smoothstep(-0.36, 0.48, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
   top *= mix(1.0, 0.34 + 0.92 * pow(ridge(mid(vec3(x * 1.9 + seed * 9.0, p.y * 0.35 - t * 0.09, seed + 0.2))), 3.5), lick);
   top = max(top, lick * reach * (0.20 + 0.10 * broad(vec3(x * 1.1 + seed * 3.0, t * 0.05, seed + 0.45)))); // joined at the foot
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
@@ -341,6 +341,7 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [-0.22, -3.69, 0.377, 0.44, 0.74, 0.92, 0.42],
   [0.10, -3.71, 0.569, 0.46, 0.78, 0.92, 0.40],
   [0.14, -3.51, 0.713, 0.27, 0.52, 0.84, 0.43],
+  [0.02, -3.42, 0.449, 0.25, 0.56, 0.86, 0.46],
   // Licks that come round the front of the billets.
   // In the hollow of the stack, and climbing out of it round the billet across.
   [0.02, -3.66, 0.353, 0.36, 0.70, 0.86],

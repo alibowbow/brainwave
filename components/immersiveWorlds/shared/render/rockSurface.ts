@@ -141,8 +141,8 @@ ${options.pitted ? `float rockPixel = sqrt(length(dFdx(rockP)) * length(dFdy(roc
 float rockHollow = 0.22 * smoothstep(0.10, -0.60, bwFbm3(rockP * 7.0)) + 0.62 * smoothstep(0.10, -0.60, 0.60 * bwNoise(rockP * 29.0) + 0.55 * bwNoise(BW_ROT * rockP * 53.0 + 3.0) * bwResolve(rockPixel * 53.0)) * bwResolve(rockPixel * 29.0) + 0.35 * bwNoise(rockP * 6.0 + 9.0);
 rockColor *= 1.0 - ${f(options.pitted)} * clamp(rockHollow, -0.3, 1.0);
 ` : ''}${options.chips ? `vec3 chipAt = rockW * vec3(1.0, 1.0, ${f(options.chipDepth ?? 0.3)});
-float chipSeen = bwResolve(length(dFdx(vRockWorld)) * 62.0);
-rockColor *= (1.0 + ${f(options.chips)} * 0.42 * bwFbm3(chipAt * 5.0 + 3.0)) * (1.0 - ${f(options.chips)} * chipSeen * (0.30 * smoothstep(0.05, 0.62, bwNoise(chipAt * 41.0 + 2.0) + 0.45 * bwNoise(chipAt * 97.0) + 0.55 * bwFbm3(chipAt * 9.0)) + 0.16 * smoothstep(0.0, 0.55, bwNoise(chipAt * 83.0 + 5.0)))) * (1.0 + ${f(options.chips)} * 0.20 * chipSeen * smoothstep(0.05, 0.60, bwNoise(chipAt * 71.0 + 9.0)));
+float chipPixel = max(length(dFdx(vRockWorld)), length(dFdy(vRockWorld))), chipSeen = bwResolve(chipPixel * 40.0);
+rockColor *= (1.0 + ${f(options.chips)} * 0.42 * bwFbm3(chipAt * 5.0 + 3.0)) * (1.0 - ${f(options.chips)} * chipSeen * (0.30 * smoothstep(0.05, 0.62, bwNoise(chipAt * 41.0 + 2.0) + 0.45 * bwResolve(chipPixel * 97.0) * bwNoise(chipAt * 97.0) + 0.55 * bwFbm3(chipAt * 9.0)) + 0.16 * bwResolve(chipPixel * 83.0) * smoothstep(0.0, 0.55, bwNoise(chipAt * 83.0 + 5.0)))) * (1.0 + ${f(options.chips)} * 0.20 * bwResolve(chipPixel * 71.0) * smoothstep(0.05, 0.60, bwNoise(chipAt * 71.0 + 9.0)));
 ` : ''}${options.hewn ? `{
   vec3 rn = abs(normalize(vRockNormal));
   float arris = 1.0 - smoothstep(0.72, 0.93, max(rn.x, max(rn.y, rn.z)));

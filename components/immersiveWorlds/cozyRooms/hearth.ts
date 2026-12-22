@@ -163,7 +163,7 @@ ttJoin = max(ttJoin, (1.0 - smoothstep(0.0005, 0.0010 + 1.3 * ttRingPx, abs(ttRi
 float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y));
 // Rings, then fibres, then open pores rubbed full of wax: broad figure first, fine grain only up close.
 float ttLate = ttG.g, ttFibre = ttG.a - 0.5, ttPore = 0.30 * ttG.b, ttFigure = bwNoise(vec3(ttP.x * 16.0, ttP.z * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
-diffuseColor.rgb *= wgTone(vec4(ttG.rg, ttPore, ttG.a), mix(0.74, 0.42, ttLip), mix(0.13, 0.08, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
+diffuseColor.rgb *= wgTone(vec4(ttG.rg, ttPore, ttG.a), mix(0.50, 0.42, ttLip), mix(0.17, 0.08, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
 diffuseColor.rgb *= 1.0 - 0.70 * ttJoin;
 // Soft contact under the saucer: the low fire grazes this top too flatly for a shadow map.
 // The mug stands before the fire: its soft shadow falls toward the viewer.
@@ -205,14 +205,14 @@ diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0
   }
   // How far a point lies outside the opening.
   const beyondArch = `(vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)})`;
-  const masonry = relief.material({ key: 'hearth-masonry', seeded: true, bed: BREAST.front - 0.036, receding: 2.1, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.62, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
+  const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, seeded: true, bed: BREAST.front - 0.036, receding: 2.1, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.62, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
 float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0), 0.45 * msUp) * (1.0 - 0.10 * msUp);
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
-stTint *= mix(1.0, 0.54 + 0.86 * smoothstep(0.08, 0.86, mix(0.5, stDetail.x, 1.4)), msReveal);`, torn: [0.34, 0.86] });
+stTint *= mix(1.0, 0.54 + 0.86 * smoothstep(0.08, 0.86, mix(0.5, stDetail.x, 1.4)), msReveal);`, torn: [0.30, 0.74] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
-stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * (1.0 + 1.1 * smoothstep(2.62, 2.80, vStWorld.y));` });
+stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * (1.0 - 0.30 * smoothstep(2.62, 2.80, vStWorld.y));` });
   mortar.color.set('#7d705f');
   // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
   const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.15, relief: 0.58, worn: 0.36, torn: [0.55, 0.80], roughness: 0.88, tint: `
@@ -363,12 +363,12 @@ totalEmissiveRadiance *= mix(vec3(1.0, 0.72, 0.46), vec3(1.0), pow(max(normal.z,
   });
   const linenTrim = new THREE.MeshStandardMaterial({ color: '#c9a878', roughness: 0.9, emissive: '#ff9f55', emissiveIntensity: 0.4 });
   // Page edges: hundreds of sheets, read as faint uneven strata along the block.
-  const paper = patchSurface(new THREE.MeshStandardMaterial({ color: '#cfc3a6', roughness: 0.92 }), {
+  const paper = patchSurface(new THREE.MeshStandardMaterial({ color: '#efe4c9', roughness: 0.92, emissive: '#c08a54', emissiveIntensity: 0.10 }), {
     key: 'hearth-pages', objectSpace: true,
     color: `
 float pgPixel = length(vec2(dFdx(vSurface.y), dFdy(vSurface.y)));
 float pgSheets = bwNoise(vec3(vSurface.xz * 0.9, vSurface.y * 640.0)) * bwResolve(pgPixel * 520.0) + 0.9 * bwNoise(vec3(vSurface.xz * 1.2, vSurface.y * 310.0)) * bwResolve(pgPixel * 310.0) + 0.45 * bwNoise(vec3(vSurface.xz * 0.8, vSurface.y * 95.0 + 4.0));
-diffuseColor.rgb *= 0.92 + 0.46 * pgSheets + 0.05 * bwNoise(vSurface * 11.0);`,
+diffuseColor.rgb *= 0.96 + 0.26 * pgSheets + 0.05 * bwNoise(vSurface * 11.0);`,
   });
   const bookCloth = createFabricMaterial('#ffffff', { key: 'hearth-bookcloth', weave: 'plain', threads: [400, 400], roughness: 0.8,
     // Seen edge-on, a spine's shading would run on past its last vertex and flare: hold it to cloth.
@@ -958,7 +958,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   add(mergeGeometries(billets, false)!, splitWood).name = 'hearth-logstore';
   billets.forEach(g => g.dispose());
   add(place(new THREE.BoxGeometry(1.76, 0.86, 0.02), -2.95, 0.47, -3.97), beam, false); // dark boards behind the stack and at its ends
-  const rackShade = new THREE.MeshStandardMaterial({ color: '#1c120c', roughness: 0.95 });
+  const rackShade = new THREE.MeshStandardMaterial({ color: '#3b281b', roughness: 0.95 });
   for (const x of [-3.835, -2.065]) add(place(new THREE.BoxGeometry(0.018, 0.86, 0.50), x, 0.47, -3.72), rackShade, false);
   // Low iron rack holding the stack.
   for (const x of [-3.82, -2.08]) for (const z of [-3.88, -3.46]) add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.1, 8), x, 0.55, z), iron);
@@ -1269,7 +1269,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   // --- Lights ----------------------------------------------------------------------
   // The fire light lives in the fire group. Warm floor bounce off hearth and rug;
   // a faint cool ambient so the deepest shadows keep their form.
-  const floorBounce = new THREE.PointLight('#ffa368', 2.6, 0, 2); floorBounce.position.set(0.0, 1.0, -1.6); scene.add(floorBounce);
+  const floorBounce = new THREE.PointLight('#ffa368', 2.9, 0, 2); floorBounce.position.set(0.0, 1.0, -1.15); scene.add(floorBounce);
   // Sky from the window above, warm floor below: shadows keep both form and hue.
   scene.add(new THREE.HemisphereLight('#8b97b0', '#a56a42', 0.72));
   // A low reading lamp behind the right shoulder (out of view) pools on the lap.
@@ -1316,7 +1316,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
     scene, camera,
     post: {
       air: ['#3d3236', 4, 5, .06],
-      exposure: 1.33, bloomStrength: 0.13, bloomThreshold: 0, smoothEdges: 1, aoStrength: 0.8, aoRadius: 0.24,
+      exposure: 1.33, bloomStrength: 0.13, bloomThreshold: 0, smoothEdges: 1, glowHidesAo: true, aoStrength: 0.8, aoRadius: 0.24,
       saturation: 1.04, contrast: 1.1, shadowTint: [0.86, 0.94, 1.1], highlightTint: [1.07, 1.0, 0.9], vignette: 0.27, grain: 0.008,
     },
     createVolume() {
@@ -1366,7 +1366,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       detailTime.value = time;
       response = Math.max(0, response - dt * 0.28);
       const flicker = fire.update(time, response);
-      floorBounce.intensity = 2.6 * flicker;
+      floorBounce.intensity = 2.9 * flicker;
       relief.uniforms.uStoneFire.value.setRGB(1.0, 0.50, 0.22).multiplyScalar(1.15 * flicker);
       flameMaterial.uniforms.uTime.value = time;
     },

@@ -223,6 +223,8 @@ void main() {
   s += (1.0 - lick) * 0.52 * smoothstep(0.24, 0.85, s) * smoothstep(0.10, 0.36, p.y) * mid(vec3(seed * 3.0 + 0.31 * flankOf, rise * 1.02 - t * 0.33, seed + 0.53));
   // A flame is a drop, fullest a hand above the wood: where the great ones stand behind the billet they lean in.
   s += (1.0 - lick) * 0.34 * (1.0 - smoothstep(0.22, 0.86, p.y + 0.22 * mid(vec3(seed * 5.0 + 0.27 * flankOf, t * 0.11, 0.83)))) * smoothstep(0.30, 0.90, s);
+  // Each side draws in and swells out in its own time.
+  s *= 1.0 + 0.42 * (1.0 - lick) * broad(vec3(flankOf * 2.7 + seed * 1.9, p.y * 0.62 - t * 0.15, 0.29));
   float fold = mix(1.0, 0.98, lick); // small flames carry smaller folds
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
@@ -305,7 +307,7 @@ void main() {
   opacity *= mix(1.0, (0.16 + 0.95 * strand * strand) * smoothstep(0.05, 0.30, p.y + 0.12 * threads + 0.06 * wisps), 0.92 * flank);
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
-  opacity *= mix(1.0, smoothstep(0.10, 0.36, heat), low * (1.0 - smoothstep(0.55, 0.90, reach))); // no cool curl stays behind at the sides
+  opacity *= mix(1.0, smoothstep(0.20, 0.50, heat), low * (1.0 - smoothstep(0.55, 0.90, reach))); // no cool curl stays behind at the sides
   opacity *= rooted; // no veil of gas hangs there: the small tongues fill it
   // High up the cool skin of a tongue is all but clear: its tip has no outline.
   opacity *= mix(1.0, smoothstep(0.02, 0.30, heat + 0.10 * wisps), 0.72 * (1.0 - lick) * smoothstep(0.42, 0.85, h));
@@ -333,7 +335,7 @@ void main() {
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
-  solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low * (1.0 - smoothstep(0.60, 0.92, reach)));
+  solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 5.2), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
@@ -643,6 +645,8 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
   // --- Flames -------------------------------------------------------------------------
   const flameMaterial = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide,
+    // Light adds, what the gas covers is taken away; the target's alpha keeps how much of the wall still shows.
+    blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
     uniforms: { uNoise: { value: createNoiseVolume(48, 0x5825) }, uTime: time, uIntensity: { value: 1 }, uResponse: { value: 0 },
       uLogStart: { value: LOGS.slice(0, 4).map(log => new THREE.Vector4(...log.from, log.radius * 1.08)) }, uLogEnd: { value: LOGS.slice(0, 4).map(log => new THREE.Vector3(...log.to)) } },
     vertexShader: FLAME_VERTEX, fragmentShader: FLAME_FRAGMENT,

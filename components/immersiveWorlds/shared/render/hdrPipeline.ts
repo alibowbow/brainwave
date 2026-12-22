@@ -38,6 +38,9 @@ export interface PostSettings {
    * light, so a dark rim against a bright flame still steps; this follows such edges
    * in display-like tones. Off by default. */
   smoothEdges?: number;
+  /** Glowing gas drawn over the scene lowers the target's alpha by what it covers; with this on,
+   * the corners of the wall behind are not shaded through it. Off by default. */
+  glowHidesAo?: boolean;
 }
 
 export const DEFAULT_POST: PostSettings = {
@@ -194,6 +197,7 @@ uniform float uAoStrength;
 uniform vec3 uAir;
 uniform vec3 uFalloff;
 uniform float uUseAo;
+uniform float uGlowHidesAo;
 uniform float uUseVolume;
 varying vec2 vUv;
 vec4 volumeTap(vec2 cell, vec2 f, vec2 o, float zc, inout float wsum) {
@@ -204,13 +208,14 @@ vec4 volumeTap(vec2 cell, vec2 f, vec2 o, float zc, inout float wsum) {
   return texture2D(tVolume, uv) * w;
 }
 void main() {
-  vec3 color = texture2D(tScene, vUv).rgb;
+  vec4 scene = texture2D(tScene, vUv); vec3 color = scene.rgb;
   // NaN/Inf from any material (or half-float overflow) would spread through bloom as black blocks.
   if (bwBad(color)) color = vec3(0.0);
   if (uUseAo > 0.5) {
     float ao = texture2D(tAo, vUv).r;
     // Keep direct highlights: occlusion belongs mostly to ambient light.
     float mask = 1.0 - smoothstep(1.2, 6.0, bwLuma(color));
+    if (uGlowHidesAo > 0.5) mask *= clamp(scene.a, 0.0, 1.0);
     color *= mix(1.0, ao, uAoStrength * mask);
   }
   float zc = bwViewPosition(vUv).z;
@@ -321,7 +326,7 @@ vec4 smoothedEdge(vec2 uv, vec2 texel) {
   vec3 centre = squeezed(uv);
   float m = sqrt(bwLuma(centre));
   float low = min(m, min(min(nw, ne), min(sw, se))), high = max(m, max(max(nw, ne), max(sw, se)));
-  float edge = smoothstep(0.020, 0.065, high - low) * uSmoothEdges;
+  float edge = smoothstep(0.085, 0.190, high - low) * uSmoothEdges;
   vec2 along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
   along /= min(abs(along.x), abs(along.y)) + max((nw + ne + sw + se) * 0.03, 0.008);
   along = clamp(along, -9.0, 9.0) * texel;
@@ -450,7 +455,7 @@ export class HdrPipeline {
   private readonly combine = passMaterial(COMBINE, {
     ...this.cameraUniforms, tScene: { value: null }, tAo: { value: null }, tVolume: { value: null },
     uAir: { value: new THREE.Color() }, uFalloff: { value: new THREE.Vector3() },
-    uVolumeSize: { value: new THREE.Vector2(1, 1) }, uAoStrength: { value: 0 }, uUseAo: { value: 0 }, uUseVolume: { value: 0 },
+    uVolumeSize: { value: new THREE.Vector2(1, 1) }, uAoStrength: { value: 0 }, uUseAo: { value: 0 }, uGlowHidesAo: { value: 0 }, uUseVolume: { value: 0 },
   });
   private readonly downsample = passMaterial(DOWNSAMPLE, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 }, uThreshold: { value: 0 } });
   private readonly upsample = passMaterial(UPSAMPLE, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
@@ -599,6 +604,7 @@ export class HdrPipeline {
         u.tAo.value = this.aoBlurTarget?.texture ?? null;
         u.uUseAo.value = this.aoBlurTarget && s.aoStrength > 0 ? 1 : 0;
         u.uAoStrength.value = s.aoStrength;
+        u.uGlowHidesAo.value = s.glowHidesAo ? 1 : 0;
         u.tVolume.value = this.volumeTarget?.texture ?? null;
         u.uUseVolume.value = this.volumeTarget ? 1 : 0;
         if (this.volumeTarget) u.uVolumeSize.value.set(this.volumeTarget.width, this.volumeTarget.height);

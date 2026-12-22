@@ -265,10 +265,10 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
           float k = float(i), up = p.y;
           float drift = (texture(uNoise, vec3(0.2 + k * 0.31, up * 0.30 - t * 0.045, t * 0.012 + k * 0.17)).r - 0.5) * 1.05 * up
             + 0.215 * sin(up * (7.4 + 1.3 * k) - t * (0.46 + 0.05 * k) + k * 1.5) * smoothstep(0.0, 0.30, up);
-          float off = p.x - (k - 0.5) * 0.075 * (1.0 - 0.3 * up) - drift, wide = 0.070 + 0.25 * up;
+          float off = p.x - (k - 0.5) * 0.075 * (1.0 - 0.3 * up) - drift, wide = 0.095 + 0.23 * up;
           float dense = texture(uNoise, vec3(off * 0.6 + k * 0.37, up * 0.36 - t * 0.066, 0.3 + t * 0.01)).g;
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
-          a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
+          a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.02, 0.46, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
         a *= 0.62 * (1.0 - smoothstep(0.60, 0.88, abs(p.x)));
         gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);

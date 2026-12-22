@@ -164,7 +164,7 @@ diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.
   // Above the mantel the light is soft and frontal, so the split faces are cut deeper.
   const masonryUpper = createRockMaterial('#ffffff', { key: 'hearth-masonry-upper', depth: 0.42, scale: 3.6, bump: 2.9, crisp: true, cracks: 0, pitted: 0.42, veins: 0, stain: '#4d3d2e', stainAmount: 0.3, cavity: 0.8, strata: 0.16, drips: 0, wetness: 0, dryRoughness: 0.9, algaeAmount: 0 }, { vertexColors: true });
   const mortar = createRockMaterial('#7b7268', { key: 'hearth-mortar', veins: 0, cracks: 0, scale: 9, crisp: true, pitted: 0.55, bump: 1.6, cavity: 0.8, strata: 0, stainAmount: 0.18, drips: 0, wetness: 0, dryRoughness: 0.95, algaeAmount: 0 }, { vertexColors: true });
-  const hearthStone = createRockMaterial('#7d766b', { key: 'hearth-slab', crisp: true, pitted: 0.62, depth: 0.6, cracks: 0, veins: 0, scale: 5.6, bump: 1.5, stain: '#3e3a35', stainAmount: 0.38, cavity: 0.85, strata: 0.1, drips: 0, wetness: 0, dryRoughness: 0.86, algaeAmount: 0 }, { vertexColors: true });
+  const hearthStone = createRockMaterial('#7d766b', { key: 'hearth-slab', crisp: true, pitted: 0.86, depth: 0.7, cracks: 0, veins: 0, scale: 7.4, bump: 2.0, stain: '#3e3a35', stainAmount: 0.38, cavity: 0.85, strata: 0.1, drips: 0, wetness: 0, dryRoughness: 0.86, algaeAmount: 0 }, { vertexColors: true });
   const firebrick = patchSurface(new THREE.MeshStandardMaterial({ color: '#5a3424', roughness: 0.95 }), {
     key: 'hearth-firebrick',
     // Metres along the wall, measured round both corners from the middle of the back.
@@ -207,7 +207,7 @@ diffuseColor.rgb = fbColor;`,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.2 * brN, 0.12, 1.0);',
   });
   // Pouf: oiled leather over wool, piped along the seams.
-  const leather = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#8e684a', roughness: 0.60, clearcoat: 0.05, clearcoatRoughness: 0.5 }), {
+  const leather = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#9b7252', roughness: 0.56, clearcoat: 0.05, clearcoatRoughness: 0.5 }), {
     key: 'hearth-leather', objectSpace: true,
     // Rubbed paler where the gores swell, dark along the seams; a fine pebbled grain.
     color: `
@@ -642,22 +642,22 @@ diffuseColor.rgb *= 0.95 + 0.30 * pgSheets + 0.05 * bwNoise(vSurface * 11.0);`,
         #include <colorspace_fragment>
       }`,
   }));
-  halo.position.set(1.185, 3.19, -3.13); halo.renderOrder = 1; halo.name = 'hearth-candle-halo'; mantelRight.add(halo);
+  halo.position.set(1.185, 3.286, -3.13); halo.renderOrder = 1; halo.name = 'hearth-candle-halo'; mantelRight.add(halo);
   // Their light on the chimney: brightens the stone by its own colour, so its relief stays.
   const pool = new THREE.Mesh(new THREE.PlaneGeometry(1.5, 1.2), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, toneMapped: false, blending: THREE.CustomBlending, blendSrc: THREE.DstColorFactor, blendDst: THREE.OneFactor,
     vertexShader: 'varying vec2 vAt; void main() { vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
     fragmentShader: 'varying vec2 vAt; float lit(vec2 d) { return 1.0 / (1.0 + dot(d, d) * 34.0); } void main() { vec2 e = 1.0 - smoothstep(vec2(0.35, 0.25), vec2(0.75, 0.6), abs(vAt)); gl_FragColor = vec4(vec3(1.0, 0.72, 0.42) * 0.85 * (lit(vAt - vec2(-0.135, 0.0)) + lit(vAt - vec2(0.135, -0.05))) * e.x * e.y, 1.0); }',
   }));
-  pool.position.set(1.185, 3.19, -3.235); pool.renderOrder = 0; pool.name = 'hearth-candle-pool'; mantelRight.add(pool);
+  pool.position.set(1.185, 3.286, -3.235); pool.renderOrder = 0; pool.name = 'hearth-candle-pool'; mantelRight.add(pool);
   const sticks: THREE.BufferGeometry[] = [], candles: THREE.BufferGeometry[] = [], wicks: THREE.BufferGeometry[] = [];
   for (const [x, height] of [[1.05, 0.2], [1.32, 0.15]] as const) {
-    const stick = new THREE.LatheGeometry([[0, 0], [0.065, 0], [0.07, 0.012], [0.04, 0.03], [0.018, 0.06], [0.03, 0.09], [0.015, 0.125], [0.020, 0.134], [0.046, 0.142], [0.050, 0.150], [0.046, 0.152], [0.026, 0.147], [0.025, 0.172], [0, 0.172]].map(([r, h]) => new THREE.Vector2(r, h)), 28);
+    const stick = new THREE.LatheGeometry([[0, 0], [0.065, 0], [0.07, 0.012], [0.04, 0.03], [0.018, 0.06], [0.03, 0.09], [0.015, 0.125], [0.020, 0.134], [0.046, 0.142], [0.050, 0.150], [0.046, 0.152], [0.026, 0.147], [0.025, 0.172], [0, 0.172]].map(([r, h]) => new THREE.Vector2(r, h * 1.56)), 40);
     sticks.push(place(stick, x, 2.78, -3.14));
-    candles.push(place(new THREE.CylinderGeometry(0.019, 0.02, height, 20), x, 2.945 + height / 2, -3.14));
-    wicks.push(place(new THREE.CylinderGeometry(0.0013, 0.0016, 0.016, 6), x, 2.950 + height, -3.139));
+    candles.push(place(new THREE.CylinderGeometry(0.019, 0.02, height, 20), x, 3.041 + height / 2, -3.14));
+    wicks.push(place(new THREE.CylinderGeometry(0.0013, 0.0016, 0.016, 6), x, 3.046 + height, -3.139));
     const f = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.098), flameMaterial);
-    f.position.set(x, 2.945 + height + 0.045, -3.14); f.userData.dynamic = true; f.renderOrder = 4;
+    f.position.set(x, 3.041 + height + 0.045, -3.14); f.userData.dynamic = true; f.renderOrder = 4;
     mantelRight.add(f); candleFlames.push(f);
   }
   mantelRight.add(add(mergeGeometries(sticks, false)!, brass), add(mergeGeometries(candles, false)!, wax), add(mergeGeometries(wicks, false)!, new THREE.MeshStandardMaterial({ color: '#15100c', roughness: 1 })));
@@ -760,7 +760,7 @@ swCut *= 1.0 - 0.58 * swSplit;
 swCut = mix(swCut, vec3(0.200, 0.145, 0.105) * (0.75 + 0.7 * bwNoise(vec3(swP.xy * 90.0, swSeed))), smoothstep(0.87 + 0.05 * swB.b, 0.91 + 0.05 * swB.b, swR / swRadius + 0.02 * bwNoise(vec3(swP.xy * 40.0, swSeed))));
 float swFibre = bwNoise(vec3(swP.xy * 55.0, swP.z * 3.5)), swPlate = bwRidged(vec3(swP.xy * 30.0, swP.z * 6.0));
 vec3 swFlank = mix(vec3(0.085, 0.060, 0.042) * (0.92 + 0.26 * swFibre), mix(vec3(0.075, 0.052, 0.038), vec3(0.24, 0.175, 0.125), swPlate), swSide);
-diffuseColor.rgb = mix(swFlank, swCut, swEnd) * mix(vec3(0.66, 0.62, 0.59), vec3(1.46, 1.36, 1.22), fract(swB.g * 7.3));
+diffuseColor.rgb = mix(swFlank, swCut, swEnd) * mix(vec3(0.80, 0.75, 0.71), vec3(1.70, 1.58, 1.42), fract(swB.g * 7.3));
 // Little light finds its way in between the rounds.
 diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.1)) / 0.016), 1.0, max(swEnd, smoothstep(0.75, 0.95, swN.y) * step(0.98, vSurfaceWorld.y)));`,
     height: '(1.0 - swEnd) * mix(swFibre * 0.0008, swPlate * 0.004, swSide) - swEnd * swSplit * 0.0012',
@@ -872,18 +872,18 @@ vec2 ptQ = ptP + 0.015 * vec2(ptBrush, bwNoise(vec3(ptP * vec2(34.0, 70.0), 9.0)
 float ptSun = length((ptQ - vec2(0.62, 0.555)) * vec2(1.39, 1.0));
 vec3 ptC = mix(vec3(0.86, 0.50, 0.22), vec3(0.22, 0.34, 0.46), smoothstep(0.50, 0.98, ptQ.y + 0.12 * ptWash));
 ptC = mix(ptC, vec3(0.78, 0.44, 0.34), 0.7 * smoothstep(0.05, 0.4, bwFbm3(vec3(ptQ * vec2(2.4, 11.0), 6.0))) * smoothstep(0.56, 0.72, ptQ.y));
-ptC += vec3(0.46, 0.25, 0.07) * exp(-ptSun * 6.0) + vec3(0.42, 0.33, 0.16) * exp(-ptSun * ptSun * 620.0);
+ptC += vec3(0.46, 0.25, 0.07) * exp(-ptSun * 5.0) + vec3(1.10, 0.86, 0.42) * exp(-ptSun * ptSun * 520.0);
 float ptFar = 0.525 + 0.075 * bwNoise(vec3(ptQ.x * 3.1, 2.0, 0.0)), ptShore = 0.40;
 ptC = mix(ptC, vec3(0.31, 0.32, 0.40), 1.0 - smoothstep(0.0, 0.010, ptQ.y - ptFar));
 // The lake gives the sky back, broken by level ripples, with a path of light under the sun.
 vec3 ptLake = mix(vec3(0.62, 0.40, 0.24), vec3(0.16, 0.25, 0.33), smoothstep(0.40, 0.12, ptQ.y)) * (0.86 + 0.30 * bwNoise(vec3(ptQ.x * 5.0, ptQ.y * 95.0, 3.0)));
-ptLake += vec3(0.52, 0.30, 0.10) * exp(-pow((ptQ.x - 0.62) * 15.0, 2.0)) * (0.5 + 0.5 * bwNoise(vec3(ptQ.x * 12.0, ptQ.y * 120.0, 8.0)));
+ptLake += vec3(1.05, 0.62, 0.22) * exp(-pow((ptQ.x - 0.62) * (11.0 + 26.0 * ptQ.y), 2.0)) * (0.5 + 0.7 * bwNoise(vec3(ptQ.x * 12.0, ptQ.y * 120.0, 8.0)));
 ptC = mix(ptC, ptLake, 1.0 - smoothstep(0.0, 0.008, ptQ.y - ptShore));
 // Firs on both banks.
 float ptFir = 0.0;
 for (int i = 0; i < 9; i++) {
-  float k = float(i), at = i < 5 ? 0.02 + k * 0.062 : 0.79 + (k - 5.0) * 0.066, tall = 0.27 + 0.17 * abs(sin(k * 2.4 + 0.7)) - 0.25 * smoothstep(0.12, 0.3, at) * (1.0 - step(0.5, at));
-  float up = (ptQ.y - 0.22) / (tall + 0.10), wide = 0.056 * (1.0 - up) * (0.70 + 0.42 * bwNoise(vec3(k * 3.0, up * 17.0, 1.0)));
+  float k = float(i), at = i < 5 ? 0.015 + k * 0.058 + 0.022 * sin(k * 5.3) : 0.77 + (k - 5.0) * 0.070 + 0.024 * sin(k * 4.1), tall = 0.10 + 0.50 * pow(abs(sin(k * 2.9 + 1.1)), 1.6) - 0.10 * smoothstep(0.12, 0.3, at) * (1.0 - step(0.5, at));
+  float up = (ptQ.y - 0.22) / (tall + 0.10), wide = (0.030 + 0.075 * tall) * (1.0 - up) * (0.62 + 0.62 * bwNoise(vec3(k * 3.0, up * (9.0 + 16.0 * tall), 1.0)) + 0.18 * bwNoise(vec3(ptP * 90.0, k)));
   ptFir = max(ptFir, step(0.0, up) * step(up, 1.0) * smoothstep(0.005, -0.005, abs(ptQ.x - at) - max(wide, 0.0)));
 }
 ptC = mix(ptC, vec3(0.070, 0.100, 0.082) * (1.0 + 0.7 * ptBrush), ptFir * 0.95);
@@ -892,7 +892,8 @@ float ptBank = 0.19 + 0.17 * smoothstep(0.46, 0.04, ptQ.x) + 0.16 * smoothstep(0
 float ptBlade = bwNoise(vec3(ptP.x * 85.0 + 5.0 * ptP.y, ptP.y * 11.0, 5.0));
 vec3 ptGrass = mix(vec3(0.115, 0.120, 0.065), vec3(0.40, 0.27, 0.105), smoothstep(0.0, 0.30, ptBank - ptQ.y) * 0.45 + 0.35 * exp(-pow((ptQ.x - 0.6) * 3.0, 2.0))) * (1.0 + 0.32 * ptBlade);
 ptC = mix(ptC, ptGrass, 1.0 - smoothstep(0.0, 0.012, ptQ.y - ptBank));
-diffuseColor.rgb = ptC * (0.92 + 0.38 * ptBrush + 0.20 * ptWash) * (1.62 - 0.44 * ptP.x);`,
+float ptLip = min(min(ptP.x, 1.0 - ptP.x) * 1.39, min(ptP.y, 1.0 - ptP.y));
+diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.92 + 0.42 * ptBrush + 0.24 * ptWash) * (1.62 - 0.44 * ptP.x), smoothstep(0.018, 0.024, ptLip)) * mix(0.35, 1.0, smoothstep(0.0, 0.006, abs(ptLip - 0.022)));`,
     relief: 'return bwNoise(vec3(p.x * 40.0, p.y * 90.0, 1.0)) * 0.0004;',
   });
   add(place(new THREE.PlaneGeometry(paintW, paintH), paintX, paintY, -3.966), canvas, false);
@@ -1064,7 +1065,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   readingLamp.shadow.autoUpdate = false; readingLamp.shadow.needsUpdate = true;
   scene.add(readingLamp, readingLamp.target);
   // Candles and bulbs together: a low, raking glow that finds the relief of the stone.
-  for (const x of [-1.08, 1.02]) { const glow = new THREE.PointLight('#ffc48a', 1.0, 0, 2); glow.position.set(x, 3.02, -2.60); scene.add(glow); }
+  for (const x of [-0.98, 0.92]) { const glow = new THREE.PointLight('#ffc48a', 1.06, 0, 2); glow.position.set(x, 3.02, -2.60); scene.add(glow); }
 
   batchStatic(scene);
 
@@ -1072,7 +1073,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   let probe: THREE.WebGLRenderTarget | null = null;
   const fireOpening = { centre: new THREE.Vector3(0, 1.0, BREAST.front + 0.02), right: new THREE.Vector3(OPENING.rx, 0, 0), up: new THREE.Vector3(0, 1.0, 0) };
   // Evergreen along the mantel, spilling a little over both ends, with lights woven in.
-  const swag = new THREE.CatmullRomCurve3([[-2.17, 2.42, -2.96], [-2.12, 2.7, -2.93], [-1.9, 2.8, -2.95], [-1.2, 2.775, -2.93], [-0.5, 2.8, -2.95], [0.25, 2.775, -2.93], [0.95, 2.8, -2.95], [1.6, 2.775, -2.93], [1.95, 2.8, -2.95], [2.12, 2.7, -2.93], [2.17, 2.38, -2.96]].map(p => new THREE.Vector3(...p)));
+  const swag = new THREE.CatmullRomCurve3([[-2.06, 2.43, -2.84], [-2.05, 2.7, -2.86], [-1.88, 2.8, -2.95], [-1.2, 2.775, -2.93], [-0.5, 2.8, -2.95], [0.25, 2.775, -2.93], [0.95, 2.8, -2.95], [1.6, 2.775, -2.93], [1.95, 2.8, -2.95], [2.12, 2.7, -2.93], [2.17, 2.38, -2.96]].map(p => new THREE.Vector3(...p)));
   const garland = createGarland(random, swag, 420, 1.22);
   const needles = new THREE.Mesh(garland.needles, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }));
   const cones = new THREE.Mesh(garland.props, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.62 }));

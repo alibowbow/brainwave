@@ -245,7 +245,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
         color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.58 * (1.0 - smoothstep(0.025, 0.110, length(corner) - 0.09 * (fern - 0.5))));
         // The lit room, faintly mirrored in old glass.
         vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
-        color += vec3(0.130, 0.060, 0.022) * exp(-dot(g, g) * 14.0) + vec3(0.012, 0.007, 0.004);
+        color += vec3(0.052, 0.025, 0.010) * exp(-dot(g, g) * 14.0) + vec3(0.012, 0.007, 0.004);
         gl_FragColor = vec4(color * 0.92, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -300,7 +300,7 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.007 * folds + 0.012 * noise3(u * 3.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.017 * folds + 0.012 * noise3(u * 3.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

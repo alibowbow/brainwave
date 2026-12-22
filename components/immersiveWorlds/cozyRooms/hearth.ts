@@ -8,6 +8,7 @@ import { createBulbs, createEveningPane, createGarland, createSteam, createPouf,
 import { batchStatic, clothSheet, stoneBlock, withLocalFrame } from './geometry';
 import { captureRoomProbe, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
+import { createStoneRelief, dressStone } from './stoneRelief';
 import { createRockMaterial } from '../shared/render/rockSurface';
 import { createWoodMaterial } from '../shared/render/woodSurface';
 import { createFabricMaterial } from '../shared/render/fabricSurface';
@@ -208,29 +209,18 @@ diffuseColor.rgb *= 1.0 - 0.42 * step(0.62, ttP.y) * (1.0 - smoothstep(0.125, 0.
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.10 * ttLate + 0.08 * ttFibre - 0.12 * ttFigure + 0.16 * bwFbm3(ttP * 5.0) + 0.3 * ttPore, 0.2, 1.0);',
     lights: 'material.specularColor *= ttShade; material.specularF90 *= ttShade; material.clearcoat *= ttShade;',
   });
-  const masonry = createRockMaterial('#ffffff', { key: 'hearth-masonry', receding: { z: BREAST.front, depth: 0.42 }, hewn: 1, chips: 0.62, chipDepth: 0.7, depth: 0.8, scale: 4.3, bump: 1.10, crisp: true, cracks: 0, pitted: 0.58, veins: 0, stain: '#4d3d2e', stainAmount: 0.3, cavity: 1.4, strata: 0.12, drips: 0, wetness: 0, dryRoughness: 0.88, algaeAmount: 0 }, { vertexColors: true });
-  // Above the mantel the light is soft and frontal, so the split faces are cut deeper.
-  const masonryUpper = createRockMaterial('#ffffff', { key: 'hearth-masonry-upper', hewn: 1.35, seams: 0.40, chips: 0.14, chipDepth: 0.8, depth: 0.7, scale: 4.8, bump: 1.05, grain: 2.0, crisp: true, cracks: 0, pitted: 0.34, veins: 0, stain: '#4d3d2e', stainAmount: 0.10, cavity: 0.6, strata: 0.08, drips: 0, wetness: 0, dryRoughness: 0.9, algaeAmount: 0 }, { vertexColors: true });
-  { // Bulbs and candles stand just under these stones and rake up across them.
-    const compile = masonryUpper.onBeforeCompile, key = masonryUpper.customProgramCacheKey.bind(masonryUpper);
-    masonryUpper.onBeforeCompile = (shader, renderer) => {
-      compile.call(masonryUpper, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ float muRake = max(dot((vec4(normal, 0.0) * viewMatrix).xyz, vec3(0.0, -0.90, 0.436)), 0.0);
-totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.70, 0.42) * 0.62 * muRake * exp(-max(vRockWorld.y - 2.8, 0.0) / 0.90); }`);
-    };
-    masonryUpper.customProgramCacheKey = () => `${key()}|rake`;
-  }
-  const mortar = createRockMaterial('#938573', { key: 'hearth-mortar', receding: { z: BREAST.front - 0.036, depth: 0.3 }, chips: 1.0, chipDepth: 0.4, veins: 0, cracks: 0, scale: 9, crisp: true, pitted: 0.55, bump: 1.3, cavity: 0.5, strata: 0, stainAmount: 0.18, drips: 0, wetness: 0, dryRoughness: 0.95, algaeAmount: 0 }, { vertexColors: true });
-  { // Where it turns into the opening it lies in the shade of the stones either side.
-    const compile = mortar.onBeforeCompile, key = mortar.customProgramCacheKey.bind(mortar);
-    mortar.onBeforeCompile = (shader, renderer) => {
-      compile.call(mortar, shader, renderer);
-      shader.fragmentShader = shader.fragmentShader.replace('vec3 rockColor = diffuseColor.rgb', `float mrOut = vRockWorld.y > ${OPENING.spring.toFixed(2)} ? length((vRockWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vRockWorld.x) - ${OPENING.rx.toFixed(2)};
-vec3 rockColor = mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * mix(1.0, 1.55, smoothstep(2.2, 2.6, vRockWorld.y)) * diffuseColor.rgb`);
-    };
-    mortar.customProgramCacheKey = () => `${key()}|lip`;
-  }
+  // Two stretches of light find the relief of the breast: the string of bulbs along the
+  // mantel, close under the upper stones, and the glow thrown back off the hearth and the rug.
+  const relief = createStoneRelief([
+    { from: new THREE.Vector3(-1.75, 2.86, BREAST.front + 0.40), to: new THREE.Vector3(1.75, 2.86, BREAST.front + 0.40) },
+    { from: new THREE.Vector3(-0.75, 0.42, BREAST.front + 0.85), to: new THREE.Vector3(0.75, 0.42, BREAST.front + 0.85) },
+  ]);
+  const masonry = relief.material({ key: 'hearth-masonry', seeded: true });
+  masonry.color.setScalar(0.74);
+  const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
+float mrOut = vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)};
+stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut));` });
+  mortar.color.set('#7d705f');
   const hearthStone = patchSurface(new THREE.MeshStandardMaterial({ color: '#7e766b', roughness: 0.88, vertexColors: true }), {
     key: 'hearth-flags',
     // Pits, broken rather than drilled. x: depth, y: the pale bruise round the lip.
@@ -521,7 +511,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   stones.push(...rubbleFace({
     x0: BREAST.x0, x1: BREAST.x1, y0: OPENING.spring, y1: BREAST.top, front: BREAST.front, depth: 0.2,
     random, openingHalfWidth: y => archHalfWidth(Math.max(y, OPENING.spring + 0.001)), inOpening: inArchZone,
-    palette: LIMESTONE_PALETTE, soot: sootAt, bevel: 0.017,
+    palette: LIMESTONE_PALETTE, soot: sootAt, bevel: 0.017, step: 0.013, along: 0.03,
   }));
   // Fitted stones for the gaps the larger ones leave: each grows until it meets its
   // neighbours, and beside the ring its edge is cut to follow the arch.
@@ -550,7 +540,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     if (!best) { misses++; continue; }
     misses = 0; taken.push(best);
     const [x0, y0, x1, y1] = best, gap = 0.012, w = x1 - x0 - gap, h = y1 - y0 - gap, cx = (x0 + x1) / 2;
-    const g = place(stoneBlock(w, h, 0.16, 4000 + round, 0.75, 0.024, 0.12, 0.026), cx, (y0 + y1) / 2, BREAST.front + random() * 0.014 - 0.08);
+    const g = place(stoneBlock(w, h, 0.16, 4000 + round, 0.75, 0.024, 0.12, 0.013, 0.03), cx, (y0 + y1) / 2, BREAST.front + random() * 0.014 - 0.08);
     const p = g.attributes.position, steep = Math.abs(cx) > 0.95;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i);
@@ -572,7 +562,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     for (let i = 0; i < 6; i++) {
       const w = OPENING.ring - ((i + (side > 0 ? 1 : 0)) % 2 ? 0 : 0.12) - random() * 0.02, h = cuts[i + 1] - cuts[i] - 0.014, depth = BREAST.front - BREAST.back, mid = (cuts[i] + cuts[i + 1]) / 2;
       const block = (from: number, to: number, low: number, tall: number, deep: number, seed: number) => {
-        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.050 : 0.03, 0.09, deep > 0.3 ? 0.026 : 0.035), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
+        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.050 : 0.03, 0.09, 0.013, 0.026), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
         stones.push(tint(g, stoneTint().multiplyScalar(1.02), sootAt));
       };
       block(0, w, mid, h, depth, 960 + i + side * 7);
@@ -595,7 +585,8 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     const ring = OPENING.ring * (key ? 1.18 : 1);
     const arc = Math.hypot((OPENING.rx + ring / 2) * (Math.cos(a1) - Math.cos(a0)), (OPENING.ry + ring / 2) * (Math.sin(a1) - Math.sin(a0)));
     const depth = BREAST.front - BREAST.back + (key ? 0.04 : 0);
-    const g = stoneBlock(arc, ring, depth, 900 + i, i === 0 || i === voussoirs - 1 ? 0.4 : 0.60, 0.028, 0, 0.028);
+    const g = stoneBlock(arc, ring, depth, 900 + i, i === 0 || i === voussoirs - 1 ? 0.4 : 0.60, 0.028, 0, 0.013, 0.026);
+    dressStone(g, 700 + i, { proud: 0.030, deep: 0.046 }); g.userData.dressed = true; // before it is bent, while its edges are straight
     const p = g.attributes.position;
     for (let k = 0; k < p.count; k++) {
       const t = 0.5 - p.getX(k) / arc, s = p.getY(k) / ring + 0.5;
@@ -622,27 +613,18 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       g.computeBoundingBox();
     }
     const { min, max } = g.boundingBox!, p = g.attributes.position, shade = g.attributes.color, tone = 0.76 + 0.44 * bell(index), hue = bell(index * 1.7 + 3) * 2 - 1;
-    const cuts = Array.from({ length: 5 }, (_, k) => {
-      const a = (k + bell(index * 5.3 + k)) / 5 * Math.PI * 2, reach = Math.abs(Math.cos(a)) * (max.x - min.x) / 2 + Math.abs(Math.sin(a)) * (max.y - min.y) / 2;
-      return [Math.cos(a), Math.sin(a), reach * (0.05 + 0.55 * bell(index * 3.1 + k * 7.7)), 0.10 + 0.20 * bell(index * 9.7 + k * 2.3)];
-    });
-    const cx = (min.x + max.x) / 2, cy = (min.y + max.y) / 2, proud = 0.003 + bell(index * 2.3) * 0.022;
+    // Those over the mantel are field stones, standing out as they were laid; round the opening they were dressed closer.
+    const high = min.y > 2.6;
+    const proud = 0.003 + bell(index * 2.3) * 0.022;
     for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i) - cx, y = p.getY(i) - cy, near = beyondOpening(p.getX(i), p.getY(i));
-      const z = p.getZ(i);
+      const near = beyondOpening(p.getX(i), p.getY(i));
       // No two stones reach the opening alike.
       if (near < 0.13 && max.y < OPENING.spring + 0.04) p.setX(i, p.getX(i) - Math.sign(p.getX(i)) * proud * (1 - THREE.MathUtils.smoothstep(near, 0.02, 0.13)));
-      const struck = Math.max(0, ...cuts.map(([c, s, from, slope]) => (x * c + y * s - from) * slope)) * (min.y > 2.6 ? 1.4 : 1);
-      p.setZ(i, z - Math.min(min.y > 2.6 ? 0.023 : 0.020, struck) * THREE.MathUtils.smoothstep(z, max.z - 0.11, max.z - 0.04));
-      // Above the mantel no light rakes the joints, so the turn of each edge is shaded in.
-      const rim = min.y > 2.6 ? THREE.MathUtils.smoothstep(Math.max(Math.abs(x) / (max.x - min.x), Math.abs(y) / (max.y - min.y)) * 2, 0.87, 1) * (y > 0 ? 0.46 : 0.30) : 0, tone1 = tone * (1 - rim);
-      shade.setXYZ(i, shade.getX(i) * tone1 * (1 + 0.10 * hue), shade.getY(i) * tone1, shade.getZ(i) * tone1 * (1 - 0.15 * hue));
+      shade.setXYZ(i, shade.getX(i) * tone * (1 + 0.10 * hue), shade.getY(i) * tone, shade.getZ(i) * tone * (1 - 0.15 * hue));
     }
-    g.computeVertexNormals();
+    if (!g.userData.dressed) dressStone(g, index, { proud: high ? 0.062 : 0.034, deep: high ? 0.062 : 0.046, clear: (x, y) => 0.55 + 0.45 * THREE.MathUtils.smoothstep(beyondOpening(x, y), 0, 0.10) });
   });
-  const above = (g: THREE.BufferGeometry) => { g.computeBoundingBox(); return g.boundingBox!.min.y > 2.6; };
-  add(mergeGeometries(stones.filter(above), false)!, masonryUpper).name = 'hearth-masonry-upper';
-  const masonryMesh = add(mergeGeometries(stones.filter(g => !above(g)), false)!, masonry);
+  const masonryMesh = add(mergeGeometries(stones, false)!, masonry);
   stones.forEach(g => g.dispose());
   masonryMesh.name = 'hearth-masonry';
   { // The foot of the left pier stands in the shade of the kettle and the tools.
@@ -1349,6 +1331,8 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   // Candles and bulbs together: a low, raking glow that finds the relief of the stone.
   for (const x of [-0.98, 0.92]) { const glow = new THREE.PointLight('#ffc48a', 0.60, 0, 2); glow.position.set(x, 2.98, -2.66); scene.add(glow); }
 
+  relief.uniforms.uStoneNear.value.setRGB(1.0, 0.64, 0.34).multiplyScalar(0.52);
+  relief.uniforms.uStoneFire.value.setRGB(1.5, 0.75, 0.33);
   batchStatic(scene);
 
   let response = 0;
@@ -1392,6 +1376,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       });
     },
     prepare(renderer) {
+      relief.prepare(renderer, scene);
       // The room lights itself: capture its radiance once for reflections and bounce.
       // Without the table: its glazes would mirror the lamp straight into the capture,
       // and one overflowing pixel is enough to spoil the light of the whole room.
@@ -1430,6 +1415,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       response = Math.max(0, response - dt * 0.28);
       const flicker = fire.update(time, response);
       floorBounce.intensity = 2.6 * flicker;
+      relief.uniforms.uStoneFire.value.setRGB(1.0, 0.50, 0.22).multiplyScalar(1.15 * flicker);
       flameMaterial.uniforms.uTime.value = time;
     },
     interact(action) {
@@ -1437,6 +1423,6 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       response = 1;
       return { type: 'ember', intensity: 0.2 };
     },
-    dispose() { probe?.dispose(); probe = null; },
+    dispose() { probe?.dispose(); probe = null; relief.dispose(); },
   };
 }

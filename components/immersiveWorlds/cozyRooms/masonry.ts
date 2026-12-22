@@ -30,6 +30,9 @@ export interface RubbleOptions {
   roughness?: number;
   /** Radius of the worn arrises in metres (default 0.04). */
   bevel?: number;
+  /** Vertex spacing across the face, and in depth. */
+  step?: number;
+  along?: number;
 }
 
 export function stonePalette(random: () => number, palette: string[]) {
@@ -90,7 +93,7 @@ export function rubbleFace(o: RubbleOptions) {
     const sy = y0 + joint / 2 + sh / 2 + (h - joint - sh) * random();
     const depth = deep ? (o.revealDepth ?? o.depth) : o.depth + random() * 0.06;
     const proud = random() * 0.03;
-    const g = stoneBlock(w, sh, depth, Math.floor(random() * 1e5), o.roughness ?? 1, o.bevel ?? 0.04, deep ? 0.08 : 0.45);
+    const g = stoneBlock(w, sh, depth, Math.floor(random() * 1e5), o.roughness ?? 1, o.bevel ?? 0.04, deep ? 0.08 : 0.45, o.step, o.along);
     matrix.compose(new THREE.Vector3((x0 + x1) / 2, sy, o.front + proud - depth / 2), q.setFromEuler(e.set((random() - 0.5) * 0.02, (random() - 0.5) * 0.03, (random() - 0.5) * 0.05)), new THREE.Vector3(1, 1, 1));
     g.applyMatrix4(matrix);
     stones.push(tintStone(g, stonePalette(random, palette), o.soot));

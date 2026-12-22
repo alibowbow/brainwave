@@ -62,13 +62,14 @@ export const FOLIAGE = /* glsl */ `
   /** One texel of a spray: leaf.r is the fold, g the age, b the veins; \`light\` how open to the sky it hangs. */
   vec3 leafLit(vec3 p, vec3 n, vec3 v, vec4 sampleLeaf, float light, float glint) {
     // The fold and veins of each leaf tilt it a little off its spray.
-    // Every leaf hangs its own way; its age serves as its dice.
-    float own = fract(sampleLeaf.g*7.3);
-    n = unit(n + (sampleLeaf.r-.62)*vec3(1.1,.9,0.) + (vec3(own,fract(own*5.7),fract(own*13.1))-.5)*1.25);
+    // Every leaf hangs its own way; its age serves as its dice. Waves rather than
+    // jumps, and calmer where a pixel spans several leaves, or a crown would sparkle.
+    float calm = 1./(1.+sq(fwidth(sampleLeaf.g)*9.)), own = sampleLeaf.g*9.;
+    n = unit(n + (sampleLeaf.r-.62)*vec3(1.1,.9,0.)*(.4+.6*calm) + vec3(sin(own),cos(own*1.7),sin(own*2.3+1.))*.55*calm);
     float tone = .30+1.05*sampleLeaf.r, open = clamp(light,.06,1.3);
     vec3 leaf = mix(vec3(.034,.056,.036),vec3(.088,.104,.052),sampleLeaf.g)*tone;
     // Some of the moon always finds a way through a crown.
-    float moon = mix(.20*open,1.,moonAmong(p+uMoonWay*.22,.0066,own)), face = dot(n,uMoonWay);
+    float moon = mix(.20*open,1.,moonAmong(p+uMoonWay*.22,.0066,fract(dot(p,vec3(.71,.53,.37))))), face = dot(n,uMoonWay);
     vec3 c = uMoonLight*moon*(leaf*max(face,0.) + leaf*vec3(1.05,1.15,.72)*max(-face,0.)*.85);
     float glance = max(dot(n,unit(uMoonWay+v)),0.); glance *= glance; glance *= glance; glance *= glance;
     c += uMoonLight*vec3(.80,.98,.92)*moon*glance*(.07+.15*sat(glint))*tone*tone;

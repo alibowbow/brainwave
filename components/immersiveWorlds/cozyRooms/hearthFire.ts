@@ -341,8 +341,8 @@ void main() {
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 3.0), (1.0 - 0.6 * lick) * smoothstep(0.20, 0.55, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
-  light *= min(solid / max(sheer, 1e-3), 1.6); // what covers more also shines more, or its edge would be a dark line
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 4.6), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  light *= min(solid / max(sheer, 1e-3), 1.7); // what covers more also shines more, or its edge would be a dark line
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
   #include <tonemapping_fragment>
   #include <colorspace_fragment>
@@ -376,6 +376,10 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [-0.31, -3.345, 0.257, 0.32, 0.62, 0.82, 0.34],
   // A low row along its upper edge, where the great flames behind would end in a straight line.
   [-0.25, -3.375, 0.671, 0.27, 0.40, 0.80, 0.43],
+  // Others curl up over the bark, each from its own height.
+  [0.05, -3.365, 0.959, 0.24, 0.50, 0.86, 0.36],
+  [-0.36, -3.360, 0.123, 0.20, 0.44, 0.84, 0.33],
+  [-0.12, -3.370, 0.337, 0.20, 0.38, 0.84, 0.41],
 ];
 
 function flameSheets() {
@@ -617,11 +621,12 @@ clAsh *= 1.0 - 0.62 * clMid;
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
 diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.275, 0.292, 0.318) * (0.85 + 0.2 * clGrain), clAsh * mix(0.34, 0.98, smoothstep(0.35, 0.78, clLump.z)));
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
+vec3 clQ = clP * vec3(1.0, 1.0, mix(1.0, 0.42, clBed)); // drawn out toward the room by the rake, so it does not lie in streaks
 float clPx = length(fwidth(clP)), clArea = sqrt(length(dFdx(clP)) * length(dFdy(clP))); // it is seen at a slant: judged by its length the powder would blur away
-float clCrumb = bwNoise(clP * 120.0) * bwResolve(clArea * 120.0) + 0.8 * bwNoise(clP * 48.0) * bwResolve(clArea * 48.0) + 0.9 * bwNoise(clP * 260.0) * bwResolve(clArea * 200.0);
+float clCrumb = bwNoise(clQ * 120.0) * bwResolve(clArea * 120.0) + 0.8 * bwNoise(clQ * 48.0) * bwResolve(clArea * 48.0) + 0.9 * bwNoise(clQ * 260.0) * bwResolve(clArea * 200.0);
 float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(clArea * 85.0);
 float clThin = 1.0 - smoothstep(0.004, 0.030, clP.y - 0.1 + 0.010 * clCrumb + 0.012 * clPatch); // where it runs out the sooty floor shows between the grains
-diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.058, 0.064, 0.070), vec3(0.262, 0.292, 0.318), smoothstep(-0.55, 0.62, 0.8 * clPatch + 0.95 * clCrumb)) * (1.0 - 0.70 * clSpeck) * (1.0 - 0.80 * clShade) * (1.0 - 0.72 * clThin), clBed);
+diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.066, 0.078, 0.092), vec3(0.280, 0.322, 0.366), smoothstep(-0.55, 0.62, 0.8 * clPatch + 0.95 * clCrumb)) * (1.0 - 0.70 * clSpeck) * (1.0 - 0.80 * clShade) * (1.0 - 0.72 * clThin), clBed);
 // Draught passing over the bed: slow bright patches crossing from lump to lump.
 float clDraught = 0.5 + 1.0 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.26, uFireTime * 0.23, clP.z * 5.0));
 float clHeat = (1.0 - smoothstep(0.70, 1.30 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught + 0.30 * clMid) * uFireHeat;

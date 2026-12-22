@@ -175,6 +175,8 @@ export function createEveningPane(width: number, height: number, time: { value: 
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
       }
+      // Share of a pixel px wide that a bar of half-width w covers, however thin the bar.
+      float bar(float d, float w, float px) { return clamp((w - d) / px + 0.5, 0.0, 1.0) - clamp((-w - d) / px + 0.5, 0.0, 1.0); }
       float slope(float x) { return 0.064 + (n1((x + 0.405) * 3.4 + 21.0) - 0.5) * 0.08; }
       float brow(float x) { return slope(x) - 0.0170 - 0.0035 * n1(x * 17.0); }
       void main() {
@@ -191,16 +193,16 @@ export function createEveningPane(width: number, height: number, time: { value: 
         sky += vec3(0.8, 0.9, 1.0) * star * (0.8 + 0.2 * sin(uTime * 0.7 + r * 90.0)) * 1.4;
         vec3 color = sky;
         // Ridges recede into mist; snow lies along the boughs of the nearer trees. Four samples a pixel keep the boughs whole.
-        vec2 stepX = dFdx(p), stepY = dFdy(p); color = vec3(0.0);
+        vec2 stepX = dFdx(p), stepY = dFdy(p); color = vec3(0.0); float across = 0.9 * length(stepX), upright = 0.9 * length(stepY);
         for (int i = 0; i < 4; i++) {
           vec2 q = p + (i == 0 ? -0.375 * stepX - 0.125 * stepY : i == 1 ? 0.125 * stepX - 0.375 * stepY : i == 2 ? 0.375 * stepX + 0.125 * stepY : -0.125 * stepX + 0.375 * stepY);
           vec3 c = sky, stand = pines(q, 58.0, 0.118, 3.0, 0.10);
           c = mix(c, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
           c = mix(c, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow(abs((q.y - 0.105) * 14.0), 2.0)));
           stand = pines(q + vec2(0.13, 0.0), 33.0, 0.098, 8.0, 0.040);
-          c = mix(c, mix(vec3(0.052, 0.088, 0.162), vec3(0.180, 0.238, 0.350), stand.y * 0.85), stand.x * 0.90);
+          c = mix(c, mix(vec3(0.060, 0.098, 0.176), vec3(0.215, 0.275, 0.392), stand.y * 0.9), stand.x * 0.90);
           c = mix(c, vec3(0.150, 0.205, 0.315), stand.z);
-          c = mix(c, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow(abs((q.y - 0.080) * 22.0), 2.0)));
+          c = mix(c, vec3(0.135, 0.190, 0.298), 0.50 * exp(-pow(abs((q.y - 0.080) * 22.0), 2.0)));
           // Someone is home across the valley: a snowed-in roof and one lit window.
           vec2 hut = q - vec2(-0.6035, 0.0868); float eave = 0.0062 - 0.62 * abs(hut.x);
           float roof = step(abs(hut.x), 0.0130) * step(0.0018 - 0.0002, hut.y - 0.0040) * step(hut.y - 0.0040, 0.0018 + max(eave + 0.0022, 0.0)), wall = step(abs(hut.x), 0.0098) * step(-0.006, hut.y) * step(hut.y, 0.0060);
@@ -209,7 +211,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           c = mix(c, vec3(1.05, 0.52, 0.15), step(max(lit.x, lit.y), 0.0));
           c += vec3(0.46, 0.19, 0.045) * exp(-dot(hut - vec2(0.0010, 0.0), hut - vec2(0.0010, 0.0)) * 13000.0);
           stand = pines(q + vec2(0.405, 0.0), 20.0, 0.064, 21.0, 0.014);
-          c = mix(c, mix(vec3(0.028, 0.049, 0.092), vec3(0.190, 0.248, 0.362), stand.y), stand.x * 0.95);
+          c = mix(c, mix(vec3(0.028, 0.049, 0.092), vec3(0.265, 0.330, 0.455), stand.y), stand.x * 0.95);
           // The near slope: wind-laid drifts, bluer toward its foot.
           float crest = slope(q.x), down = clamp((crest - q.y) / 0.052, 0.0, 1.0);
           float drift = n1(q.x * 31.0 + 5.0 * down + 2.0) * 0.6 + n1((q.x * 0.5 + q.y) * 74.0) * 0.4;
@@ -219,10 +221,10 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float up = q.y - brow(post * 0.0205 - 0.4), tall = 0.0132 + 0.0022 * h1(post + 4.0);
           float span = floor(bay), rail = q.y - mix(brow(span * 0.0205 - 0.4), brow((span + 1.0) * 0.0205 - 0.4), bay - span), tilt = (bay - span - 0.5) * 0.0016;
           float low = rail - 0.0048 - tilt * (h1(span) - 0.5), high = rail - 0.0096 - tilt * (h1(span + 7.0) - 0.5);
-          float wood = max(max(step(abs(low), 0.00082), step(abs(high), 0.00082)), step(abs(off - lean * up), 0.00125) * step(-0.004, up) * step(up, tall));
+          float wood = max(max(bar(low, 0.00082, upright), bar(high, 0.00082, upright)), bar(off - lean * up, 0.00125, across) * step(-0.004, up) * step(up, tall));
           c = mix(c, vec3(0.050, 0.072, 0.120), wood * 0.90);
           // Snow lies along every top edge.
-          float cap = max(max(step(abs(low - 0.0012), 0.0004), step(abs(high - 0.0012), 0.0004)), step(abs(off - lean * up), 0.0017) * step(tall, up) * step(up, tall + 0.0014));
+          float cap = max(max(bar(low - 0.0012, 0.0004, upright), bar(high - 0.0012, 0.0004, upright)), bar(off - lean * up, 0.0017, across) * step(tall, up) * step(up, tall + 0.0014));
           c = mix(c, vec3(0.270, 0.330, 0.440), cap);
           color += 0.25 * c;
         }
@@ -243,7 +245,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
         color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.58 * (1.0 - smoothstep(0.025, 0.110, length(corner) - 0.09 * (fern - 0.5))));
         // The lit room, faintly mirrored in old glass.
         vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
-        color += vec3(0.085, 0.040, 0.016) * exp(-dot(g, g) * 20.0) + vec3(0.012, 0.007, 0.004);
+        color += vec3(0.130, 0.060, 0.022) * exp(-dot(g, g) * 14.0) + vec3(0.012, 0.007, 0.004);
         gl_FragColor = vec4(color * 0.92, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -268,10 +270,10 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
           float off = p.x - (k - 0.5) * 0.075 * (1.0 - 0.3 * up) - drift, wide = 0.095 + 0.23 * up;
           float dense = texture(uNoise, vec3(off * 0.6 + k * 0.37, up * 0.36 - t * 0.066, 0.3 + t * 0.01)).g;
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
-          a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.02, 0.46, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
+          a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.02, 0.46, up) * pow(max(1.0 - up / (0.42 + 0.40 * tall), 0.0), 1.6);
         }
-        a *= 0.62 * (1.0 - smoothstep(0.60, 0.88, abs(p.x)));
-        gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);
+        a *= 0.46 * (1.0 - smoothstep(0.60, 0.88, abs(p.x)));
+        gl_FragColor = vec4(vec3(0.72, 0.54, 0.40) * a, a * 0.16);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -286,13 +288,13 @@ export const CURTAIN_PLEATS = 5;
 export const CURTAIN_DEPTH = (drop: number) => 0.0115 + 0.0105 * drop;
 
 /** Curtain drawn to its outer edge (-1 left, 1 right) and held there by a tie: deep, uneven folds. */
-export function curtainSurface(x0: number, x1: number, top: number, bottom: number, z: number, seed: number, outer: -1 | 1) {
+export function curtainSurface(x0: number, x1: number, top: number, bottom: number, z: number, seed: number, outer: -1 | 1, tie = CURTAIN_TIE, drawn = 0.56) {
   return (u: number, v: number, target: THREE.Vector3) => {
-    const drop = 1 - v, away = drop - CURTAIN_TIE;
-    const held = Math.exp(-((away / (away < 0 ? 0.26 : 0.20)) ** 2)), width = 1 - 0.56 * held;
+    const drop = 1 - v, away = drop - tie;
+    const held = Math.exp(-((away / (away < 0 ? 0.26 : 0.20)) ** 2)), width = 1 - drawn * held;
     // Gathers differ in width and depth, drift as they fall, and some die out on the way.
-    const run = u + (0.190 * noise3(u * 3.4, seed, 3) + 0.075 * noise3(u * 2.5, v * 1.8, seed)) * Math.min(1, drop * 5);
-    const deep = (0.80 + 0.45 * noise3(run * 5, v * 0.9, seed + 2) * Math.min(1, drop * 5)) * (1 - 0.62 * held);
+    const run = u + (0.250 * noise3(u * 3.4, seed, 3) + 0.115 * noise3(u * 2.5, v * 2.4, seed)) * Math.min(1, drop * 5);
+    const deep = (0.76 + 0.70 * noise3(run * 5, v * 1.3, seed + 2) * Math.min(1, drop * 5)) * (1 - 0.62 * held);
     const wave = -Math.cos(run * CURTAIN_PLEATS * Math.PI * 2), pinch = Math.exp(-((drop / 0.05) ** 2)); // pleats are pinched at the heading
     const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch)) * deep * (1 - 0.35 * pinch) + 0.42 * held * Math.sin(u * 53 + seed + 2.2 * noise3(u * 6, v * 5, seed));
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;

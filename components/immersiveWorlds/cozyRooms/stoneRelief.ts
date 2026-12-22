@@ -138,6 +138,8 @@ export interface ReliefStoneOptions {
   receding?: number;
   /** GLSL float expression scaling the pattern block by block (above 1: finer), from `vStSeed` and `vStWorld`. */
   zoom?: string;
+  /** GLSL expression that scales the relief, e.g. stronger where the light is flat. */
+  gain?: string;
   /** Depth of the mortar bed (world z): flanks stay lit down to it and darken only where they meet it. */
   bed?: number;
   /** GLSL expression, 1 where a flank stands open to the room or the fire, 0 where a neighbour shades it. */
@@ -202,7 +204,7 @@ ${o.tint ?? ''}
 diffuseColor.rgb *= stTint;`)
         .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + 0.16 * (0.5 - stDetail.y) - 0.10 * (stDetail.x - 0.5), 0.3, 1.0);')
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-vec3 stNormal = normalize(stFace - ${(o.relief ?? 1).toFixed(3)} * stRough * (stShare.z * vec3(stZ.xy, 0.0) + stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y)));
+vec3 stNormal = normalize(stFace - ${(o.relief ?? 1).toFixed(3)}${o.gain ? ` * (${o.gain})` : ''} * stRough * (stShare.z * vec3(stZ.xy, 0.0) + stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y)));
 normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
         .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 { vec3 a = stToward(${v3(near.mid)}, ${v3(near.half)}), b = stToward(${v3(fire.mid)}, ${v3(fire.half)});

@@ -139,7 +139,9 @@ async function sceneControlInput(page, name, { record = () => {}, action, waitFo
     try {
       if (cdp) await read(`(() => {const p=window.__qaSceneControlClick;if(p){for(const t of p.types) document.removeEventListener(t,p.listener,true);delete window.__qaSceneControlClick;}return true;})()`, true);
     } catch (error) { cleanupError = error; evidence.observerCleanupError = String(error); }
-    if (cdp) await bounded(() => cdp.detach(), 1000, 'Scene-control observer detach')
+    // The same bound as the cleanup read above: detaching waits out the frame a
+    // software GPU is drawing, which alone can pass a second.
+    if (cdp) await bounded(() => cdp.detach(), 5000, 'Scene-control observer detach')
       .catch(error => { cleanupError ??= error; evidence.detachError = String(error); });
     if (cleanupError) {
       evidence.status = 'failed';

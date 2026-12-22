@@ -8,7 +8,7 @@ All files below default-export a React component. Only `active: boolean` is requ
 
 | Canonical ID | Entry relative to this directory | Setting |
 |---|---|---|
-| `country_morning` | `MorningPorchWorld.tsx` | Seated rural porch, near glazed tea, garden/low wall/fields |
+| `country_morning` | `MorningPorchWorld.tsx` | Seated wooden porch, celadon tea on a low table, flower garden, onggi jars, a terraced valley with a stream and hamlet |
 | `amb:rainy_forest` | `RainyForestWorld.tsx` | Broad leaf shelter, wet fern understory, rain/puddles |
 | `amb:deep_forest` | `AncientForestWorld.tsx` | Old-growth trunk, buttress roots, moss and shaded depth |
 | `nature:bamboo_grove` | `BambooWorld.tsx` | Segmented bamboo grove beside shallow flowing stream |
@@ -48,3 +48,21 @@ Use existing gain ramps and the shared engine, maintaining user volume and mute 
 All harness, runner, source/bundle hashes and modest evidence files stay in `qa/` in this owned directory. The harness has no production route and its controls are test-only. See `qa/README.md` and generated evidence for commands, viewport sizes, actual checks and limitations. Screenshots must be read as viewport tests, not claims about physical Fold hardware or mobile performance. Software Chromium WebGL proves rendered geometry and lifecycle behavior, not real-device FPS or thermals.
 
 No public textures are required: every material texture is procedurally generated from original code at initialization. `public/immersive-worlds/livingWoods/` is reserved and may remain empty. Source references and reuse restrictions are in `REFERENCE_REVIEW.md`.
+
+## The morning porch (`scenes/morningPorch.ts`, `scenes/morning/`)
+
+All of it is original procedural code: no image, model or network asset.
+
+| File | What it holds |
+|---|---|
+| `layout.ts` | Where things stand: the sun, the seat, the garden's lie, the valley's terraces and stream |
+| `sky.ts` | Morning sky, cumulus bank and high cloud, and the air between here and the ridges |
+| `farLand.ts` | Valley, paddies, stream, woods and hamlet beyond the wall |
+| `backdrop.ts` | Keeps that far land as one picture, drawn once (8 jittered samples) for the view and every turn of the head; each frame one triangle turns it and adds sky, mist, glitter and the stream's reflections |
+| `tiles.ts`, `leaves.ts`, `stone.ts` | Material maps and leaf sprays drawn once by the GPU in `prepare()` |
+| `kit.ts` | Unspeckled soft shadows, light through leaves, the breeze |
+| `garden.ts`, `porch.ts`, `life.ts` | Lawn, shrubs, wall and jars; porch, table and tea things; tea, steam, dust, butterflies, swallows, chimney smoke |
+
+- `WorldContent.beforeFrame(renderer, camera, still)` runs with the camera at rest before each frame. The far picture is redrawn only when the drawing buffer or the view changes, two samples at first and one more each frame; `still` finishes it at once.
+- A portrait phone draws about 0.37 M triangles a frame (`morning.test.ts` holds the budget); the lawn is sown for the width of the view and the garden's wings are culled.
+- Shaders are checked with `qa/index.html?world=morning&hdr=force&strict=1&nan=1` (see `qa/debugTools.ts`): undefined `pow`, `log`, `normalize` and `atan` become NaN there, as on some phone GPUs, and NaN pixels show magenta. `t=<seconds>` draws that moment.

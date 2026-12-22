@@ -189,6 +189,8 @@ export interface GlazeOptions {
   scale?: number;
   /** Calm the reflection where the surface turns away within a pixel or two (thin rims). */
   calmRims?: boolean;
+  /** Extra GLSL adding to `totalEmissiveRadiance`, for light that no lamp in the scene stands for. */
+  glow?: string;
 }
 
 /** Fired stoneware glaze: speckles, pooled depth and a glassy clearcoat. */
@@ -207,6 +209,7 @@ glColor *= 0.94 + 0.08 * bwNoise(glP * 40.0);
 glColor = mix(glColor, glColor * 0.32, glSpeck);
 diffuseColor.rgb = glColor;`,
     height: 'glFlow * 0.0004',
+    emissive: o.glow,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.06 * glFlow, 0.05, 1.0);',
     lights: o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim;' : undefined,
   });

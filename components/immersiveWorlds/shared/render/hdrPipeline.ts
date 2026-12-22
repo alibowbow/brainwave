@@ -313,8 +313,8 @@ vec4 smoothedEdge(vec2 uv, vec2 texel) {
   float edge = smoothstep(0.020, 0.065, high - low) * uSmoothEdges;
   vec2 along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
   along /= min(abs(along.x), abs(along.y)) + max((nw + ne + sw + se) * 0.03, 0.008);
-  along = clamp(along, -6.0, 6.0) * texel;
-  vec3 near = 0.5 * (squeezed(uv - along / 6.0) + squeezed(uv + along / 6.0));
+  along = clamp(along, -9.0, 9.0) * texel;
+  vec3 near = 0.5 * (squeezed(uv - along / 7.5) + squeezed(uv + along / 7.5));
   vec3 far = 0.5 * near + 0.25 * (squeezed(uv - along * 0.5) + squeezed(uv + along * 0.5));
   float y = sqrt(bwLuma(far));
   vec3 c = mix(centre, y < low || y > high ? near : far, edge);

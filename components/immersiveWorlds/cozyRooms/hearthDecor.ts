@@ -159,7 +159,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float fray = n2(vec2(dx * 26.0, q.y * 26.0) + seed);
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
-          if (tree > cover) snow = smoothstep(0.08, 0.24, whorl) * smoothstep(0.68, 0.44, whorl + 0.24 * (fray - 0.5)) * smoothstep(0.30, 0.55, fray + 0.25 * lot) * smoothstep(0.22, 0.45, far / max(spread, 0.02)) * 0.90;
+          if (tree > cover) snow = smoothstep(0.02, 0.34, whorl) * smoothstep(0.86, 0.34, whorl + 0.34 * (fray - 0.5)) * (0.30 + 0.70 * smoothstep(0.22, 0.80, fray + 0.30 * (lot - 0.5))) * smoothstep(0.02, 0.60, far / max(spread, 0.02)) * 0.86;
           cover = max(cover, tree);
         }
         return vec3(cover, snow, smoothstep(w, -w, q.y - hill));
@@ -186,7 +186,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
         color = mix(color, vec3(0.150, 0.205, 0.315), stand.z);
         color = mix(color, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((p.y - 0.080) * 22.0, 2.0)));
         stand = pines(p + vec2(0.405, 0.0), 11.0, 0.062, 21.0, 0.010);
-        color = mix(color, mix(vec3(0.018, 0.034, 0.068), vec3(0.225, 0.285, 0.400), stand.y), stand.x * 0.97);
+        color = mix(color, mix(vec3(0.028, 0.049, 0.092), vec3(0.190, 0.248, 0.362), stand.y), stand.x * 0.95);
         color = mix(color, vec3(0.225, 0.285, 0.400) * (0.86 + 0.28 * n1(p.x * 9.0 + 4.0)), stand.z);
         // A few flakes drifting down, near and far.
         for (int k = 0; k < 3; k++) {

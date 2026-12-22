@@ -145,15 +145,15 @@ float ttLate = smoothstep(0.15, 1.0 - ttSharp, ttTurn) * (1.0 - smoothstep(1.0 -
 ttLate = mix(0.36, ttLate * ttLate * (0.55 + 0.75 * bwNoise(vec3(ttP.x * 0.9, ttV * 11.0, 13.0))), bwResolve(ttStep * 1.2));
 // Round the edge the board shows its side: long quiet lines along x, close pores of end grain at its ends.
 float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y)), ttEnd = ttSide * smoothstep(0.45, 0.85, abs(normalize(vSurfaceNormal).x));
-float ttOver = 1.0 - pow(1.0 - ttSide, 3.0); // the figure has faded before the edge is fully turned
-ttLate = mix(ttLate, 0.40 + 0.42 * bwNoise(vec3(ttP.xz * 2.2, ttP.y * 82.0)) + 0.26 * bwNoise(vec3(ttP.xz * 5.0, ttP.y * 190.0)) * bwResolve(ttPixel * 190.0), 0.94 * ttOver);
+float ttOver = 1.0 - pow(1.0 - ttSide, 6.0); // the figure has faded before the edge is fully turned
+ttLate = mix(ttLate, 0.40 + 0.42 * bwNoise(vec3(ttP.xz * 2.2, ttP.y * 82.0)) + 0.26 * bwNoise(vec3(ttP.xz * 5.0, ttP.y * 190.0)) * bwResolve(ttPixel * 190.0), 0.97 * ttOver);
 float ttFibre = 0.80 * bwNoise(vec3(ttP.x * 8.0, ttV * 90.0, 11.0)) * bwResolve(ttPixel * 90.0) + 0.75 * bwNoise(vec3(ttP.x * 20.0, ttV * 220.0, 7.0)) * bwResolve(ttPixel * 220.0) + 1.05 * bwNoise(vec3(ttP.x * 42.0, ttV * 440.0, 17.0)) * bwResolve(ttPixel * 360.0);
 ttFibre *= 1.0 - 0.80 * ttOver;
 ttFibre += 0.35 * ttEnd * bwNoise(ttP * vec3(330.0, 380.0, 330.0)) * bwResolve(ttPixel * 330.0);
 // Figure: a faint shimmer lying across the grain.
 float ttFigure = bwNoise(vec3(ttP.x * 16.0 + 5.0 * ttV, ttV * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
 // Open pores: short dark flecks lying along the grain.
-float ttPore = smoothstep(0.10, 0.34, bwNoise(vec3(ttP.x * 26.0, ttV * 205.0, 21.0))) * smoothstep(-0.35, 0.25, bwNoise(vec3(ttP.x * 4.0, ttV * 40.0, 31.0))) * bwResolve(ttPixel * 190.0) * (1.0 - ttSide);
+float ttPore = smoothstep(0.10, 0.34, bwNoise(vec3(ttP.x * 26.0, ttV * 205.0, 21.0))) * smoothstep(-0.35, 0.25, bwNoise(vec3(ttP.x * 4.0, ttV * 40.0, 31.0))) * bwResolve(ttPixel * 190.0) * (1.0 - ttOver);
 diffuseColor.rgb *= mix(vec3(1.08, 1.05, 1.02), vec3(0.66, 0.58, 0.52), ttLate) * (1.0 + 0.56 * ttFibre + 0.40 * ttFigure) * (1.0 - 0.72 * ttPore) * (1.02 + 0.40 * bwFbm3(vec3(ttP.x * 1.2, ttV * 9.0, 3.0))) * (1.0 - 0.55 * (1.0 - smoothstep(0.004, 0.016, ttKnot)));
 // Soft contact under the saucer: the low fire grazes this top too flatly for a shadow map.
 // The mug stands before the fire: its soft shadow falls toward the viewer.
@@ -317,7 +317,7 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   fbBase *= 1.0 + 0.50 * tuft + 0.20 * brushed + 0.05 * sin(fbUv.y * 420.0) * bwResolve(px * 67.0);
 }`,
   }, { side: THREE.DoubleSide });
-  const linenShade = patchSurface(new THREE.MeshStandardMaterial({ color: '#d6c29a', roughness: 0.9, emissive: '#ffb06a' }), {
+  const linenShade = patchSurface(new THREE.MeshStandardMaterial({ color: '#8f7b5a', roughness: 0.9, emissive: '#ffb06a' }), {
     key: 'hearth-shade',
     color: 'float shWeave = bwNoise(vec3(vSurfaceUv * vec2(420.0, 60.0), 1.0)) + bwNoise(vec3(vSurfaceUv * vec2(60.0, 160.0), 2.0));',
     // Brightest level with the bulb, and where the shade faces the viewer.
@@ -339,14 +339,17 @@ diffuseColor.rgb *= 0.95 + 0.30 * pgSheets + 0.05 * bwNoise(vSurface * 11.0);`,
   // A pot thrown on the wheel: one smooth line through its profile.
   const thrown = (profile: Array<[number, number]>, around: number) => new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([r, h]) => new THREE.Vector2(r, h))).getPoints(profile.length * 6).map(p => p.setX(Math.max(0, p.x))), around);
   const vaseGlaze = createGlazeMaterial('#5c6e61', { key: 'hearth-vase', pool: '#2f3b34', speckle: 0.6, scale: 4 }, { roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.42 });
-  const cupGlaze = createGlazeMaterial('#d8c8a8', { key: 'hearth-lampfoot', pool: '#a98c66', speckle: 0.8, scale: 6 }, { roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.3 });
+  const cupGlaze = createGlazeMaterial('#b39a74', { key: 'hearth-lampfoot', pool: '#7d6040', speckle: 0.8, scale: 6, glow: 'totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.58, 0.28) * 0.16 * smoothstep(0.55, -0.45, (vec4(normal, 0.0) * viewMatrix).y);' }, { roughness: 0.5, clearcoat: 0.3, clearcoatRoughness: 0.3 });
   // The fire stands behind the cup: it catches only on the edges that turn toward it.
   const fireside = `float fsClear = 1.0 - smoothstep(0.10, 0.45, length(fwidth(normal)));
 vec3 fsLight = normalize((viewMatrix * vec4(0.0, 0.62, -3.3, 1.0)).xyz + vViewPosition);
 float fsTurn = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.4) * smoothstep(-0.30, 0.55, dot(normal, fsLight));
 fsTurn *= smoothstep(-0.42, -0.04, (vec4(normal, 0.0) * viewMatrix).y); // the foot turns under, into its own shade
-totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.5 + vec3(0.30, 0.110, 0.028)) * fsTurn * fsClear;`;
-  const mugGlaze = createGlazeMaterial('#86b4c1', { key: 'hearth-mug', pool: '#6f9fb0', speckle: 0, scale: 1.1, calmRims: true, glow: fireside }, { roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.20 });
+totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.5 + vec3(0.30, 0.110, 0.028)) * fsTurn * fsClear;
+// The blue window stands to the left: a long soft sheen down the outer wall.
+float fsPane = exp(-pow((normal.x + 0.56) * 7.5, 2.0)) * smoothstep(0.018, 0.078, vSurface.y) * smoothstep(0.130, 0.090, vSurface.y) * smoothstep(0.0936, 0.0950, length(vSurface.xz));
+totalEmissiveRadiance += vec3(0.070, 0.102, 0.132) * fsPane;`;
+  const mugGlaze = createGlazeMaterial('#86b4c1', { key: 'hearth-mug', pool: '#7caab9', speckle: 0, scale: 0.6, calmRims: true, glow: fireside }, { roughness: 0.34, clearcoat: 1, clearcoatRoughness: 0.12, vertexColors: true });
   const saucerGlaze = createGlazeMaterial('#bdb49e', { key: 'hearth-saucer', pool: '#aea48c', speckle: 0.35, scale: 2.6, calmRims: true }, { roughness: 0.72, clearcoat: 0.20, clearcoatRoughness: 0.36, vertexColors: true });
   // The flame shines down into the wax, so a candle glows from its top.
   const blueGlaze = createGlazeMaterial('#5b7487', { key: 'hearth-vase-blue', pool: '#2c3c4a', speckle: 0.5, scale: 4 }, { roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.42 });
@@ -558,10 +561,10 @@ totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.5 + vec3(
   // Hearth: three heavy flags in front of the opening.
   const flags: THREE.BufferGeometry[] = [];
   const shadeBefore = (x: number, z: number) => {
-    const bank = 0.40 * (1 - THREE.MathUtils.smoothstep(z + 0.03 * noise3(x * 9, 3, 1), -3.29, -3.10)) * (1 - THREE.MathUtils.smoothstep(Math.abs(x), 0.60, 0.84));
+    const bank = 0.52 * (1 - THREE.MathUtils.smoothstep(z + 0.03 * noise3(x * 9, 3, 1), -3.29, -3.10)) * (1 - THREE.MathUtils.smoothstep(Math.abs(x), 0.60, 0.84));
     // An andiron's shadow runs outward from the heart of the fire, widening and fading.
     const ax = Math.abs(x) - 0.6, az = z + 3.24, t = ax * 0.889 + az * 0.459, off = ax * 0.459 - az * 0.889;
-    return Math.max(bank, 0.42 * Math.exp(-((off / (0.045 + 0.13 * Math.max(t, 0))) ** 2)) * THREE.MathUtils.smoothstep(t, -0.03, 0.03) * Math.exp(-Math.max(t, 0) / 0.42));
+    return Math.max(bank, 0.54 * Math.exp(-((off / (0.045 + 0.13 * Math.max(t, 0))) ** 2)) * THREE.MathUtils.smoothstep(t, -0.03, 0.03) * Math.exp(-Math.max(t, 0) / 0.42));
   };
   [[-2.35, -0.712], [-0.708, 0.788], [0.792, 2.14]].forEach(([a, b], i) => {
     // Soot and cinders have darkened the stone in front of the fire.
@@ -909,11 +912,11 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   const shadeInside = new THREE.Mesh(shade.geometry, new THREE.MeshBasicMaterial({ color: new THREE.Color('#ffb06a').multiplyScalar(0.62), side: THREE.BackSide }));
   shadeInside.position.copy(shade.position); shadeInside.scale.set(0.985, 1, 0.985); scene.add(shadeInside);
   for (const [r, y] of [[0.105, 0.535], [0.175, 0.305]] as const) add(place(new THREE.TorusGeometry(r, 0.008, 10, 64), lampX, lampY + y, lampZ, Math.PI / 2), linenTrim, false);
-  const lampLight = new THREE.PointLight('#ffc78c', 0.60, 0, 2);
-  lampLight.position.set(lampX, lampY + 0.44, lampZ + 0.02); scene.add(lampLight);
+  const lampLight = new THREE.PointLight('#ffc78c', 0.62, 0, 2);
+  lampLight.position.set(lampX, lampY + 0.42, lampZ + 0.13); scene.add(lampLight);
 
   // A small landscape in an oak frame, picked out by the lamp.
-  const paintX = 3.20, paintY = 2.27, paintW = 1.02, paintH = 0.735;
+  const paintX = 3.27, paintY = 2.27, paintW = 1.02, paintH = 0.735;
   const canvas = patchSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), {
     key: 'hearth-painting',
     color: `
@@ -969,7 +972,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   add(place(stoneBlock(0.05, win.h, 0.05, 624, 0, 0.008), win.x, win.y, -3.965), painted);
   for (const f of [-1 / 6, 1 / 6]) add(place(stoneBlock(win.w, 0.026, 0.035, 625 + f, 0, 0.006), win.x, win.y + win.h * f, -3.97), painted);
   add(place(stoneBlock(win.w + 0.14, 0.045, 0.14, 627, 0, 0.012), win.x, win.y - win.h / 2 - 0.085, -3.93), painted);
-  const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.4, depth: 0.0007, sheen: 0.3, sheenColor: '#e8d2ae', roughness: 0.95 }, { side: THREE.DoubleSide, vertexColors: true });
+  const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97 }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });
   for (const [x0, x1, seed, outer] of [[-4.12, -3.70, 2.1, -1], [-3.07, -2.690, 6.4, 1]] as const) {
     const hung = clothSheet(96, 48, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
@@ -979,7 +982,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     const dye = new Float32Array(facing.count * 3), hp = hung.attributes.position;
     for (let i = 0; i < facing.count; i++) {
       const drop = (2.917 - hp.getY(i)) / 1.757, deep = CURTAIN_DEPTH(drop), proud = THREE.MathUtils.smoothstep(hp.getZ(i) + 3.82, -1.05 * deep, 0.95 * deep);
-      const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = 0.34 + 0.82 * proud;
+      const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = (0.34 + 0.82 * proud) * (1 - 0.34 * Math.exp(-(((drop - 0.945) / 0.006) ** 2)));
       dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)], i * 3);
     }
     hung.setAttribute('color', new THREE.BufferAttribute(dye, 3));
@@ -998,22 +1001,24 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   // A little pale stoneware on the sill, against the evening.
   add(place(thrown([[0, 0], [0.05, 0.004], [0.053, 0.038], [0.050, 0.092], [0.029, 0.128], [0.023, 0.162], [0.030, 0.172], [0.023, 0.172], [0.018, 0.155], [0, 0.145]], 64), win.x - 0.17, win.y - win.h / 2 - 0.0625, -3.853), creamGlaze);
   // A plate rail over the window: old stoneware leaning on the wall, a jug at its end.
-  const railY = 3.27;
-  add(place(stoneBlock(1.42, 0.034, 0.15, 640, 0, 0.008), -3.10, railY, -3.915), beam);
-  add(place(stoneBlock(1.42, 0.040, 0.018, 641, 0, 0.005), -3.10, railY + 0.034, -3.849), beam); // a low lip keeps them from sliding
-  for (const x of [-3.62, -2.58]) add(place(stoneBlock(0.045, 0.13, 0.11, 642 + x, 0, 0.012), x, railY - 0.08, -3.935), beam);
+  const railY = 3.30;
+  add(place(stoneBlock(1.42, 0.034, 0.15, 640, 0, 0.008), -3.25, railY, -3.915), beam);
+  add(place(stoneBlock(1.42, 0.040, 0.018, 641, 0, 0.005), -3.25, railY + 0.034, -3.849), beam); // a low lip keeps them from sliding
+  for (const x of [-3.77, -2.73]) add(place(stoneBlock(0.045, 0.13, 0.11, 642 + x, 0, 0.012), x, railY - 0.08, -3.935), beam);
   const plate = (r: number) => thrown([[0, 0], [r * 0.52, 0.002], [r * 0.62, 0.014], [r * 0.82, 0.030], [r * 0.98, 0.046], [r, 0.051], [r * 0.97, 0.053], [r * 0.80, 0.038], [r * 0.60, 0.018], [r * 0.54, 0.0125], [0, 0.012]], 72);
-  const plateGlaze = createGlazeMaterial('#dccba6', { key: 'hearth-plate', pool: '#cdb88f', speckle: 0.35, scale: 1.6 }, { roughness: 0.30, clearcoat: 1, clearcoatRoughness: 0.24 });
-  const railGlazes = [plateGlaze, blueGlaze, plateGlaze, vaseGlaze], bandGlazes = [blueGlaze, plateGlaze, vaseGlaze, plateGlaze];
-  [[-3.60, 0.135], [-3.30, 0.150], [-2.99, 0.138], [-2.73, 0.112]].forEach(([x, r], i) => {
+  // Lips a pixel wide: no glint may sit on them.
+  const dish = (key: string, color: string, pool: string) => createGlazeMaterial(color, { key, pool, speckle: 0.35, scale: 1.6, calmRims: true }, { roughness: 0.50, clearcoat: 0.55, clearcoatRoughness: 0.30 });
+  const plateGlaze = dish('hearth-plate', '#f0e0bd', '#dcc79e'), plateBlue = dish('hearth-plate-blue', '#6486a0', '#3a5268'), plateGreen = dish('hearth-plate-green', '#6c8272', '#40524a');
+  const railGlazes = [plateGlaze, plateBlue, plateGlaze, plateGreen], bandGlazes = [plateBlue, plateGlaze, plateGreen, plateGlaze];
+  [[-3.75, 0.135], [-3.45, 0.150], [-3.14, 0.138], [-2.88, 0.112]].forEach(([x, r], i) => {
     const stand = (g: THREE.BufferGeometry) => place(g, x, railY + 0.017 + r * 0.985, -3.935, Math.PI / 2 - 0.17, 0, 0);
     add(stand(plate(r)), railGlazes[i]);
     // The lip is dipped in the second glaze.
     add(stand(thrown([[r * 0.99, 0.0470], [r * 1.008, 0.0525], [r * 0.97, 0.0562], [r * 0.90, 0.0492], [r * 0.835, 0.0405]], 72)), bandGlazes[i], false);
   });
-  add(place(thrown([[0, 0], [0.050, 0.003], [0.064, 0.045], [0.060, 0.105], [0.038, 0.150], [0.034, 0.178], [0.042, 0.196], [0.035, 0.196], [0.028, 0.170], [0, 0.160]], 56), -2.495, railY + 0.017, -3.915), blueGlaze);
+  add(place(thrown([[0, 0], [0.050, 0.003], [0.064, 0.045], [0.060, 0.105], [0.038, 0.150], [0.034, 0.178], [0.042, 0.196], [0.035, 0.196], [0.028, 0.170], [0, 0.160]], 56), -2.645, railY + 0.017, -3.915), blueGlaze);
   // Skylight reaches a little way in: a cool edge on the sill, curtains and log store.
-  const dusk = new THREE.PointLight('#a9b8dd', 0.50, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
+  const dusk = new THREE.PointLight('#a9b8dd', 0.62, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
 
   // --- Foreground: rug, pouf and side table ----------------------------------------
   const rugGeometry = clothSheet(90, 90, (u, v, target) => {
@@ -1093,7 +1098,16 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
     for (let i = 0; i < p.count; i++) shade.fill(0.26 + 0.74 * THREE.MathUtils.smoothstep(Math.hypot(p.getX(i), p.getZ(i)), 0.066, 0.150), i * 3, i * 3 + 3);
     saucer.geometry.setAttribute('color', new THREE.BufferAttribute(shade, 3)); }
   saucer.position.set(-0.16, 0.655, -0.2); table.add(saucer);
-  const cup = new THREE.Mesh(new THREE.LatheGeometry(cupProfile, 144), mugGlaze); cup.position.set(-0.16, 0.668, -0.2); cup.castShadow = true; table.add(cup); // the handle turns with it
+  const cupBody = new THREE.LatheGeometry(cupProfile, 144);
+  { // The glaze breaks to the clay where it ran thin: along the lip, and above the bare foot.
+    const p = cupBody.attributes.position, coat = new Float32Array(p.count * 3), clay = [1.55, 0.62, 0.36];
+    for (let i = 0; i < p.count; i++) {
+      const y = p.getY(i), r = Math.hypot(p.getX(i), p.getZ(i)), bare = Math.max(0.60 * THREE.MathUtils.smoothstep(y, 0.1335, 0.1372), r > 0.05 ? 0.80 * (1 - THREE.MathUtils.smoothstep(y, 0.004, 0.013)) : 0);
+      coat.set(clay.map(c => 1 + (c - 1) * bare), i * 3);
+    }
+    cupBody.setAttribute('color', new THREE.BufferAttribute(coat, 3));
+  }
+  const cup = new THREE.Mesh(cupBody, mugGlaze); cup.position.set(-0.16, 0.668, -0.2); cup.castShadow = true; table.add(cup); // the handle turns with it
   // The handle is a pulled strap: both ends start inside the wall and flare into it.
   const strap = new THREE.CatmullRomCurve3([[0.0945, 0.108], [0.112, 0.114], [0.134, 0.108], [0.147, 0.086], [0.142, 0.060], [0.122, 0.041], [0.104, 0.036], [0.0875, 0.036]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
   const handleShape = new THREE.TubeGeometry(strap, 56, 0.0100, 18, false), hp = handleShape.attributes.position, on = new THREE.Vector3();
@@ -1103,8 +1117,9 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
   }
   handleShape.computeVertexNormals();
   { const n = handleShape.attributes.normal; for (let i = 0; i < hp.count; i += 19) { on.set(n.getX(i) + n.getX(i + 18), n.getY(i) + n.getY(i + 18), n.getZ(i) + n.getZ(i + 18)).normalize(); n.setXYZ(i, on.x, on.y, on.z); n.setXYZ(i + 18, on.x, on.y, on.z); } }
+  handleShape.setAttribute('color', new THREE.BufferAttribute(new Float32Array(handleShape.attributes.position.count * 3).fill(1), 3));
   cup.add(new THREE.Mesh(handleShape, mugGlaze));
-  const tea = new THREE.Mesh(new THREE.LatheGeometry([[0.0932, 0.0012], [0.0912, 0.0005], [0.088, 0.0001], [0.084, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 120), new THREE.MeshPhysicalMaterial({ color: '#2c160b', roughness: 0.30, clearcoat: 0.7, clearcoatRoughness: 0.24 }));
+  const tea = new THREE.Mesh(new THREE.LatheGeometry([[0.0932, 0.0012], [0.0912, 0.0005], [0.088, 0.0001], [0.084, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 120), new THREE.MeshPhysicalMaterial({ color: '#2c160b', roughness: 0.34, specularIntensity: 0.30, clearcoat: 0.10, clearcoatRoughness: 0.20 }));
   tea.position.set(-0.16, 0.785, -0.2); table.add(tea);
   const steam = new THREE.Mesh(new THREE.PlaneGeometry(0.2, 0.36), createSteam(steamNoise, detailTime));
   steam.position.set(-0.16, 0.785, -0.2); steam.geometry.translate(0, 0.18, 0); steam.renderOrder = 5; steam.name = 'hearth-steam'; table.add(steam);
@@ -1158,7 +1173,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   let probe: THREE.WebGLRenderTarget | null = null;
   const fireOpening = { centre: new THREE.Vector3(0, 1.0, BREAST.front + 0.02), right: new THREE.Vector3(OPENING.rx, 0, 0), up: new THREE.Vector3(0, 1.0, 0) };
   // Evergreen along the mantel, spilling a little over both ends, with lights woven in.
-  const swag = new THREE.CatmullRomCurve3([[-2.06, 2.43, -2.84], [-2.05, 2.7, -2.86], [-1.88, 2.8, -2.95], [-1.2, 2.775, -2.93], [-0.5, 2.8, -2.95], [0.25, 2.775, -2.93], [0.95, 2.8, -2.95], [1.6, 2.775, -2.93], [1.95, 2.8, -2.95], [2.12, 2.7, -2.93], [2.17, 2.38, -2.96]].map(p => new THREE.Vector3(...p)));
+  const swag = new THREE.CatmullRomCurve3([[-2.06, 2.43, -2.84], [-2.05, 2.7, -2.86], [-1.88, 2.8, -2.95], [-1.2, 2.775, -2.93], [-0.5, 2.8, -2.95], [0.25, 2.775, -2.93], [0.95, 2.8, -2.95], [1.6, 2.775, -2.93], [1.93, 2.8, -2.95], [2.07, 2.71, -2.93], [2.10, 2.47, -2.96]].map(p => new THREE.Vector3(...p)));
   const garland = createGarland(random, swag, 420, 1.22);
   const needles = new THREE.Mesh(garland.needles, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.75, side: THREE.DoubleSide }));
   const cones = new THREE.Mesh(garland.props, new THREE.MeshStandardMaterial({ color: '#ffffff', vertexColors: true, roughness: 0.62 }));
@@ -1211,9 +1226,9 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       }
       // The narrow composition keeps the mug and the mantel pieces, not the furniture.
       footrest.visible = footrestShade.visible = aspect >= 0.8;
-      if (aspect < 0.8) { tableBook.position.set(-0.185, 0.655, 0.195); tableBook.rotation.y = -0.62; } else { tableBook.position.set(-0.075, 0.655, 0.215); tableBook.rotation.y = -0.2; }
+      if (aspect < 0.8) { tableBook.position.set(-0.205, 0.655, 0.205); tableBook.rotation.y = -0.56; } else { tableBook.position.set(-0.075, 0.655, 0.215); tableBook.rotation.y = -0.2; }
       readingLamp.angle = aspect < 0.8 ? 0.78 : 0.50; readingLamp.intensity = aspect < 0.8 ? 12 : 16; readingLamp.position.set(aspect < 0.8 ? -2.55 : 1.35, 2.25, aspect < 0.8 ? 2.7 : 3.7); readingLamp.target.position.set(aspect < 0.8 ? 0.25 : 0.85, 0.5, aspect < 0.8 ? 0.4 : 1.0); readingLamp.target.updateMatrixWorld();
-      if (aspect < 0.8) { table.position.set(0.42, 0, 0.73); table.rotation.y = 0.45; legs.rotation.y = cup.rotation.y = 0; } else { table.position.set(1.12, 0, 0.20); table.rotation.y = 0.9; legs.rotation.y = -1.22; cup.rotation.y = -1.2; } // the mug stands clear of the bookcase
+      if (aspect < 0.8) { table.position.set(0.35, 0, 0.73); table.rotation.y = 0.45; legs.rotation.y = cup.rotation.y = 0; } else { table.position.set(1.12, 0, 0.20); table.rotation.y = 0.9; legs.rotation.y = -1.22; cup.rotation.y = -1.2; } // the mug stands clear of the bookcase
       steam.scale.y = aspect < 0.8 ? 0.64 : 1; // on a phone it would reach across the coals
       mantelLeft.position.x = aspect < 0.8 ? 0.42 : 0; mantelRight.position.x = aspect < 0.8 ? -0.3 : 0;
       table.updateMatrixWorld(); { const at = cup.getWorldPosition(new THREE.Vector3()); mugAt.value.set(at.x, at.z); tableAt.value.set(table.position.x, table.position.z); }

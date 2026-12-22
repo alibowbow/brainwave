@@ -210,7 +210,7 @@ void main() {
   float s = abs(x - 0.13 * broad(vec3(seed * 2.0, t * 0.070, 0.37))) / (halfWidth * (1.0 + 0.16 * broad(vec3(0.61, t * 0.06, seed))));
   // Drawn in at the foot, where the draught feeds it, so no flame starts from a straight edge.
   float lick = 1.0 - step(0.8, tall); // the small flames in front of the billets
-  s *= mix(1.17 + 0.32 * (1.0 - smoothstep(0.08, 0.40, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h),
+  s *= mix(1.17 + 0.32 * (1.0 - smoothstep(0.08, 0.40, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h) + 0.46 * smoothstep(0.26, 0.62, p.y),
     1.0 + 0.36 * (1.0 - smoothstep(0.10, 0.62, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.62 * smoothstep(0.02, 0.60, h), lick);
   // Its sides are never a wall: lobes of air climb along them and peel wisps away.
   s += (1.0 - lick) * 0.30 * smoothstep(0.30, 0.85, s) * smoothstep(0.10, 0.36, p.y) * mid(vec3(seed * 3.0 + 0.31 * sign(x), rise * 0.85 - t * 0.30, seed + 0.53));
@@ -224,10 +224,11 @@ void main() {
   // A crest that its own neighbourhood does not share would draw out into a wire: it burns lower.
   comb = min(comb, 0.14 + 0.5 * (ridge(mid(combAt + vec3(0.055, 0.0, 0.0))) + ridge(mid(combAt - vec3(0.055, 0.0, 0.0)))));
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
-  top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.03 + 0.30 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
+  top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
   // Small flames neither match in height nor keep in step.
   top *= mix(1.0, 0.38 + 0.70 * smoothstep(-0.40, 0.50, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
   top *= mix(1.0, 0.34 + 0.92 * pow(ridge(mid(vec3(x * 1.9 + seed * 9.0, p.y * 0.35 - t * 0.09, seed + 0.2))), 3.5), lick);
+  top = max(top, lick * reach * (0.20 + 0.10 * broad(vec3(x * 1.1 + seed * 3.0, t * 0.05, seed + 0.45)))); // joined at the foot
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
@@ -387,7 +388,7 @@ float fwYears = 0.5 + 0.5 * sin((length(fwP.yz - vec2(0.012, -0.008)) + 0.0035 *
 float fwSpoke = fwTurn * 0.637 + 0.16 * bwNoise(fwP * 34.0), fwRay = floor(fwSpoke), fwOff = abs(fract(fwSpoke) - 0.5 - 0.5 * (bwHash1(vec3(fwRay, floor(fwP.x), 3.0)) - 0.5)) / 0.637 * fwRadius;
 float fwLong = 0.16 + 0.70 * bwHash1(vec3(fwRay, floor(fwP.x), 8.0)), fwFine = length(fwidth(fwP)) * 0.6;
 float fwCheck = fwEnd * (1.0 - smoothstep(0.0006, 0.0022 + fwFine, fwOff)) * smoothstep(0.02, 0.10, fwRim) * smoothstep(fwLong + 0.10, fwLong, fwRim);
-fwColor = mix(fwColor, mix(vec3(0.074, 0.058, 0.048), vec3(0.150, 0.116, 0.094), smoothstep(0.10, 0.70, fwRim + 0.18 * bwNoise(fwP * 18.0))) * mix(0.88, 0.52 + 0.56 * fwYears, bwResolve(length(fwidth(fwP)) * 100.0)) * (0.88 + 0.3 * bwNoise(fwP * 60.0) + 0.24 * bwFbm3(fwP * 12.0)) * (1.0 - 0.58 * fwCheck), fwSawn);
+fwColor = mix(fwColor, mix(vec3(0.074, 0.058, 0.048), vec3(0.150, 0.116, 0.094), smoothstep(0.10, 0.70, fwRim + 0.18 * bwNoise(fwP * 18.0))) * mix(0.88, 0.52 + 0.56 * fwYears, bwResolve(length(fwidth(fwP)) * 100.0)) * (0.88 + 0.3 * bwNoise(fwP * 60.0) + 0.24 * bwFbm3(fwP * 12.0)) * (1.0 - 0.40 * fwCheck), fwSawn);
 // Where it meets the coals and the flames it is charcoal, then a skin of ash.
 float fwLow = 1.0 - smoothstep(0.20, 0.44, vSurfaceWorld.y + 0.05 * bwNoise(vSurfaceWorld * 8.0));
 float fwReach = abs(vSurfaceWorld.x) + 0.14 * bwFbm3(vSurfaceWorld * 5.0);
@@ -443,7 +444,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.68, 0.64
   float wood = mix(bwNoise(vec3(p.x * 9.0, p.yz * 85.0)) * 0.0006 * fibreSeen, barkFissures(p) * 0.0013 + smoothstep(0.0, 0.40, blocks(p, 5.2, 9.0).x) * 0.0042 + bwNoise(p * 60.0) * 0.0007, smoothstep(0.15, 0.85, reliefBark));
   return mix(wood, bwNoise(BW_ROT * p * 40.0) * 0.0008 + smoothstep(0.0, 0.52, charBlocks(p).x) * 0.0031 + bwNoise(vec3(p.x * 9.0, p.yz * 90.0)) * 0.0003 * fibreSeen, reliefChar);`,
     // Last term: the flames behind catch the upper edges of the wood.
-    emissive: 'totalEmissiveRadiance = diffuseColor.rgb * vec3(1.0, 0.46, 0.17) * 0.78 * uFireHeat * fwBreath * fwSawn * (1.0 - fwChar) + vec3(1.0, 0.150, 0.012) * 1.7 * uFireHeat * fwBreath * fwSawn * (0.60 * fwChar * smoothstep(0.02, 0.42, bwFbm3(vSurfaceWorld * 24.0 + 4.0) + 1.6 * (0.262 - vSurfaceWorld.y))) + vec3(1.0, 0.24, 0.028) * 1.5 * uFireHeat * fwBreath * step(8.4, fwP.x) * exp(-max(fwP.x - 8.935, 0.0) / 0.013) * smoothstep(-0.20, 0.35, bwNoise(fwP * 31.0)) + vec3(1.0, 0.125, 0.009) * 0.80 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.10 + 1.9 * exp(-fwBlock.z / sqrt(0.0196 + fwBlur * fwBlur)) * smoothstep(-0.25, 0.30, bwNoise(BW_ROT * fwP * 13.0 + 2.0))) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95 * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.56, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, 1.55, fwHigh) * fwOpen + vec3(1.0, 0.24, 0.030) * 0.74 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 3.4) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
+    emissive: 'totalEmissiveRadiance = diffuseColor.rgb * vec3(1.0, 0.46, 0.17) * 0.78 * uFireHeat * fwBreath * fwSawn * (1.0 - fwChar) + emberGlow(fwChar * (0.62 * smoothstep(-0.45, 0.75, bwFbm3(vSurfaceWorld * 15.0 + 4.0) + 6.0 * (0.236 - vSurfaceWorld.y)) + 0.16 * fwCheck)) * 0.9 * uFireHeat * fwBreath * fwSawn * (0.55 + 0.45 * smoothstep(0.0, 0.30, fwBlock.x)) + vec3(1.0, 0.24, 0.028) * 1.5 * uFireHeat * fwBreath * step(8.4, fwP.x) * exp(-max(fwP.x - 8.935, 0.0) / 0.013) * smoothstep(-0.20, 0.35, bwNoise(fwP * 31.0)) + vec3(1.0, 0.125, 0.009) * 0.80 * uFireHeat * fwBreath * max(fwNest, 0.0) * (0.10 + 1.9 * exp(-fwBlock.z / sqrt(0.0196 + fwBlur * fwBlur)) * smoothstep(-0.25, 0.30, bwNoise(BW_ROT * fwP * 13.0 + 2.0))) * mix(0.55, 1.0, smoothstep(0.0, 0.40, fwBlock.x)) + emberGlow(fwHeat * (0.70 + 0.20 * fwTone)) * 0.95 * fwCaught + emberGlow(fwHeat * (mix(0.94, 0.56, fwHigh) + 0.26 * smoothstep(-0.1, 0.5, fwPool))) * mix(1.9, 1.20, fwHigh) * fwOpen + vec3(1.0, 0.24, 0.030) * 0.74 * uFireHeat * pow(1.0 - clamp(dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld)), 0.0, 1.0), 2.6) * smoothstep(0.05, 0.75, vSurfaceNormal.y) * exp(-vSurfaceWorld.x * vSurfaceWorld.x * 3.4) * (0.45 + 0.55 * smoothstep(0.02, 0.3, fwBlock.x));',
     lights: FLAME_FACING.replace('SHEEN', '0.015').replace('BILLET_FLOOR', '(0.12 + 0.10 * (1.0 - reliefChar) + 0.20 * billetEnd * (1.0 - 0.7 * reliefChar))'),
   });
   const compile = wood.onBeforeCompile;

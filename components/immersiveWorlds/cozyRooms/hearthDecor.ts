@@ -145,7 +145,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
       float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1.0, 0.0)), f.x), mix(h2(i + vec2(0.0, 1.0)), h2(i + vec2(1.0, 1.0)), f.x), f.y); }
       // x: trees, y: snow lying on their boughs, z: the white slope they stand on.
       vec3 pines(vec2 p, float scale, float ground, float seed, float soft) {
-        float w = fwidth(p.x) * scale * 1.2 + soft, cover = 0.0, snow = 0.0;
+        float w = fwidth(p.x) * scale * 0.7 + soft, cover = 0.0, snow = 0.0;
         vec2 q = p * scale;
         float hill = ground * scale + (n1(q.x * 0.17 + seed) - 0.5) * 1.6;
         for (int k = -2; k <= 2; k++) {
@@ -156,7 +156,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float y = (q.y - hill) / tall, reach = max(1.0 - y, 0.0), climb = (y * tall + far * 0.62) * 6.5 + r * 40.0;
           climb += 1.7 * n1(climb * 0.55 + side);
           float whorl = fract(climb), lot = h1(floor(climb) + side + r * 9.0);
-          float fray = n2(vec2(dx * 26.0, q.y * 26.0) + seed);
+          float fray = mix(0.5, n2(vec2(dx * 19.0, q.y * 19.0) + seed), smoothstep(0.10, 0.02, w - soft));
           float spread = (0.05 * smoothstep(0.0, 0.1, reach) + reach * (0.27 + 0.13 * r)) * (0.66 + 0.40 * lot) * (1.0 - 0.34 * whorl) * (0.80 + 0.40 * fray);
           float tree = step(y, 1.0) * smoothstep(w, -w, far - spread);
           if (tree > cover) snow = smoothstep(0.02, 0.34, whorl) * smoothstep(0.86, 0.34, whorl + 0.34 * (fray - 0.5)) * (0.30 + 0.70 * smoothstep(0.22, 0.80, fray + 0.30 * (lot - 0.5))) * smoothstep(0.02, 0.60, far / max(spread, 0.02)) * 0.86;
@@ -177,17 +177,40 @@ export function createEveningPane(width: number, height: number, time: { value: 
         float star = exp(-dot(f - o, f - o) * 260.0) * step(0.93, r) * smoothstep(0.35, 0.8, up);
         sky += vec3(0.8, 0.9, 1.0) * star * (0.8 + 0.2 * sin(uTime * 0.7 + r * 90.0)) * 1.4;
         vec3 color = sky;
-        // Ridges recede into mist; snow lies along the boughs of the nearer trees.
-        vec3 stand = pines(p, 58.0, 0.118, 3.0, 0.10);
-        color = mix(color, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
-        color = mix(color, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((p.y - 0.105) * 14.0, 2.0)));
-        stand = pines(p + vec2(0.13, 0.0), 33.0, 0.098, 8.0, 0.040);
-        color = mix(color, mix(vec3(0.052, 0.088, 0.162), vec3(0.180, 0.238, 0.350), stand.y * 0.85), stand.x * 0.90);
-        color = mix(color, vec3(0.150, 0.205, 0.315), stand.z);
-        color = mix(color, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((p.y - 0.080) * 22.0, 2.0)));
-        stand = pines(p + vec2(0.405, 0.0), 20.0, 0.064, 21.0, 0.014);
-        color = mix(color, mix(vec3(0.028, 0.049, 0.092), vec3(0.190, 0.248, 0.362), stand.y), stand.x * 0.95);
-        color = mix(color, vec3(0.225, 0.285, 0.400) * (0.86 + 0.28 * n1(p.x * 9.0 + 4.0)), stand.z);
+        // Ridges recede into mist; snow lies along the boughs of the nearer trees. Four samples a pixel keep the boughs whole.
+        vec2 stepX = dFdx(p), stepY = dFdy(p); color = vec3(0.0);
+        for (int i = 0; i < 4; i++) {
+          vec2 q = p + (i == 0 ? -0.375 * stepX - 0.125 * stepY : i == 1 ? 0.125 * stepX - 0.375 * stepY : i == 2 ? 0.375 * stepX + 0.125 * stepY : -0.125 * stepX + 0.375 * stepY);
+          vec3 c = sky, stand = pines(q, 58.0, 0.118, 3.0, 0.10);
+          c = mix(c, vec3(0.112, 0.170, 0.285), max(stand.x, stand.z) * 0.60);
+          c = mix(c, vec3(0.155, 0.220, 0.340), 0.60 * exp(-pow((q.y - 0.105) * 14.0, 2.0)));
+          stand = pines(q + vec2(0.13, 0.0), 33.0, 0.098, 8.0, 0.040);
+          c = mix(c, mix(vec3(0.052, 0.088, 0.162), vec3(0.180, 0.238, 0.350), stand.y * 0.85), stand.x * 0.90);
+          c = mix(c, vec3(0.150, 0.205, 0.315), stand.z);
+          c = mix(c, vec3(0.120, 0.172, 0.275), 0.32 * exp(-pow((q.y - 0.080) * 22.0, 2.0)));
+          // Someone is home across the valley: a snowed-in roof and one lit window.
+          vec2 hut = q - vec2(-0.6035, 0.0828); float eave = 0.0062 - 0.62 * abs(hut.x);
+          float roof = step(abs(hut.x), 0.0130) * step(0.0018 - 0.0002, hut.y - 0.0040) * step(hut.y - 0.0040, 0.0018 + max(eave + 0.0022, 0.0)), wall = step(abs(hut.x), 0.0098) * step(-0.006, hut.y) * step(hut.y, 0.0060);
+          c = mix(c, vec3(0.040, 0.058, 0.098), wall); c = mix(c, vec3(0.235, 0.295, 0.410), roof);
+          vec2 lit = abs(hut - vec2(0.0010, 0.0016)) - vec2(0.0019, 0.0021);
+          c = mix(c, vec3(1.05, 0.52, 0.15), step(max(lit.x, lit.y), 0.0));
+          c += vec3(0.46, 0.19, 0.045) * exp(-dot(hut - vec2(0.0010, 0.0), hut - vec2(0.0010, 0.0)) * 13000.0);
+          stand = pines(q + vec2(0.405, 0.0), 20.0, 0.064, 21.0, 0.014);
+          c = mix(c, mix(vec3(0.028, 0.049, 0.092), vec3(0.190, 0.248, 0.362), stand.y), stand.x * 0.95);
+          // The near slope: wind-laid drifts, bluer toward its foot.
+          float crest = 0.064 + (n1((q.x + 0.405) * 3.4 + 21.0) - 0.5) * 0.08, down = clamp((crest - q.y) / 0.052, 0.0, 1.0);
+          float drift = n1(q.x * 31.0 + 5.0 * down + 2.0) * 0.6 + n1((q.x * 0.5 + q.y) * 74.0) * 0.4;
+          c = mix(c, mix(vec3(0.235, 0.295, 0.410), vec3(0.122, 0.166, 0.262), smoothstep(0.0, 1.0, down)) * (0.84 + 0.32 * drift), stand.z);
+          // A pasture fence half buried in it.
+          float bay = (q.x + 0.4) / 0.0205, post = floor(bay + 0.5), off = (bay - post) * 0.0205, lean = 0.10 * (h1(post) - 0.5);
+          float foot = crest - 0.0170 - 0.0035 * n1(q.x * 17.0), up = q.y - foot, tall = 0.0128 + 0.0022 * h1(post + 4.0);
+          float wood = step(abs(off - lean * up), 0.00105) * step(0.0, up) * step(up, tall);
+          float sag = 0.0010 * cos((bay - post) * 6.2831853);
+          wood = max(wood, max(step(abs(up - 0.0050 - sag), 0.00062), step(abs(up - 0.0096 - sag), 0.00062)));
+          c = mix(c, vec3(0.050, 0.072, 0.120), wood * 0.90);
+          c = mix(c, vec3(0.270, 0.330, 0.440), step(abs(off - lean * up), 0.0014) * step(tall, up) * step(up, tall + 0.0013));
+          color += 0.25 * c;
+        }
         // A few flakes drifting down, near and far.
         for (int k = 0; k < 3; k++) {
           float z = k == 0 ? 40.0 : k == 1 ? 24.0 : 13.0, far = float(k) * 0.5;
@@ -232,8 +255,8 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
           a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.0, 0.26, up) * pow(max(1.0 - up / (0.55 + 0.45 * tall), 0.0), 1.5);
         }
-        a *= 0.46 * smoothstep(0.5, 0.36, abs(p.x));
-        gl_FragColor = vec4(vec3(0.56, 0.36, 0.22) * a, a * 0.18);
+        a *= 0.58 * smoothstep(0.5, 0.36, abs(p.x));
+        gl_FragColor = vec4(vec3(0.70, 0.47, 0.30) * a, a * 0.20);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,
@@ -256,7 +279,7 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const run = u + (0.190 * noise3(u * 3.4, seed, 3) + 0.075 * noise3(u * 2.5, v * 1.8, seed)) * Math.min(1, drop * 5);
     const deep = (0.80 + 0.45 * noise3(run * 5, v * 0.9, seed + 2) * Math.min(1, drop * 5)) * (1 - 0.62 * held);
     const wave = -Math.cos(run * CURTAIN_PLEATS * Math.PI * 2), pinch = Math.exp(-((drop / 0.05) ** 2)); // pleats are pinched at the heading
-    const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch)) * deep * (1 - 0.35 * pinch);
+    const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch)) * deep * (1 - 0.35 * pinch) + 0.42 * held * Math.sin(u * 53 + seed + 2.2 * noise3(u * 6, v * 5, seed));
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;

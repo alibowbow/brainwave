@@ -216,8 +216,8 @@ diffuseColor.rgb = glColor;`,
 }
 
 /**
- * Samples the normal of every lit material under `root` inside the covered part of each pixel.
- * Where triangles are about as small as pixels, a normal taken at the pixel's centre is
+ * Samples normals and vertex colours of every lit material under `root` inside the covered part of
+ * each pixel. Where triangles are about as small as pixels, a value taken at the pixel's centre is
  * extrapolated past the edge and comes out as a string of dark or bright dots.
  */
 export function steadyNormals(root: THREE.Object3D) {
@@ -228,11 +228,11 @@ export function steadyNormals(root: THREE.Object3D) {
       if (seen.has(material) || !(material instanceof THREE.MeshStandardMaterial)) continue;
       seen.add(material);
       const previous = material.onBeforeCompile, base = material.customProgramCacheKey.bind(material);
-      const within = (chunk: string) => chunk.replace('varying vec3 vNormal;', 'centroid varying vec3 vNormal;');
+      const within = (chunk: string) => chunk.replace(/varying vec([34]) (vNormal|vColor);/g, 'centroid varying vec$1 $2;');
       material.onBeforeCompile = (shader, renderer) => {
         previous.call(material, shader, renderer);
-        shader.vertexShader = shader.vertexShader.replace('#include <normal_pars_vertex>', within(THREE.ShaderChunk.normal_pars_vertex));
-        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', within(THREE.ShaderChunk.normal_pars_fragment));
+        shader.vertexShader = shader.vertexShader.replace('#include <normal_pars_vertex>', within(THREE.ShaderChunk.normal_pars_vertex)).replace('#include <color_pars_vertex>', within(THREE.ShaderChunk.color_pars_vertex));
+        shader.fragmentShader = shader.fragmentShader.replace('#include <normal_pars_fragment>', within(THREE.ShaderChunk.normal_pars_fragment)).replace('#include <color_pars_fragment>', within(THREE.ShaderChunk.color_pars_fragment));
       };
       material.customProgramCacheKey = () => `${base()}|bw-steady`;
     }

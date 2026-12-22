@@ -144,8 +144,8 @@ rockColor *= (1.0 + ${f(options.chips)} * 0.42 * bwFbm3(chipAt * 5.0 + 3.0)) * (
   float arris = 1.0 - smoothstep(0.72, 0.93, max(rn.x, max(rn.y, rn.z)));
   rockColor *= 1.0 + ${f(0.24 * options.hewn)} * arris * (0.55 + 0.9 * smoothstep(-0.3, 0.4, bwNoise(rockP * 2.4 + 13.0)));
   // Each plane has weathered to its own tone, so the stone keeps its form where light falls straight on it.
-  vec3 share = exp(-7.0 * rockWaves(rockP * vec3(1.9, 2.3, 1.9)));
-  rockColor *= 1.0 + ${f(0.15 * options.hewn)} * dot(share, vec3(1.0, -0.15, -1.0)) / (share.x + share.y + share.z);
+  vec3 share = exp(-4.0 * rockWaves(rockP * vec3(1.9, 2.3, 1.9)));
+  rockColor *= 1.0 + ${f(0.075 * options.hewn)} * dot(share, vec3(1.0, -0.15, -1.0)) / (share.x + share.y + share.z);
   // A hair crack in one stone out of several, never finer than the pixels.
   float line = abs(bwNoise(rockP * 0.72 + 21.0) + 0.10 * bwNoise(rockP * 5.0 + 2.0)), wide = 0.010 + 1.3 * fwidth(line);
   rockColor *= 1.0 - ${f(0.55 * options.hewn)} * (0.010 / wide) * 1.6 * (1.0 - smoothstep(0.0, wide, line)) * smoothstep(0.10, 0.34, bwNoise(rockP * 0.42 + 33.0));

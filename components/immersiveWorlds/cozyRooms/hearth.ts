@@ -535,7 +535,10 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       const w = OPENING.ring - ((i + (side > 0 ? 1 : 0)) % 2 ? 0 : 0.12) - random() * 0.02, h = cuts[i + 1] - cuts[i] - 0.014, depth = BREAST.front - BREAST.back, mid = (cuts[i] + cuts[i + 1]) / 2;
       const block = (from: number, to: number, low: number, tall: number, deep: number, seed: number) => {
         const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.050 : 0.03, 0.09, 0.016, 0.03), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
-        stones.push(tint(g, stoneTint().multiplyScalar(1.02), sootAt));
+        const footing = i === 0 && from === 0; // the lowest quoins stand nearest the coals: rough, and as light as their neighbours
+        if (footing) g.userData.mark = 2000 + side;
+        const own = stoneTint().multiplyScalar(1.02);
+        stones.push(tint(g, footing ? own.lerp(new THREE.Color(0.52, 0.42, 0.31), 0.65) : own, sootAt));
       };
       block(0, w, mid, h, depth, 960 + i + side * 7);
       const from = w + 0.014, rest = outer - from;
@@ -597,7 +600,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       if (near < 0.13 && max.y < OPENING.spring + 0.04) p.setX(i, p.getX(i) + Math.sign(p.getX(i)) * 0.05 * THREE.MathUtils.smoothstep(-p.getZ(i), 3.47, 3.56));
       shade.setXYZ(i, shade.getX(i) * tone * (1 + 0.10 * hue), shade.getY(i) * tone, shade.getZ(i) * tone * (1 - 0.15 * hue));
     }
-    if (!g.userData.dressed) dressStone(g, index, { proud: high ? 0.056 : 0.034, deep: high ? 0.058 : 0.046, split: high, clear: (x, y) => 0.55 + 0.45 * THREE.MathUtils.smoothstep(beyondOpening(x, y), 0, 0.10) });
+    if (!g.userData.dressed) dressStone(g, g.userData.mark ?? index, { proud: high ? 0.056 : 0.034, deep: high ? 0.058 : 0.046, split: high, clear: (x, y) => 0.55 + 0.45 * THREE.MathUtils.smoothstep(beyondOpening(x, y), 0, 0.10) });
   });
   const masonryMesh = add(mergeGeometries(stones, false)!, masonry);
   stones.forEach(g => g.dispose());

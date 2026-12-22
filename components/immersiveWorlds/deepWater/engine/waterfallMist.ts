@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../../shared/render/targets';
-import { drawInto, type GorgeMaps } from './waterfallBake';
+import { drawInto } from '../../shared/render/tileBake';
+import type { GorgeMaps } from './waterfallBake';
 import type { FlowUniforms } from './waterfallFlow';
 import { POOL_Y, type ValleyFloor } from './waterfallTerrain';
 

@@ -577,17 +577,19 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
     for (let k = 0; k < p.count; k++) lump.set([heatOf, THREE.MathUtils.clamp((p.getY(k) - at.y) / (r * 1.5) + 0.5, 0, 1), cold], k * 3);
     g.setAttribute('color', new THREE.BufferAttribute(lump, 3)); pieces.push(g);
   }
+  // Where the bed spills forward it climbs onto the hearthstone and thins out there.
+  const spill = (x: number, z: number, r: number) => THREE.MathUtils.smoothstep(z, -3.37, -3.30) * (0.031 + 0.034 * fbm3(x * 6.5, 8, z * 9, 3)) * (1 - THREE.MathUtils.smoothstep(r, 0.80, 0.98));
   // Strays that rolled out of the bed: small, cold, grey with ash.
   for (let i = 0; i < 250; i++) {
     const a = random() * Math.PI * 2, out = 0.84 + random() ** 2.3 * 0.62, x = Math.cos(a) * out * BED.width * 0.5, z = BED.z + Math.sin(a) * out * BED.depth * 0.5;
     const r = 0.0078 + random() ** 2.4 * 0.0150;
     const ember = out < 1.1 && random() < 0.5 ? 0.7 + random() * 0.3 : 0; // some near the bed are still alight
-    if (z > -3.3 || z < -3.9) continue; // none on the swept hearthstone
+    if (z > (Math.abs(x) > 0.52 ? -3.19 : -3.3) || z < -3.9) continue; // few on the swept hearthstone
     const g = lumpOf(r < 0.010 ? 1 : 2), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) { const w = 0.8 + fbm3(p.getX(k) * 1.6 + i, p.getY(k) * 1.6, p.getZ(k) * 1.6 + 7, 3) * 0.5; p.setXYZ(k, p.getX(k) * w, p.getY(k) * w, p.getZ(k) * w); }
     lying.push([x, z, r]);
     const lies = Math.min(1, Math.hypot(x / (BED.width * 0.68), (z - BED.z) / (BED.depth * 0.6)));
-    matrix.compose(at.set(x, BED.y - 0.014 + (1 - lies * lies) * 0.09 + r * 0.35, z), turn.setFromEuler(new THREE.Euler(random() * 3, random() * 3, random() * 3)), size.set(r * (1 + random() * 0.6), r * 0.75, r));
+    matrix.compose(at.set(x, BED.y - 0.014 + (1 - lies * lies) * 0.09 + r * 0.35 + spill(x, z, lies), z), turn.setFromEuler(new THREE.Euler(random() * 3, random() * 3, random() * 3)), size.set(r * (1 + random() * 0.6), r * 0.75, r));
     g.applyMatrix4(matrix); g.computeVertexNormals();
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(p.count * 3).map((_, k) => [ember, 0.8 - 0.6 * ember, (1 - ember) * (0.55 + 0.45 * ((i * 0.618) % 1))][k % 3]), 3));
     pieces.push(g);
@@ -613,7 +615,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
     const wx = x * BED.width * 0.68, wz = z * BED.depth * 0.6;
     // Raked and trodden: it runs out in tongues, not along an oval.
     const r = Math.min(1, Math.hypot(x, z) * (1 + 0.42 * THREE.MathUtils.smoothstep(Math.hypot(x, z), 0.5, 0.9) * (0.35 + fbm3(wx * 7, 5, wz * 11, 3))));
-    ap.setXYZ(i, wx, BED.y - 0.016 + (1 - r * r) * 0.09 + fbm3(wx * 9, 0, wz * 9, 3) * (0.016 - 0.012 * THREE.MathUtils.smoothstep(r, 0.45, 0.8)), BED.z + wz);
+    ap.setXYZ(i, wx, BED.y - 0.016 + (1 - r * r) * 0.09 + fbm3(wx * 9, 0, wz * 9, 3) * (0.016 - 0.012 * THREE.MathUtils.smoothstep(r, 0.45, 0.8)) + spill(wx, BED.z + wz, r), BED.z + wz);
   }
   ash.deleteAttribute('uv'); ash.computeVertexNormals();
   // Blue above 2 is the shade under a lump: dark at its foot, drawn out away from the flames.

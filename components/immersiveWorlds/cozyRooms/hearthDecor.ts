@@ -118,6 +118,7 @@ export function createBulbs(points: THREE.Vector3[], random: Random, time: { val
       void main() {
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
+        vec4 nearer = projectionMatrix * vec4(mv.xy, mv.z + 0.07, 1.0); gl_Position.z = nearer.z / nearer.w * gl_Position.w; // no needle cuts through the glow
         gl_PointSize = 0.085 * glow.x * uHeight * projectionMatrix[1][1] / -mv.z;
         vGlow = glow.x * (0.93 + 0.07 * sin(uTime * 0.6 + glow.y));
       }`,

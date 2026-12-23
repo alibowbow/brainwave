@@ -250,10 +250,13 @@ diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0
   const beyondArch = `(vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)})`;
   const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, gain: 'mix(1.0, 1.45, step(2.64, vStWorld.y))', seeded: true, bed: BREAST.front - 0.036, receding: 1.9, worn: 0.50, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.90, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
 float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0), 0.12 * msUp) * (1.0 - 0.06 * msUp);
+// The jambs stand in raking firelight that shows every pit by itself: their hollows need no more dirt than that.
+float msJamb = (1.0 - smoothstep(1.05, 1.50, vStWorld.y)) * (1.0 - smoothstep(1.62, 1.86, abs(vStWorld.x)));
+stTint /= mix(1.0, mix(0.525, 1.0, smoothstep(0.02, 0.50, stDetail.x)), 0.55 * msJamb);
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 // The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
-stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
+stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(mix(0.62, 0.90, msJamb), 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
 // The piers face the room with their backs to the fire.
 stTint *= 1.0 - 0.22 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.52, 0.95] });
   masonry.color.setScalar(0.74);
@@ -262,7 +265,7 @@ float mrOut = ${beyondArch};
 stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * (1.0 - 0.30 * smoothstep(2.62, 2.80, vStWorld.y));` });
   mortar.color.set('#7d705f');
   // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
-  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.0, relief: 0.76, worn: 0.34, torn: [0.50, 0.74], roughness: 0.88, tint: `
+  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.0, relief: 0.84, worn: 0.40, torn: [0.60, 0.80], roughness: 0.88, tint: `
 float hsBroad = stLarge(vStWorld.xz * vec2(0.55, 0.40)) - 0.5, hsMid = stLarge(vStWorld.xz * vec2(2.1, 1.5) + 0.4) - 0.5, hsTop = smoothstep(0.5, 0.8, stFace.y);
 stTint *= mix(vec3(0.88, 0.87, 0.86), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 0.22, hsBroad)) * (1.0 + 0.34 * hsMid);
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
@@ -1066,8 +1069,11 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
     const gapTo = clearOf(x, y, r);
     if ([...stack, ...splits].every((o, row) => { const gap = gapTo(o, row); if (gap < 0.012) near++; return gap > -0.002; }) && near > 2 && stack.some(o => o.y > y && Math.abs(o.x - x) < o.r + r)) splits.push({ x, y, r });
   }
+  // What a corner of a split would run into: it stops where the next piece begins.
+  const pieces = [...stack, ...splits];
+  const occupied = (x: number, y: number, self: number) => pieces.some((o, row) => row !== self && Math.hypot(x - o.x, y - o.y) < o.r * (row < stack.length ? 1.035 : 0.96) && (cuts[row] ?? []).every(([face, keep]) => (x - o.x) * Math.cos(face) + (y - o.y) * Math.sin(face) < (keep + 0.05) * o.r));
   // Rounds, each just touching the next.
-  [...stack, ...splits].forEach(({ x: lx, y: ly, r }, row) => {
+  pieces.forEach(({ x: lx, y: ly, r }, row) => {
     const round = row < stack.length, oval = 0.034 * bell(row * 8.3), lie = bell(row * 2.9) * Math.PI; // few trunks are round
     const corner = (i: number) => { const n = 3 + Math.floor(bell(row * 5.9) * 1.6), a = lie * 2 + (i % n + 0.32 * (bell(row * 3.1 + (i % n) * 7.7) - 0.5)) / n * Math.PI * 2; return new THREE.Vector2(Math.cos(a), Math.sin(a)).multiplyScalar(r * (n === 3 ? 1.34 : 1.18)); };
     const sides = 3 + Math.floor(bell(row * 5.9) * 1.6), split = cuts[row] ?? [];
@@ -1075,9 +1081,10 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
       const a = i / 64 * Math.PI * 2, u = Math.cos(a), v = Math.sin(a);
       const at = new THREE.Vector2(u, v).multiplyScalar(r * (1.0 - oval + oval * Math.cos(2 * (a - lie)) + 0.060 * noise3(u * 1.3, v * 1.3, row * 3.7) + 0.026 * noise3(u * 3.2, v * 3.2, row)));
       // Split with the axe along one or two faces: nearly flat, a little torn.
-      for (const [face, keep] of split) { const over = at.x * Math.cos(face) + at.y * Math.sin(face) - r * (keep + 0.035 * noise3(at.x / r * 2.1, at.y / r * 2.1, row * 1.9)); if (over > 0) { at.x -= Math.cos(face) * over; at.y -= Math.sin(face) * over; } }
+      // Two faces meet in one edge: cutting the second must not push the wood back out through the first.
+      for (let pass = 0; pass < 7; pass++) for (const [face, keep] of split) { const over = at.x * Math.cos(face) + at.y * Math.sin(face) - r * (keep + 0.035 * noise3(at.x / r * 2.1, at.y / r * 2.1, row * 1.9)); if (over > 0) { at.x -= Math.cos(face) * over; at.y -= Math.sin(face) * over; } }
       return at;
-    }) : Array.from({ length: sides * 8 }, (_, i) => corner(Math.floor(i / 8)).lerp(corner(Math.floor(i / 8) + 1), (i % 8 + 0.5) / 8).multiplyScalar(1 + 0.07 * noise3(i * 0.7, row, 5))));
+    }) : Array.from({ length: sides * 8 }, (_, i) => corner(Math.floor(i / 8)).lerp(corner(Math.floor(i / 8) + 1), (i % 8 + 0.5) / 8).multiplyScalar(1 + 0.07 * noise3(i * 0.7, row, 5))).map(at => { for (let k = 0; k < 24 && occupied(lx + at.x, ly + at.y, row); k++) at.multiplyScalar(0.955); return at; }));
     shape.closePath();
     const len = 0.47 + (round ? random() : bell(row * 1.3)) * 0.02, jut = (round ? random() : bell(row * 7.1)) - (round ? 0.5 : 0.9);
     const g = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: true, bevelSize: -0.0022, bevelThickness: 0.003, bevelSegments: 1, curveSegments: 1 });
@@ -1088,7 +1095,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
     for (let i = 0; i < local.count; i++) local.setZ(i, local.getZ(i) + row * 7.1);
     const tag = [round ? r * 9.8 : 1.6, round ? bell(row * 3.3) : 0.02, bell(row * 6.1)]; // a split shows the heart of a thicker trunk, and no bark
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).map((_, i) => tag[i % 3]), 3));
-    billets.push(place(g, lx, ly, -3.665 + jut * 0.040 - (round ? 0 : 0.030)));
+    billets.push(place(g, lx, ly, -3.665 + jut * 0.040 - (round ? 0 : 0.058)));
   });
   add(mergeGeometries(billets, false)!, splitWood).name = 'hearth-logstore';
   billets.forEach(g => g.dispose());

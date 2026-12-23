@@ -354,7 +354,7 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   if (min(room.x, room.y) > 0.485) fbBase = rugFlower(fbBase, cell, 0.150, w, kind < 0.5 ? RUG_NAVY : kind < 1.5 ? RUG_IVORY : RUG_GOLD, kind < 0.5 ? RUG_GOLD : RUG_NAVY);
   if (border > 0.34) fbBase = rugFlower(fbBase, vec2(0.31 - d.x, d.y), 0.052, w, RUG_IVORY, RUG_GOLD);
   // Borders, from the field outward.
-  vec3 edge = RUG_NAVY;
+  vec3 edge = RUG_NAVY; rugLift *= smoothstep(0.330 - w, 0.330 + w, border); // the lattice ends where the border begins, in relief as in colour
   bool across = inset.y < inset.x;
   float run = across ? rp.x : rp.y, depth = border - 0.215;
   float wave = 0.045 * sin(run * 14.6);

@@ -312,16 +312,16 @@ export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: nu
  * `turn` is where the pattern starts, so courses carry on round a corner.
  */
 export function layBricks(x0: number, x1: number, height: number, turn: number, seed: number, tint: (tone: number, fired: number) => THREE.Color) {
-  const long = 0.23, tall = 0.075, joint = 0.0105, set = 0.013;
+  const long = 0.23, tall = 0.075, joint = 0.0120, set = 0.020;
   const across = [0, 0, 0.018, 0.07, 0.22, 0.4, 0.6, 0.78, 0.93, 0.982, 1, 1], up = [0, 0, 0.055, 0.22, 0.5, 0.78, 0.945, 1, 1];
   const at: number[] = [], color: number[] = [], tile: number[] = [], index: number[] = [];
   for (let row = 0; row * tall < height; row++) for (let col = Math.floor((x0 + turn) / long) - 1; col * long < x1 + turn; col++) {
     const from = (col + (row % 2) * 0.5) * long - turn + (hash(seed + row * 31.7 + col * 5.3) - 0.5) * 0.007, a = Math.max(x0, from + joint / 2), b = Math.min(x1, from + long - joint / 2);
     if (b - a < 0.02) continue;
     const id = seed + row * 57.3 + col * 13.1, w = b - a, h = tall - joint, y0 = row * tall + joint / 2 + (hash(id + 6) - 0.5) * 0.0034, first = at.length / 3;
-    const c = tint(hash(id + 3), hash(id + 8)), stand = (hash(id + 1) - 0.55) * 0.012, lean = (hash(id + 2) - 0.5) * 0.030, tip = (hash(id + 4) - 0.5) * 0.09, spin = (hash(id + 5) - 0.5) * 2.2;
+    const c = tint(hash(id + 3), hash(id + 8)), stand = (hash(id + 1) - 0.55) * 0.017, lean = (hash(id + 2) - 0.5) * 0.045, tip = (hash(id + 4) - 0.5) * 0.12, spin = (hash(id + 5) - 0.5) * 2.2;
     // One or two corners have been knocked off, and every edge has lost a little.
-    const lost = [0, 1, 2, 3].map(k => hash(id + 11 + k) > 0.80 ? 0.010 + 0.020 * hash(id + 17 + k) : 0.002);
+    const lost = [0, 1, 2, 3].map(k => hash(id + 11 + k) > 0.70 ? 0.010 + 0.026 * hash(id + 17 + k) : 0.003);
     up.forEach((v, j) => across.forEach((u, i) => {
       const side = i === 0 || j === 0 || i === across.length - 1 || j === up.length - 1, n = hash(id * 1.7 + i * 5.1 + j * 9.7) - 0.5;
       const x = u * w, y = v * h, edge = Math.min(x, w - x, y, h - y);
@@ -336,7 +336,7 @@ export function layBricks(x0: number, x1: number, height: number, turn: number, 
   // The bed of mortar behind them: pale where it is sound, raked out and black with soot elsewhere.
   const wide = 64, high = 56, k = at.length / 3, lime = tint(0.5, 0), grey = (lime.r + lime.g + lime.b) / 3;
   for (let j = 0; j <= high; j++) for (let i = 0; i <= wide; i++) {
-    const x = x0 - 0.04 + (x1 - x0 + 0.08) * i / wide, y = height * j / high, sound = THREE.MathUtils.smoothstep(noise3(x * 3.1 + seed, y * 3.7, 2) + 0.5 * noise3(x * 11 + seed, y * 13, 5), -0.30, 0.45), c = 0.20 + 1.15 * sound;
+    const x = x0 - 0.04 + (x1 - x0 + 0.08) * i / wide, y = height * j / high, sound = THREE.MathUtils.smoothstep(noise3(x * 3.1 + seed, y * 3.7, 2) + 0.5 * noise3(x * 11 + seed, y * 13, 5), -0.30, 0.45), c = 0.13 + 0.72 * sound;
     at.push(x, y, -set + 0.0055 * sound); color.push((lime.r * 0.5 + grey * 0.62) * c, (lime.g * 0.5 + grey * 0.56) * c, (lime.b * 0.5 + grey * 0.48) * c); tile.push(0.3, 0.7, 1, 0);
     if (i && j) { const q = k + j * (wide + 1) + i, m = wide + 1; index.push(q - m - 1, q - m, q, q - m - 1, q, q - 1); }
   }

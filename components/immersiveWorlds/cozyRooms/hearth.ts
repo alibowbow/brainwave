@@ -251,7 +251,7 @@ float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0),
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 // The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
-stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);`, torn: [0.46, 0.80] });
+stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);`, torn: [0.32, 0.92] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
@@ -269,7 +269,7 @@ stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stF
   hearthStone.color.set('#6c655c');
   const ashFloor = relief.material({ key: 'hearth-ash', measured: false, receding: 1.15, scale: 0.62, relief: 0.50, worn: 0.75, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(1.5, 0.6)) - 0.5, asRow = floor(vStWorld.z / 0.115); vec2 asIn = vec2(fract(vStWorld.x / 0.23 + 0.5 * mod(asRow, 2.0)), fract(vStWorld.z / 0.115)), asEdge = min(asIn, 1.0 - asIn) * vec2(0.23, 0.115), asPx = fwidth(vStWorld.xz); float asJoint = 1.0 - min(smoothstep(0.001, 0.004 + asPx.x, asEdge.x), smoothstep(0.001, 0.004 + asPx.y, asEdge.y)); stTint *= mix(vec3(0.80, 0.60, 0.50) * (1.0 - 0.62 * asJoint), vec3(1.42, 1.40, 1.36), smoothstep(-0.10, 0.10, asDrift + 0.5 * (stDetail.y - 0.5))) * vec3(0.94, 1.0, 1.06); vec2 asGrit = texture2D(uStoneTile, vStWorld.xz * vec2(5.3, 4.7)).ba; stTint *= (0.62 + 0.76 * asGrit.x) * (0.80 + 0.40 * asGrit.y) * mix(1.0, 0.62, smoothstep(0.10, 0.30, stLarge(vStWorld.zx * 0.7) - 0.45));' });
   ashFloor.color.set('#575450');
-  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, receding: 1.55, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.80, gain: 'mix(1.0, 1.7, smoothstep(0.3, 0.8, abs(stFace.x)))', worn: 0.5, torn: [0.48, 0.92], roughness: 0.95, tint: `
+  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, receding: 1.55, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.80, gain: 'mix(1.0, 1.7, smoothstep(0.3, 0.8, abs(stFace.x)))', worn: 0.5, torn: [0.24, 1.0], roughness: 0.95, tint: `
 float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge(vStWorld.xy * vec2(1.5, 0.62) + 0.3);
 stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
 // The fire faces the side walls squarely; what little falls from below still finds the lower lip of every chip.
@@ -282,7 +282,7 @@ vec2 fbHeart = (vStWorld.xy - vec2(0.0, 0.80)) * vec2(1.25, 0.78);
 stTint *= 0.66 + 0.80 * exp(-dot(fbHeart, fbHeart) * 1.7);
 // The corners of the box gather shade from both walls.
 stTint *= 1.0 - 0.58 * exp(-(max(0.0, vStWorld.z + 3.96) + max(0.0, 0.98 - abs(vStWorld.x))) / 0.075);` });
-  const brickTint = (tone: number, fired: number) => { const c = new THREE.Color('#58392b'), k = fired > 0.84 ? 0.66 : 1; return c.setRGB(c.r * THREE.MathUtils.lerp(0.72, 1.28, tone) * k, c.g * THREE.MathUtils.lerp(0.69, 1.23, tone) * k, c.b * THREE.MathUtils.lerp(0.70, 1.10, tone) * k); };
+  const brickTint = (tone: number, fired: number) => { const c = new THREE.Color('#58392b'), k = fired > 0.84 ? 0.66 : 1; return c.setRGB(c.r * THREE.MathUtils.lerp(0.62, 1.34, tone) * k, c.g * THREE.MathUtils.lerp(0.59, 1.30, tone) * k, c.b * THREE.MathUtils.lerp(0.62, 1.16, tone) * k); };
   const ironwork = (color: string, roughness: number, metalness = 0.62, rim = 0) => patchSurface(new THREE.MeshStandardMaterial({ color, metalness, roughness }), {
     key: rim ? 'hearth-iron-lit' : 'hearth-iron',
     emissive: rim ? `totalEmissiveRadiance += vec3(1.0, 0.43, 0.14) * ${rim.toFixed(3)} * smoothstep(0.10, 0.95, (vec4(normal, 0.0) * viewMatrix).x);` : undefined, // the fire along one side
@@ -443,10 +443,10 @@ totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.60, 0.29) * (0.46 * log(
 vec3 fsLight = normalize((viewMatrix * vec4(0.0, 0.62, -3.3, 1.0)).xyz + vViewPosition);
 float fsTurn = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 2.4) * smoothstep(-0.30, 0.55, dot(normal, fsLight));
 fsTurn *= smoothstep(-0.30, -0.02, (vec4(normal, 0.0) * viewMatrix).y) * smoothstep(0.026, 0.062, vSurface.y); // the foot turns under, into its own shade
-totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.5 + vec3(0.30, 0.110, 0.028)) * fsTurn * fsClear;
+totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.9 + vec3(0.46, 0.170, 0.042)) * fsTurn * fsClear;
 // One long glint down the glaze, from the lit wall beside the hearth.
 float fsPane = (0.35 * exp(-pow(abs((normal.x + 0.60) * 6.5), 2.0)) + exp(-pow(abs((normal.x + 0.635) * 21.0), 2.0))) * smoothstep(0.018, 0.078, vSurface.y) * (1.0 - smoothstep(0.090, 0.130, vSurface.y)) * smoothstep(0.0936, 0.0950, length(vSurface.xz));
-totalEmissiveRadiance += vec3(0.072, 0.056, 0.041) * fsPane + diffuseColor.rgb * vec3(1.0, 0.80, 0.62) * 0.050 * smoothstep(-0.01, 0.05, vSurface.y);`;
+totalEmissiveRadiance += vec3(0.062, 0.031, 0.013) * fsPane + diffuseColor.rgb * vec3(1.0, 0.80, 0.62) * 0.050 * smoothstep(-0.01, 0.05, vSurface.y);`;
   const fsShade = `{ float fsBack = mix(0.96, 1.0, smoothstep(-0.75, 0.25, dot(normal, normalize((viewMatrix * vec4(0.0, 0.62, -3.3, 1.0)).xyz + vViewPosition)))) * mix(0.62, 1.0, smoothstep(0.0, 0.045, vSurface.y));
 float fsRun = bwNoise(vec3(vSurface.xz * 30.0, vSurface.y * 7.0)) + 0.5 * bwNoise(vec3(vSurface.xz * 70.0, vSurface.y * 12.0));
 vec3 fsGlaze = mix(vec3(1.0), vec3(1.30, 0.98, 0.70), 0.60 * smoothstep(0.1245, 0.1345, vSurface.y + 0.005 * fsRun)) * (1.0 - 0.24 * (1.0 - smoothstep(0.030, 0.062, vSurface.y + 0.016 * fsRun))) * (1.0 + 0.07 * fsRun);
@@ -631,6 +631,12 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       if (far < BREAST.x1 - 0.085) continue;
       const q = g.attributes.position;
       for (let i = 0; i < q.count; i++) { const out = side * q.getX(i) - mid; if (out > 0) q.setX(i, side * (mid + out * (to - mid) / (far - mid))); }
+      // And no outline is ruled: it swells and draws in, and its corners have long been knocked round.
+      for (let i = 0; i < q.count; i++) {
+        const near = THREE.MathUtils.smoothstep(side * q.getX(i), to - 0.13, to); if (near <= 0) continue;
+        const v = 2 * (q.getY(i) - b.min.y) / (b.max.y - b.min.y) - 1;
+        q.setX(i, q.getX(i) + side * near * (0.020 * noise3(q.getY(i) * 11, index * 3.7, q.getZ(i) * 5) - 0.012 - 0.030 * v ** 6));
+      }
       g.computeBoundingBox();
     }
     const { min, max } = g.boundingBox!, p = g.attributes.position, shade = g.attributes.color, tone = 0.76 + 0.44 * bell(index), hue = bell(index * 1.7 + 3) * 2 - 1;
@@ -658,7 +664,8 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   // joint runs unbroken from the face into the reveal.
   const worn = 0.022, set = 0.034, mortarDepth = BREAST.front - 0.036 - BREAST.back;
   const mortarShape = new THREE.Shape();
-  mortarShape.moveTo(BREAST.x0 + worn, 0); mortarShape.lineTo(BREAST.x1 - worn, 0); mortarShape.lineTo(BREAST.x1 - worn, BREAST.top); mortarShape.lineTo(BREAST.x0 + worn, BREAST.top); mortarShape.closePath();
+  const flank = BREAST.x1 - worn - 0.052; // the outline of the breast belongs to its stones
+  mortarShape.moveTo(-flank, 0); mortarShape.lineTo(flank, 0); mortarShape.lineTo(flank, BREAST.top); mortarShape.lineTo(-flank, BREAST.top); mortarShape.closePath();
   const hole = new THREE.Path();
   const hx = OPENING.rx + set + worn, hy = OPENING.ry + set + worn;
   hole.moveTo(-hx, 0.01); hole.lineTo(-hx, OPENING.spring);
@@ -669,7 +676,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   const smoked = (x: number, y: number, z: number) => Math.max(0.84 * THREE.MathUtils.smoothstep(-z, -BREAST.front + 0.030, -BREAST.front + 0.075), 0.84 * (1 - THREE.MathUtils.smoothstep(beyondOpening(x, y), 0.05, 0.17)));
   add(tint(place(new THREE.ExtrudeGeometry(mortarShape, { depth: mortarDepth - worn, bevelEnabled: true, bevelSize: worn, bevelThickness: worn, bevelSegments: 9, steps: 16, curveSegments: 1 }), 0, 0, BREAST.back), new THREE.Color(1, 1, 1), smoked), mortar, false);
   // Returns of the breast to the wall.
-  for (const side of [-1, 1]) add(tint(place(new THREE.PlaneGeometry(BREAST.front - BREAST.back, BREAST.top), side * (BREAST.x1 + 0.0), BREAST.top / 2, (BREAST.front + BREAST.back) / 2, 0, side * Math.PI / 2), new THREE.Color(1, 1, 1)), mortar);
+  for (const side of [-1, 1]) add(tint(place(new THREE.PlaneGeometry(BREAST.front - BREAST.back, BREAST.top), side * (BREAST.x1 - 0.054), BREAST.top / 2, (BREAST.front + BREAST.back) / 2, 0, side * Math.PI / 2), new THREE.Color(1, 1, 1)), mortar);
 
   // The rubble's ragged corner would throw a torn edge across the side walls:
   // an unseen batten along each corner gives the shadow one clean line.
@@ -1151,7 +1158,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   add(place(stoneBlock(win.w + 0.03, 0.045, 0.14, 627, 0, 0.012), win.x - 0.035, win.y - win.h / 2 - 0.085, -3.93), painted);
   const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97 }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });
-  for (const [x0, x1, seed, outer, held, drawn] of [[-4.12, -3.70, 2.1, -1, CURTAIN_TIE + 0.03, 0.50], [-3.07, -2.674, 6.4, 1, CURTAIN_TIE - 0.035, 0.58]] as const) {
+  for (const [x0, x1, seed, outer, held, drawn] of [[-4.03, -3.70, 2.1, -1, CURTAIN_TIE + 0.03, 0.50], [-3.07, -2.674, 6.4, 1, CURTAIN_TIE - 0.035, 0.58]] as const) {
     const hung = clothSheet(96, 48, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer, held, drawn), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
     // Light soaks through linen: a fold is never lit on one side only.
     for (let i = 0; i < facing.count; i++) { const n = new THREE.Vector3().fromBufferAttribute(facing, i); n.z += (outer > 0 ? 3.2 : 1.6) * THREE.MathUtils.smoothstep(n.z, -0.75, 0.05); n.normalize(); facing.setXYZ(i, n.x, n.y, n.z); }
@@ -1172,8 +1179,8 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     // Hung from rings, one to a pleat.
     for (let k = 0; k < CURTAIN_PLEATS; k++) add(place(new THREE.TorusGeometry(0.0225, 0.0034, 8, 24), x0 + (x1 - x0) * (k + 0.5) / CURTAIN_PLEATS, 2.936, -3.82, 0, Math.PI / 2 - 0.3), brass, false);
   }
-  add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.478, 12), -3.431, 2.95, -3.82, 0, 0, Math.PI / 2), brass);
-  for (const x of [-4.17, -2.672]) add(place(new THREE.SphereGeometry(0.0205, 18, 12), x, 2.95, -3.82), brass, false);
+  add(place(new THREE.CylinderGeometry(0.012, 0.012, 1.40, 12), -3.380, 2.95, -3.82, 0, 0, Math.PI / 2), brass);
+  for (const x of [-4.085, -2.672]) add(place(new THREE.SphereGeometry(0.0205, 18, 12), x, 2.95, -3.82), brass, false);
   add(place(stoneBlock(0.64, 0.045, 0.205, 628, 0, 0.012), win.x - 0.040, win.y - win.h / 2 - 0.0845, -3.8975), painted); // deeper between the curtains
   // A little pale stoneware on the sill, against the evening.
   add(place(thrown([[0, 0], [0.05, 0.004], [0.053, 0.038], [0.050, 0.092], [0.029, 0.128], [0.023, 0.162], [0.030, 0.172], [0.023, 0.172], [0.018, 0.155], [0, 0.145]], 64), win.x - 0.17, win.y - win.h / 2 - 0.0625, -3.853), creamGlaze);

@@ -299,7 +299,7 @@ void main() {
     rooted *= mix(1.0, i == 2 ? mix(0.12, 1.0, far) : mix(0.62, 1.0, far), ends * step(-0.03, gap));
   }
   // Gas has no outline: its skin spans a few pixels. Measured on the sheet itself, since the slope of the flame is only known in blocks of two by two.
-  float px = length(vec2(dFdx(p.x), dFdy(p.y))), edge = 16.0 * px, skin = smoothstep(0.0, mix(46.0, 26.0, lick) * px + 0.012, body);
+  float px = length(vec2(dFdx(p.x), dFdy(p.y))), edge = 16.0 * px, skin = smoothstep(0.0, mix(46.0, 26.0, lick) * px + 0.012 + 3.0 * min(fwidth(body), 0.12), body); // where a fold makes the flank steep, wider still
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
   float cover = smoothstep(0.0, lick * 0.10 + (1.0 - lick) * (0.040 + 0.135 * h + 0.30 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) + edge, body);
   cover *= mix(smoothstep(0.17, 0.44, reach + 0.05 * threads), 1.0, lick);

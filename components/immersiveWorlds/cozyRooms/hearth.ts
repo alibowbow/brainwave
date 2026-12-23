@@ -269,11 +269,17 @@ float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hs
 stTint = mix(stTint, vec3(0.40, 0.40, 0.42) * (0.55 + 0.7 * stDetail.y + 0.5 * stDetail.x), 0.60 * hsSpill);
 float hsNear = hsTop * exp(-pow(abs(vStWorld.x / 0.95), 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
 stTint *= 1.0 - hsNear * (0.16 + 0.60 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
-stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));` });
+stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));
+// The heap of coals and the andirons stand between the fire and the stone: their shade falls toward the room.
+float hsX = abs(vStWorld.x), hsRagged = stLarge(vStWorld.xz * vec2(3.4, 2.0) + 0.7) - 0.5;
+float hsHeap = 0.70 * (1.0 - smoothstep(-0.02, 0.17, vStWorld.z + 3.055 + 0.45 * hsX * hsX + 0.16 * hsRagged)) * (1.0 - smoothstep(0.62, 0.86, hsX));
+vec2 hsPost = vec2(hsX - 0.6, vStWorld.z + 3.24); float hsAway = dot(hsPost, vec2(0.80, 0.60)), hsAside = dot(hsPost, vec2(0.60, -0.80)) / (0.036 + 0.085 * max(hsAway, 0.0));
+float hsIron = 0.66 * exp(-hsAside * hsAside) * smoothstep(-0.02, 0.03, hsAway) * exp(-max(hsAway, 0.0) / 0.55);
+stTint *= 1.0 - hsTop * max(hsHeap, hsIron);` });
   hearthStone.color.set('#6c655c');
   const ashFloor = relief.material({ key: 'hearth-ash', measured: false, receding: 1.15, scale: 0.62, relief: 0.50, worn: 0.75, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(1.5, 0.6)) - 0.5, asRow = floor(vStWorld.z / 0.115); vec2 asIn = vec2(fract(vStWorld.x / 0.23 + 0.5 * mod(asRow, 2.0)), fract(vStWorld.z / 0.115)), asEdge = min(asIn, 1.0 - asIn) * vec2(0.23, 0.115), asPx = fwidth(vStWorld.xz); float asJoint = 1.0 - min(smoothstep(0.001, 0.004 + asPx.x, asEdge.x), smoothstep(0.001, 0.004 + asPx.y, asEdge.y)); stTint *= mix(vec3(0.80, 0.60, 0.50) * (1.0 - 0.62 * asJoint), vec3(1.42, 1.40, 1.36), smoothstep(-0.10, 0.10, asDrift + 0.5 * (stDetail.y - 0.5))) * vec3(0.94, 1.0, 1.06); vec2 asGrit = texture2D(uStoneTile, vStWorld.xz * vec2(5.3, 4.7)).ba; stTint *= (0.62 + 0.76 * asGrit.x) * (0.80 + 0.40 * asGrit.y) * mix(1.0, 0.62, smoothstep(0.10, 0.30, stLarge(vStWorld.zx * 0.7) - 0.45));' });
   ashFloor.color.set('#575450');
-  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, receding: 1.55, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.80, gain: 'mix(1.0, 1.7, smoothstep(0.3, 0.8, abs(stFace.x)))', worn: 0.5, torn: [0.24, 1.0], roughness: 0.95, tint: `
+  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, receding: 1.55, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.80, gain: 'mix(1.0, 1.7, smoothstep(0.3, 0.8, abs(stFace.x)))', worn: 0.5, torn: [0.50, 0.96], roughness: 0.95, tint: `
 float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge(vStWorld.xy * vec2(1.5, 0.62) + 0.3);
 stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
 // The fire faces the side walls squarely; what little falls from below still finds the lower lip of every chip.
@@ -403,11 +409,18 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
     float f = 46.0 * exp2(float(i)), line = fbUv.y * f + 0.30 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 9.0, 60.0 + f));
     rows += cos(6.28318 * line) * (0.55 + 0.90 * bwNoise(vec3(fbUv.x * f * 1.15, floor(line), 71.0))) * bwResolve(rowPx * f * 1.25) * (0.55 + 0.45 * (1.0 - bwResolve(rowPx * f * 3.0)));
   }
-  fbBase *= 1.0 + 0.62 * woolly + 0.06 * rows;
+  fbBase *= 1.0 + 0.62 * woolly + 0.030 * rows;
+  // Farther off three or four knots read as one tuft.
+  float finest = bwResolve(pxArea * 150.0);
+  for (int i = 0; i < 2; i++) {
+    float k = exp2(-float(i)); vec2 clumpAt = fbUv * vec2(82.0, 46.0) * k + 0.9 * vec2(bwNoise(vec3(fbUv * 24.0 * k, 85.0)), bwNoise(vec3(fbUv * 24.0 * k, 86.0))); clumpAt.x += 0.5 * mod(floor(clumpAt.y), 2.0);
+    vec2 clumpIn = abs(fract(clumpAt) - 0.5); float clumpDye = bwHash1(vec3(floor(clumpAt), 87.0));
+    fbBase *= 1.0 + (1.0 - finest) * bwResolve(pxArea * 62.0 * k) * (i == 0 ? 1.0 : 0.6) * (0.42 * (clumpDye - 0.5) + 0.12 - 0.46 * smoothstep(0.18, 0.50, max(clumpIn.x, clumpIn.y)));
+  }
   // Close to, every knot shows: its own shade of the dye, its two ends of yarn, and the dark between it and the next.
   vec2 knotAt = fbUv * vec2(178.0, 132.0) + 0.55 * vec2(bwNoise(vec3(fbUv * 60.0, 81.0)), bwNoise(vec3(fbUv * 60.0, 82.0))); knotAt.x += 0.5 * mod(floor(knotAt.y), 2.0);
   vec2 knotIn = abs(fract(knotAt) - 0.5); float knotDye = bwHash1(vec3(floor(knotAt), 83.0));
-  fbBase *= 1.0 + bwResolve(pxArea * 150.0) * (0.62 * (knotDye - 0.5) + 0.17 - 0.66 * smoothstep(0.20, 0.50, max(knotIn.x, knotIn.y)));
+  fbBase *= 1.0 + finest * (0.62 * (knotDye - 0.5) + 0.17 - 0.66 * smoothstep(0.20, 0.50, max(knotIn.x, knotIn.y)));
   fbBase *= 1.0 - 0.66 * smoothstep(3.755, 3.850, fbUv.y); // the shade under the hearthstone
   // Nearest the hearth the wool glows; toward the viewer it falls into the room's shade.
   fbBase *= mix(vec3(0.56, 0.55, 0.60), vec3(1.22, 1.12, 1.0), smoothstep(0.6, 3.7, fbUv.y));
@@ -1340,11 +1353,11 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
   cup.add(new THREE.Mesh(handleShape, mugGlaze));
   const coffee = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#2c160b', roughness: 0.30, specularIntensity: 0.10, specularColor: '#ffb27a', clearcoat: 0.05, clearcoatRoughness: 0.20 }), {
     key: 'hearth-coffee', color: 'diffuseColor.rgb *= 1.0 + vec3(3.2, 2.0, 1.3) * smoothstep(0.076, 0.093, length(vSurface.xz));', objectSpace: true,
-    emissive: `vec3 cfRay = normalize(vSurfaceWorld - cameraPosition), cfUp = vec3(0.016 * bwNoise(vec3(vSurface.xz * 26.0, 1.0)), 1.0, 0.016 * bwNoise(vec3(vSurface.xz * 26.0, 7.0)));
+    emissive: `vec3 cfRay = normalize(vSurfaceWorld - cameraPosition), cfUp = vec3(0.020 * bwNoise(vec3(vSurfaceWorld.xz * vec2(16.0, 30.0), 1.0)), 1.0, 0.075 * bwNoise(vec3(vSurfaceWorld.xz * vec2(9.0, 44.0), 7.0)));
 vec3 cfBack = reflect(cfRay, normalize(cfUp)), cfHit = vSurfaceWorld + cfBack * ((-3.40 - vSurfaceWorld.z) / min(cfBack.z, -0.05));
-float cfShare = 0.02 + 0.98 * pow(1.0 - abs(cfRay.y), 5.0);
+float cfShare = 0.03 + 0.97 * pow(1.0 - abs(cfRay.y), 5.0);
 // The fire itself, the lit brick above it, then the pale stones over the arch.
-totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.42), 2.0) - pow(abs((cfHit.y - 0.70) / 0.52), 2.0)) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
+totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.86), 2.0) - pow(abs((cfHit.y - 0.80) / 0.62), 2.0)) * (0.55 + 1.1 * bwNoise(vec3(cfHit.x * 9.0, cfHit.y * 1.2, 2.0))) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
   });
   const tea = new THREE.Mesh(new THREE.LatheGeometry([[0.0932, 0.0012], [0.0912, 0.0005], [0.088, 0.0001], [0.084, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 120), coffee);
   tea.position.set(-0.16, 0.785, -0.2); table.add(tea);

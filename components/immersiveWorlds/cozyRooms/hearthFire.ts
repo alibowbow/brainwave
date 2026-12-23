@@ -367,6 +367,7 @@ void main() {
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.24, 0.66, heat), nearer);
+  solid *= 1.0 - 0.55 * nearer * smoothstep(0.55, 0.95, p.y); // high up it only adds its light
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
   solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(6.0, 1.8, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
@@ -489,13 +490,13 @@ float fwUpper = step(8.4, fwP.x) * (1.0 - smoothstep(0.06, 0.62, fwP.x - 9.3 + 0
 float fwStub = smoothstep(6.36, 6.52, fwP.x) * step(fwP.x, 7.4), fwFacing = step(5.4, fwP.x) * step(fwP.x, 7.4) * smoothstep(0.40, 0.78, fwUnder + 0.16 * bwFbm3(vSurfaceWorld * 9.0)) * (1.0 - smoothstep(0.30, 0.62, fwReach));
 fwChar = smoothstep(0.25, 0.72, fwChar + 0.62 * fwUpper + 0.8 * fwStub + 0.55 * fwFacing);
 // Fire eats into the sawn face from its rim, deepest where it lies in the coals.
-fwChar = mix(fwChar, 0.97 * smoothstep(0.24, 0.74, fwRim * 0.55 + 2.8 * max(0.0, 0.320 - vSurfaceWorld.y) + 0.55 * bwFbm3(vSurfaceWorld * 10.0) + 0.10 * bwNoise(vSurfaceWorld * 46.0) + 0.10 * fwOther), fwSawn);
+fwChar = mix(fwChar, 0.98 * smoothstep(0.02, 0.50, fwRim * 0.55 + 2.8 * max(0.0, 0.320 - vSurfaceWorld.y) + 0.55 * bwFbm3(vSurfaceWorld * 10.0) + 0.10 * bwNoise(vSurfaceWorld * 46.0) + 0.10 * fwOther), fwSawn);
 vec3 fwBlock = charBlocks(fwP);
 // Cracks narrower than a pixel dim and widen instead of breaking into dots.
 float fwBlur = length(fwidth(fwP)) * 14.0, fwCrackSeen = 0.17 / (0.17 + fwBlur);
 float fwCrack = (1.0 - smoothstep(0.02, 0.17 + fwBlur, fwBlock.x)) * fwCrackSeen;
 float fwTone = bwNoise(BW_ROT * fwP * 19.0);
-vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone) * mix(1.0, 0.70 + 1.5 * fwYears * fwYears, fwSawn * bwResolve(length(fwidth(fwP)) * 78.0));
+vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone) * mix(1.0, 0.82 + 0.62 * fwYears * fwYears, fwSawn * bwResolve(length(fwidth(fwP)) * 78.0));
 float fwAsh = smoothstep(0.05, 0.55, bwFbm3(vSurfaceWorld * 15.0) + 0.34 * vSurfaceNormal.y) * fwChar;
 fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.10 + mix(0.30, 0.95, step(5.4, fwP.x)) * smoothstep(0.10, 0.90, vSurfaceNormal.y) * smoothstep(0.08, 0.42, dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld))) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
 fwColor = mix(fwColor, fwCoal * (1.0 - 0.6 * fwCrack), fwChar);
@@ -655,7 +656,7 @@ float clAsh = smoothstep(0.26, 0.84, clUp * 0.42 + clLump.y * 0.35 + clLump.z * 
 float clMid = exp(-pow(abs(clP.x / 0.27), 2.0)) * (1.0 - smoothstep(1.2, 1.8, vColor.b)); // hottest right under the flames
 clAsh *= 1.0 - 0.46 * clMid;
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
-diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.430, 0.440, 0.460) * (0.80 + 0.40 * clGrain), clAsh * mix(0.34, 0.98, smoothstep(0.35, 0.78, clLump.z)));
+diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.430, 0.440, 0.460) * (0.80 + 0.40 * clGrain), clAsh * mix(0.36, 1.25, smoothstep(0.35, 0.78, clLump.z)));
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
 vec3 clQ = clP * vec3(1.0, 1.0, mix(1.0, 0.42, clBed)); // drawn out toward the room by the rake, so it does not lie in streaks
 float clPx = length(fwidth(clP)), clArea = sqrt(length(dFdx(clP)) * length(dFdy(clP))); // it is seen at a slant: judged by its length the powder would blur away
@@ -669,7 +670,7 @@ float clDraught = 0.5 + 1.0 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.26, uFire
 float clHeat = (1.0 - smoothstep(0.70, 1.30 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught + 0.30 * clMid) * uFireHeat;
 // The bed keeps its heat between the lumps; their crowns cool under a skin of ash.
 // One lump in three has caught right through and glows on its faces too.
-float clCaught = smoothstep(0.50, 0.74, clLump.x) * (1.0 - 0.45 * clAsh);
+float clCaught = smoothstep(0.38, 0.66, clLump.x) * (1.0 - 0.45 * clAsh);
 float clWarm = clamp(clHeat, 0.0, 1.1); // what a lump takes from the fire round it, before its own crust
 float clLive = clBed * smoothstep(0.40, 0.62, bwNoise(clP * vec3(38.0, 1.0, 38.0) + 3.0)) * smoothstep(-0.2, 0.35, bwNoise(clP * vec3(7.0, 1.0, 7.0))) * exp(-max(clReach - 0.60, 0.0) * 5.0) * (0.6 + 0.6 * clDraught);
 // The crust is opaque: light comes out of its cracks and from between the lumps, never through it.

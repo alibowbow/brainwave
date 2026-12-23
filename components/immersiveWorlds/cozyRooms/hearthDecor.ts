@@ -204,7 +204,10 @@ export function createEveningPane(width: number, height: number, time: { value: 
           c = mix(c, vec3(0.150, 0.205, 0.315), stand.z);
           c = mix(c, vec3(0.135, 0.190, 0.298), 0.50 * exp(-pow(abs((q.y - 0.080) * 22.0), 2.0)));
           // Someone is home across the valley: a snowed-in roof and one lit window.
-          vec2 hut = q - vec2(-0.5915, 0.1010); float eave = 0.0062 - 0.62 * abs(hut.x);
+          vec2 hut = q - vec2(-0.5915, 0.1000);
+          float knoll = 0.0958 - 1.6 * hut.x * hut.x + 0.0030 * n1(q.x * 60.0) - q.y; // on a rise of its own
+          c = mix(c, mix(vec3(0.225, 0.285, 0.400), vec3(0.150, 0.205, 0.315), smoothstep(0.0, 0.016, knoll)), 0.92 * smoothstep(-0.0008, 0.0008, knoll));
+          float eave = 0.0062 - 0.62 * abs(hut.x);
           float roof = step(abs(hut.x), 0.0130) * step(0.0018 - 0.0002, hut.y - 0.0040) * step(hut.y - 0.0040, 0.0018 + max(eave + 0.0022, 0.0)), wall = step(abs(hut.x), 0.0098) * step(-0.006, hut.y) * step(hut.y, 0.0060);
           c = mix(c, vec3(0.040, 0.058, 0.098), wall); c = mix(c, vec3(0.235, 0.295, 0.410), roof);
           vec2 lit = abs(hut - vec2(0.0010, 0.0016)) - vec2(0.0019, 0.0021);
@@ -216,8 +219,8 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float crest = slope(q.x), down = clamp((crest - q.y) / 0.052, 0.0, 1.0);
           float drift = n2(vec2(q.x * 26.0 + 9.0 * down, q.y * 70.0 + q.x * 22.0)) * 0.62 + n2(vec2(q.x * 90.0, q.y * 210.0 + q.x * 60.0)) * 0.38;
           // Hollows lie in the blue shade of the drift before them, whose lip catches the moon.
-          float wave = q.y * 46.0 + 3.4 * n1(q.x * 9.0 + 4.0) + 1.1 * n1(q.x * 31.0), lip = fract(wave);
-          drift += 0.34 * (smoothstep(0.0, 0.75, lip) * (1.0 - smoothstep(0.84, 1.0, lip)) - 0.45) * smoothstep(0.10, 0.45, down);
+          float wave = q.y * 34.0 + 3.0 * n1(q.x * 5.0 + 4.0) + 1.6 * n2(q * vec2(9.0, 20.0)), lip = fract(wave);
+          drift += 0.20 * (smoothstep(0.0, 0.75, lip) * (1.0 - smoothstep(0.84, 1.0, lip)) - 0.45) * smoothstep(0.10, 0.45, down);
           c = mix(c, mix(vec3(0.235, 0.295, 0.410), vec3(0.122, 0.166, 0.262), smoothstep(0.0, 1.0, down)) * (0.62 + 0.74 * drift), stand.z);
           // A pasture fence half buried in it: posts not quite plumb, straight rails nailed from one to the next.
           float bay = (q.x + 0.4) / 0.0205, post = floor(bay + 0.5), off = (bay - post) * 0.0205, lean = 0.34 * (h1(post) - 0.5);

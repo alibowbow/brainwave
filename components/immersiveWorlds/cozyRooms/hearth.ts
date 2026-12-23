@@ -138,7 +138,7 @@ hwG.g = clamp(hwG.g + 0.42 * (hwF.g - 0.5), 0.0, 1.0); hwG.b = max(hwG.b, 0.75 *
 float hwCheck = hewnCheck(vSurface);
 float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0.0)) * 0.6 + 0.6 * bwFbm3(vSurface * 3.0));
 float hwDown = smoothstep(0.35, 0.90, -normalize(vSurfaceNormal).y); // seen from below the grain runs together
-diffuseColor.rgb *= wgTone(hwG, mix(0.96, 0.62, hwDown), mix(0.80, 0.40, hwDown)) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.17 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
+diffuseColor.rgb *= wgTone(hwG, mix(0.96, 0.62, hwDown), mix(0.80, 0.40, hwDown)) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.13 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
 vec3 hwKnot = hewnKnot(vSurface);
@@ -280,6 +280,7 @@ stTint /= mix(1.0, mix(0.525, 1.0, smoothstep(0.02, 0.50, stDetail.x)), 0.55 * m
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 // The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
+stTint *= mix(1.0, 0.70 + 0.52 * stDetail.y, 0.8 * msReveal * (1.0 - msJamb)); // worn round, but still the same stone
 stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(mix(0.62, 0.66, msJamb), 1.0, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
 // The piers face the room with their backs to the fire.
 stTint *= 1.0 - 0.45 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.52, 0.95] });
@@ -296,7 +297,7 @@ stTint *= mix(vec3(0.90, 0.87, 0.80), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
 stTint = mix(stTint, vec3(0.40, 0.40, 0.42) * (0.55 + 0.7 * stDetail.y + 0.5 * stDetail.x), 0.60 * hsSpill);
 float hsNear = hsTop * exp(-pow(abs(vStWorld.x / 0.95), 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
-stTint *= 1.0 - hsNear * (0.20 + 0.42 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
+stTint *= 1.0 - hsNear * (0.22 + 0.36 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
 stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));
 // The heap of coals and the andirons stand between the fire and the stone: their shade falls toward the room.
 float hsX = abs(vStWorld.x), hsRagged = stLarge(vStWorld.xz * vec2(3.4, 2.0) + 0.7) - 0.5;
@@ -1054,7 +1055,7 @@ swCut *= 1.0 - 0.40 * swSplit;
 swCut = mix(swCut, vec3(0.255, 0.182, 0.130) * (0.80 + 0.7 * bwNoise(vec3(swP.xy * 90.0, swSeed))), smoothstep(-swSoft, swSoft, swR / swRadius - 0.895 - 0.03 * swB.b + 0.02 * bwNoise(vec3(swP.xy * 40.0, swSeed))));
 float swFibre = bwNoise(vec3(swP.xy * 55.0, swP.z * 3.5)), swPlate = bwRidged(vec3(swP.xy * 30.0, swP.z * 6.0));
 float swTorn = bwNoise(vec3(swP.xy * 130.0, swP.z * 2.2 + swSeed)), swSliver = bwRidged(vec3(swP.xy * 46.0, swP.z * 1.4 + swSeed));
-vec3 swFlank = mix(vec3(0.270, 0.176, 0.108) * (0.80 + 0.30 * swFibre + 0.42 * swTorn * bwResolve(swPixel * 60.0) - 0.40 * smoothstep(0.72, 0.95, swSliver)) * (1.0 + 0.30 * bwNoise(vec3(swP.xy * 24.0, swP.z * 1.8))), mix(vec3(0.075, 0.052, 0.038), vec3(0.24, 0.175, 0.125), swPlate), swSide);
+vec3 swFlank = mix(vec3(0.270, 0.176, 0.108) * (0.80 + 0.30 * swFibre + 0.42 * swTorn * bwResolve(swPixel * 60.0) - 0.30 * smoothstep(0.72, 0.95, swSliver) * bwResolve(swPixel * 46.0)) * (1.0 + 0.30 * bwNoise(vec3(swP.xy * 24.0, swP.z * 1.8))), mix(vec3(0.075, 0.052, 0.038), vec3(0.24, 0.175, 0.125), swPlate), swSide);
 diffuseColor.rgb = mix(swFlank, swCut, swEnd) * mix(vec3(0.80, 0.75, 0.71), vec3(1.70, 1.58, 1.42), fract(swB.g * 7.3)) * mix(vec3(0.70, 0.72, 0.80), vec3(1.62, 1.44, 1.20), smoothstep(-3.80, -2.05, vSurfaceWorld.x + 0.10 * swN.x)) * (1.0 + 1.3 * (1.0 - swEnd) * smoothstep(0.35, 0.90, swN.y) * smoothstep(0.80, 0.92, vSurfaceWorld.y));
 // Little light finds its way in between the rounds.
 diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.1)) / 0.016), 1.0, max(swEnd, smoothstep(-0.10, 0.45, swN.y) * smoothstep(0.84, 0.92, vSurfaceWorld.y)));`,
@@ -1424,11 +1425,11 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
   cup.add(new THREE.Mesh(handleShape, mugGlaze));
   const coffee = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#2c160b', roughness: 0.30, specularIntensity: 0.10, specularColor: '#ffb27a', clearcoat: 0.05, clearcoatRoughness: 0.20 }), {
     key: 'hearth-coffee', color: 'diffuseColor.rgb *= 1.0 + vec3(3.2, 2.0, 1.3) * smoothstep(0.076, 0.093, length(vSurface.xz));', objectSpace: true,
-    emissive: `vec3 cfRay = normalize(vSurfaceWorld - cameraPosition), cfUp = vec3(0.050 * bwNoise(vec3(vSurfaceWorld.xz * 15.0, 1.0)), 1.0, 0.055 * bwNoise(vec3(vSurfaceWorld.xz * vec2(13.0, 17.0), 7.0)) + 0.010 * bwNoise(vec3(vSurfaceWorld.xz * 48.0, 4.0)));
+    emissive: `vec3 cfRay = normalize(vSurfaceWorld - cameraPosition), cfUp = vec3(0.022 * bwNoise(vec3(vSurfaceWorld.xz * 15.0, 1.0)), 1.0, 0.026 * bwNoise(vec3(vSurfaceWorld.xz * vec2(13.0, 17.0), 7.0)) + 0.005 * bwNoise(vec3(vSurfaceWorld.xz * 48.0, 4.0)));
 vec3 cfBack = reflect(cfRay, normalize(cfUp)), cfHit = vSurfaceWorld + cfBack * ((-3.40 - vSurfaceWorld.z) / min(cfBack.z, -0.05));
 float cfShare = 0.03 + 0.97 * pow(1.0 - abs(cfRay.y), 5.0);
 // The fire itself, the lit brick above it, then the pale stones over the arch.
-totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.86), 2.0) - pow(abs((cfHit.y - 0.80) / 0.50), 2.0)) * (0.55 + 1.1 * bwNoise(vec3(cfHit.x * 9.0, cfHit.y * 1.2, 2.0))) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
+totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.86), 2.0) - pow(abs((cfHit.y - 0.80) / 0.50), 2.0)) * (0.85 + 0.4 * bwNoise(vec3(cfHit.x * 5.0, cfHit.y * 1.2, 2.0))) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
   });
   const tea = new THREE.Mesh(new THREE.LatheGeometry([[0.0932, 0.0012], [0.0912, 0.0005], [0.088, 0.0001], [0.084, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 120), coffee);
   tea.position.set(-0.16, 0.785, -0.2); table.add(tea);

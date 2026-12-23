@@ -101,7 +101,7 @@ vec2 wgPlace(vec3 p) { vec3 q = p.${{ x: 'xyz', y: 'yxz', z: 'zxy' }[o.axis ?? '
     color: `
 vec2 wgAt = wgPlace(vSurface); float wgBoard = 0.5;
 ${boards ? `{
-  float across = wgAt.y / ${boards.width.toFixed(3)}, col = floor(across), run = (wgAt.x + bwHash1(vec3(col, 3.0, 7.0)) * ${boards.length.toFixed(3)}) / ${boards.length.toFixed(3)}, row = floor(run);
+  float across = wgAt.y / ${boards.width.toFixed(3)}, col = floor(across), run = (wgAt.x + (fract(0.5 * col) + 0.36 * bwHash1(vec3(col, 3.0, 7.0))) * ${boards.length.toFixed(3)}) / ${boards.length.toFixed(3)}, row = floor(run);
   wgBoard = bwHash1(vec3(col, row, 11.0)); wgShift = vec2(wgBoard * 5.3 + row * 0.7, bwHash1(vec3(col, row, 5.0)) * 3.1);
   // Each kind of joint is a line of its own width: thinner than a pixel it pales, it never breaks up.
   float side = min(fract(across), 1.0 - fract(across)) * ${boards.width.toFixed(3)}, butt = min(fract(run), 1.0 - fract(run)) * ${boards.length.toFixed(3)};

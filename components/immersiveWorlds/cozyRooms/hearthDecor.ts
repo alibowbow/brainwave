@@ -126,11 +126,11 @@ export function createBulbs(points: THREE.Vector3[], random: Random, time: { val
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
         // A few pixels across: only a soft core still reads as round.
-        float core = exp(-r * r * 60.0);
+        float few = smoothstep(0.08, 0.16, fwidth(r)), core = exp(-r * r * mix(60.0, 24.0, few)) * mix(1.0, 0.40, few);
         // The glass itself: a small drop with an edge, hanging from its cap.
         vec2 q = (gl_PointCoord - 0.5) * 2.0; q.x *= 1.0 + 1.1 * smoothstep(0.02, -0.24, q.y); float px = fwidth(r);
         float glass = 1.0 - smoothstep(0.205 - px, 0.205 + px, length(q * vec2(1.12, 0.86)));
-        glass = mix(glass, 0.85 * exp(-r * r * 16.0), smoothstep(0.05, 0.11, px)); // too few pixels for an edge: a disc would come out square
+        glass = mix(glass, 0.75 * exp(-r * r * 13.0), smoothstep(0.05, 0.11, px)); // too few pixels for an edge: a disc would come out square
         float halo = exp(-r * r * 8.0) * (1.0 - smoothstep(0.7, 1.0, r));
         gl_FragColor = vec4((vec3(4.6, 3.1, 1.6) * core + vec3(1.5, 0.80, 0.27) * glass + vec3(0.86, 0.36, 0.10) * halo) * vGlow, 1.0);
         #include <tonemapping_fragment>

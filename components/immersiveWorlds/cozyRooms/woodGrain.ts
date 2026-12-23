@@ -108,7 +108,7 @@ ${boards ? `{
   float sidePx = max(length(vec2(dFdx(wgAt.y), dFdy(wgAt.y))), 1e-5), buttPx = max(length(vec2(dFdx(wgAt.x), dFdy(wgAt.x))), 1e-5);
   wgSeam = min(mix(1.0, smoothstep(0.0006, max(0.0042, sidePx * 1.3), side), min(1.0, 0.0085 / sidePx)), mix(1.0, smoothstep(0.0006, max(0.0042, buttPx * 1.3), butt), min(1.0, 0.0085 / buttPx)));
 }` : ''}
-wgG = wgTap((wgAt + wgShift) * ${scale}, wgAt * ${(+scale * 0.75).toFixed(3)});
+wgG = wgTap((wgAt + wgShift) * ${scale}, wgAt * ${scale});
 wgWear = smoothstep(0.10, 0.55, bwFbm3(vSurface * 1.1 + 4.0));
 diffuseColor.rgb *= wgTone(wgG, ${(o.figure ?? 0.8).toFixed(3)}, 0.30) * (${boards ? `1.0 + ${boards.tone.toFixed(3)} * (wgBoard - 0.5)` : '1.0'}) * (1.0 + 0.16 * bwFbm3(vec3(wgAt * vec2(0.9, 2.6), 3.0)));
 diffuseColor.rgb *= mix(0.22, 1.0, wgSeam);`,

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { noise3 } from '../shared/render/noise';
 import { FullscreenPass, passMaterial } from '../shared/render/targets';
 
 /*
@@ -308,13 +309,13 @@ export function dressStone(g: THREE.BufferGeometry, seed: number, o: { proud: nu
  * `turn` is where the pattern starts, so courses carry on round a corner.
  */
 export function layBricks(x0: number, x1: number, height: number, turn: number, seed: number, tint: (tone: number, fired: number) => THREE.Color) {
-  const long = 0.23, tall = 0.075, joint = 0.0085, set = 0.013;
+  const long = 0.23, tall = 0.075, joint = 0.0105, set = 0.013;
   const across = [0, 0, 0.018, 0.07, 0.22, 0.4, 0.6, 0.78, 0.93, 0.982, 1, 1], up = [0, 0, 0.055, 0.22, 0.5, 0.78, 0.945, 1, 1];
   const at: number[] = [], color: number[] = [], tile: number[] = [], index: number[] = [];
   for (let row = 0; row * tall < height; row++) for (let col = Math.floor((x0 + turn) / long) - 1; col * long < x1 + turn; col++) {
-    const from = (col + (row % 2) * 0.5) * long - turn, a = Math.max(x0, from + joint / 2), b = Math.min(x1, from + long - joint / 2);
+    const from = (col + (row % 2) * 0.5) * long - turn + (hash(seed + row * 31.7 + col * 5.3) - 0.5) * 0.007, a = Math.max(x0, from + joint / 2), b = Math.min(x1, from + long - joint / 2);
     if (b - a < 0.02) continue;
-    const id = seed + row * 57.3 + col * 13.1, w = b - a, h = tall - joint, y0 = row * tall + joint / 2, first = at.length / 3;
+    const id = seed + row * 57.3 + col * 13.1, w = b - a, h = tall - joint, y0 = row * tall + joint / 2 + (hash(id + 6) - 0.5) * 0.0034, first = at.length / 3;
     const c = tint(hash(id + 3), hash(id + 8)), stand = (hash(id + 1) - 0.55) * 0.012, lean = (hash(id + 2) - 0.5) * 0.030, tip = (hash(id + 4) - 0.5) * 0.09, spin = (hash(id + 5) - 0.5) * 2.2;
     // One or two corners have been knocked off, and every edge has lost a little.
     const lost = [0, 1, 2, 3].map(k => hash(id + 11 + k) > 0.80 ? 0.010 + 0.020 * hash(id + 17 + k) : 0.002);
@@ -324,15 +325,18 @@ export function layBricks(x0: number, x1: number, height: number, turn: number, 
       const near = lost.reduce((d, r, k) => d + Math.max(0, r - Math.hypot(k % 2 ? w - x : x, k > 1 ? h - y : y)), 0);
       const z = side ? -set - 0.004 : stand + lean * (u - 0.5) * w * 2 + tip * (v - 0.5) * h - 0.0040 * (1 - THREE.MathUtils.smoothstep(edge, 0, 0.0055)) - near * 0.75 + n * 0.0014;
       at.push(a + x + (edge < 0.002 ? n * 0.0035 : 0), y0 + y + (edge < 0.002 ? (hash(id + i * 3.3 + j * 7.9) - 0.5) * 0.0030 : 0), z);
-      const shade = side ? 0.16 : 0.72 + 0.28 * THREE.MathUtils.smoothstep(edge, 0, 0.004);
+      const shade = side ? 0.30 : 0.72 + 0.28 * THREE.MathUtils.smoothstep(edge, 0, 0.004);
       color.push(c.r * shade, c.g * shade, c.b * shade); tile.push(hash(id + 37.1), hash(id + 41.3), Math.cos(spin), Math.sin(spin));
       if (i && j) { const k = first + j * across.length + i, m = across.length; index.push(k - m - 1, k - m, k, k - m - 1, k, k - 1); }
     }));
   }
-  // The bed of mortar behind them, raked back and dark with soot.
-  const k = at.length / 3, dark = tint(0.5, 0).multiplyScalar(0.26);
-  for (const [x, y] of [[x0 - 0.04, 0], [x1 + 0.04, 0], [x1 + 0.04, height], [x0 - 0.04, height]]) { at.push(x, y, -set); color.push(dark.r, dark.g, dark.b); tile.push(0.3, 0.7, 1, 0); }
-  index.push(k, k + 1, k + 2, k, k + 2, k + 3);
+  // The bed of mortar behind them: pale where it is sound, raked out and black with soot elsewhere.
+  const wide = 64, high = 56, k = at.length / 3, lime = tint(0.5, 0), grey = (lime.r + lime.g + lime.b) / 3;
+  for (let j = 0; j <= high; j++) for (let i = 0; i <= wide; i++) {
+    const x = x0 - 0.04 + (x1 - x0 + 0.08) * i / wide, y = height * j / high, sound = THREE.MathUtils.smoothstep(noise3(x * 3.1 + seed, y * 3.7, 2) + 0.5 * noise3(x * 11 + seed, y * 13, 5), -0.30, 0.45), c = 0.20 + 1.15 * sound;
+    at.push(x, y, -set + 0.0055 * sound); color.push((lime.r * 0.5 + grey * 0.62) * c, (lime.g * 0.5 + grey * 0.56) * c, (lime.b * 0.5 + grey * 0.48) * c); tile.push(0.3, 0.7, 1, 0);
+    if (i && j) { const q = k + j * (wide + 1) + i, m = wide + 1; index.push(q - m - 1, q - m, q, q - m - 1, q, q - 1); }
+  }
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.Float32BufferAttribute(at, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(color, 3)); g.setAttribute('stoneSeed', new THREE.Float32BufferAttribute(tile, 4));
   g.setIndex(index); g.computeVertexNormals();

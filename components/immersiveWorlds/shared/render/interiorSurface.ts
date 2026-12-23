@@ -219,7 +219,7 @@ diffuseColor.rgb = glColor;`,
     height: 'glFlow * 0.0004',
     emissive: o.glow,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.06 * glFlow, 0.05, 1.0);',
-    lights: `${o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim;' : ''}${o.shade ?? ''}` || undefined,
+    lights: `${o.calmRims ? 'float glRim = 1.0 - smoothstep(0.08, 0.42, length(fwidth(normal))); material.clearcoat *= glRim; material.specularF90 *= glRim; material.specularColor *= 0.35 + 0.65 * glRim;' : ''}${o.shade ?? ''}` || undefined,
   });
 }
 

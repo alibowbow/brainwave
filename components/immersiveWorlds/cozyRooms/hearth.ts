@@ -331,7 +331,7 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   // Pile lies toward the viewer: seen this flatly, only its fine strokes along the nap can be told apart.
   vec2 pxX = dFdx(fbUv), pxY = dFdy(fbUv); float pxArea = sqrt(abs(pxX.x * pxY.y - pxX.y * pxY.x)); // the same at the sides, where the view shears it
   float pile = 0.45 * bwNoise(vec3(fbUv * vec2(74.0, 42.0), 23.0)) * bwResolve(pxArea * 55.0) + 0.50 * bwNoise(vec3(fbUv * vec2(160.0, 98.0), 27.0)) * bwResolve(pxArea * 125.0);
-  rp.y += 0.0040 * pile; // so every edge of the drawing is broken by the same fibres
+  rp.y += 0.0020 * pile; // so every edge of the drawing is broken by the same fibres
   // Knots are not perfectly even: the drawing wavers by a few millimetres.
   float rgFine = bwResolve(pxArea * 44.0);
   rp += 0.007 * vec2(bwNoise(vec3(fbUv * 7.0, 1.0)), bwNoise(vec3(fbUv * 7.0, 2.0))) + 0.0014 * rgFine * vec2(bwNoise(vec3(fbUv * 37.0, 1.0)), bwNoise(vec3(fbUv * 37.0, 2.0))) + 0.0004 * rgFine * vec2(bwNoise(vec3(fbUv * 120.0, 3.0)), bwNoise(vec3(fbUv * 120.0, 4.0)));
@@ -392,12 +392,12 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
     float f = 46.0 * exp2(float(i)), line = fbUv.y * f + 0.30 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 9.0, 60.0 + f));
     rows += cos(6.28318 * line) * (0.55 + 0.90 * bwNoise(vec3(fbUv.x * f * 1.15, floor(line), 71.0))) * bwResolve(rowPx * f * 1.25) * (0.55 + 0.45 * (1.0 - bwResolve(rowPx * f * 3.0)));
   }
-  fbBase *= 1.0 + 0.44 * woolly + 0.24 * rows;
+  fbBase *= 1.0 + 0.58 * woolly + 0.13 * rows;
   fbBase *= 1.0 - 0.66 * smoothstep(3.755, 3.850, fbUv.y); // the shade under the hearthstone
   // Nearest the hearth the wool glows; toward the viewer it falls into the room's shade.
   fbBase *= mix(vec3(0.56, 0.55, 0.60), vec3(1.22, 1.12, 1.0), smoothstep(0.6, 3.7, fbUv.y));
   float nap = bwNoise(vec3(fbUv * vec2(1.3, 7.5), 15.0)) + 0.6 * bwNoise(vec3(fbUv * vec2(4.0, 17.0), 19.0));
-  fbBase *= 1.0 + 0.34 * nap;
+  fbBase *= 1.0 + 0.20 * nap;
   fbBase *= 1.0 + 0.78 * pile;
   // Where a hand or a foot has turned the nap it shows its paler side.
   float turned = smoothstep(-0.10, 0.16, brushed + 0.10 * bwNoise(vec3(fbUv * 9.0, 12.0)));
@@ -692,13 +692,13 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     const ax = Math.abs(x) - 0.6, az = z + 3.24, t = ax * 0.889 + az * 0.459, off = ax * 0.459 - az * 0.889;
     return Math.max(bank, 0.54 * Math.exp(-((off / (0.045 + 0.13 * Math.max(t, 0))) ** 2)) * THREE.MathUtils.smoothstep(t, -0.03, 0.03) * Math.exp(-Math.max(t, 0) / 0.42));
   };
-  [[-2.35, -0.712], [-0.708, 0.788], [0.792, 2.14]].forEach(([a, b], i) => {
+  [[-2.05, -0.712], [-0.708, 0.788], [0.792, 2.14]].forEach(([a, b], i) => {
     // Soot and cinders have darkened the stone in front of the fire.
     flags.push(tint(place(dressStone(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008, 0, 0.016, 0.02), 820 + i, { proud: 0.016, deep: 0.011, keep: true, clear: (x, y) => THREE.MathUtils.smoothstep((b - a) / 2 - Math.abs(x), 0.0, 0.10) * (0.2 + 0.8 * THREE.MathUtils.smoothstep(y, -0.045, 0.02)) }), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
   });
   add(mergeGeometries(flags, false)!, hearthStone).name = 'hearth-flags';
   // The bed the flags lie on, and the mortar that fills the joints between them.
-  add(tint(place(stoneBlock(4.41, 0.098, 0.955, 330, 0, 0.006), -0.125, 0.049, -2.8), new THREE.Color(1, 1, 1), () => 0.42), mortar, false);
+  add(tint(place(stoneBlock(4.11, 0.098, 0.955, 330, 0, 0.006), 0.025, 0.049, -2.8), new THREE.Color(1, 1, 1), () => 0.42), mortar, false);
   flags.forEach(g => g.dispose());
 
   // Mantel: one oak beam with an adzed face.
@@ -882,6 +882,11 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     } else {
       // Standing, spine out: boards either side of a rounded back, pages set in from the top.
       for (const side of [-1, 1]) part(new RoundedBoxGeometry(0.004, h, d - 0.006, 2, 0.0016), side * (w / 2 - 0.002), 0, -0.003, c, 0.16);
+      // A frame tooled into the cloth of the boards, seen where a neighbour leans away.
+      for (const side of [-1, 1]) for (const end of [-1, 1]) {
+        part(new THREE.BoxGeometry(0.0012, h - 0.030, 0.0026), side * (w / 2 + 0.0002), 0, end * (d / 2 - 0.018) - 0.003, c.clone().multiplyScalar(0.62), 0.16);
+        part(new THREE.BoxGeometry(0.0012, 0.0026, d - 0.038), side * (w / 2 + 0.0002), end * (h / 2 - 0.016), -0.003, c.clone().multiplyScalar(0.62), 0.16);
+      }
       const back = new THREE.CylinderGeometry(w / 2, w / 2, h, 14, 14, false, -Math.PI / 2, Math.PI); back.scale(1, 1, 0.55);
       const heights = Array.from({ length: back.attributes.position.count }, (_, i) => back.attributes.position.getY(i) / h), backX = Array.from({ length: heights.length }, (_, i) => Math.abs(back.attributes.position.getX(i)) / (w / 2));
       part(back, 0, 0, d / 2 - 0.006, c);
@@ -1213,7 +1218,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     if (side > 0) strip.setIndex(Array.from(strip.index!.array).reverse());
     strip.computeVertexNormals(); return strip;
   });
-  const wool = patchSurface(new THREE.MeshStandardMaterial({ color: '#ab8f69', roughness: 0.95, transparent: true, depthWrite: false, side: THREE.DoubleSide }), {
+  const wool = patchSurface(new THREE.MeshStandardMaterial({ color: '#b0855c', roughness: 0.95, transparent: true, depthWrite: false, side: THREE.DoubleSide }), {
     key: 'hearth-fringe',
     // x: how much of the pixel is thread, y: light on it. Tassels of a few loose strands, tied at the rug.
     fragmentHeader: `

@@ -196,7 +196,7 @@ float fine(vec3 p) { return texture(uNoise, p).b * 2.0 - 1.0; }
 float ridge(float n) { return 1.105 - sqrt(n * n + 0.011); }
 void main() {
   float seed = vSheet.x, halfWidth = vSheet.y, tall = vSheet.z;
-  float t = uTime * 0.67 + 0.96;
+  float t = uTime * 0.67 + 3.84;
   vec2 p = vPoint;
   float h = p.y / tall, lick = 1.0 - step(0.8, tall); // lick: the small flames in front of the billets
   // Gas accelerates as it climbs, so patterns stretch and hurry toward the tips.
@@ -248,7 +248,7 @@ void main() {
   // Each narrows as it climbs: away from the heart of the fire nothing stands up like a wall.
   float lean = 1.6 * max(p.y - 0.18, 0.0) * (1.0 - smoothstep(0.80, 0.98, reach));
   // They thin out toward each other; a gap that cut the sheet would leave petals hanging in the air.
-  float between = low * smoothstep(-0.24, 0.50, roots + lean);
+  float between = low * smoothstep(-0.24, 0.50, roots + lean) * mix(0.35, 1.0, step(-3.86, vPlace.z)); // the hindmost stays whole and closes the gaps in the others
   body -= 0.26 * between;
   // The small flames are drawn one by one: each is rooted in the coals and pulled out to a single point that leans and
   // whips. They come in groups that share a foot, and every one has its own clock: some die back while others stretch.
@@ -284,8 +284,8 @@ void main() {
     float far = smoothstep(0.0, i == 2 ? 0.17 : 0.09, gap + 0.20 * threads + 0.09 * wisps + 0.04);
     rooted *= mix(1.0, i == 2 ? mix(0.12, 1.0, far) : mix(0.62, 1.0, far), ends * step(-0.03, gap));
   }
-  float edge = max(2.4 * fwidth(body), 0.004); // gas has no outline: its skin spans a few pixels
-  float skin = smoothstep(0.0, mix(5.5, 3.0, lick) * fwidth(body) + 0.012, body);
+  // Gas has no outline: its skin spans a few pixels. Measured on the sheet itself, since the slope of the flame is only known in blocks of two by two.
+  float px = length(vec2(dFdx(p.x), dFdy(p.y))), edge = 16.0 * px, skin = smoothstep(0.0, mix(46.0, 26.0, lick) * px + 0.012, body);
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
   float cover = smoothstep(0.0, lick * 0.10 + (1.0 - lick) * (0.040 + 0.135 * h + 0.30 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) + edge, body);
   cover *= mix(smoothstep(0.10, 0.34, reach + 0.05 * threads), 1.0, lick);
@@ -357,7 +357,7 @@ void main() {
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.10 + 0.90 * smoothstep(0.06, 0.60, depth), lick) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
-  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
+  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.46, depth) * smoothstep(0.16, 0.44, heat), nearer);
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
   solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 6.0), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
@@ -397,7 +397,7 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [-0.19, -3.315, 0.883, 0.19, 0.74, 0.86, 0.20],
   [0.18, -3.300, 0.637, 0.18, 0.62, 0.82, 0.20],
   [-0.30, -3.405, 0.457, 0.17, 0.56, 0.84, 0.36],
-  [-0.11, -3.425, 0.747, 0.18, 0.60, 0.84, 0.34],
+  [-0.11, -3.425, 0.747, 0.18, 0.72, 0.84, 0.23],
 ];
 
 function flameSheets() {
@@ -690,7 +690,7 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
     transparent: true, depthWrite: false, premultipliedAlpha: true, side: THREE.DoubleSide,
     // Light adds, what the gas covers is taken away; the target's alpha keeps how much of the wall still shows.
     blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneMinusSrcAlphaFactor,
-    uniforms: { uNoise: { value: createNoiseVolume(48, 0x5825) }, uTime: time, uIntensity: { value: 1 }, uResponse: { value: 0 },
+    uniforms: { uNoise: { value: createNoiseVolume(80, 0x5825) }, uTime: time, uIntensity: { value: 1 }, uResponse: { value: 0 },
       uLogStart: { value: LOGS.slice(0, 4).map(log => new THREE.Vector4(...log.from, log.radius * 1.08)) }, uLogEnd: { value: LOGS.slice(0, 4).map(log => new THREE.Vector3(...log.to)) } },
     vertexShader: FLAME_VERTEX, fragmentShader: FLAME_FRAGMENT,
   });

@@ -279,7 +279,7 @@ void main() {
       float high = tall * max(1.0 - 0.8 * side * side, 0.0) * group * mix(0.24, 1.0, life) * mix(0.34, 1.06, mate) * (1.0 + 0.22 * uResponse);
       float v = clamp(p.y / max(high, 0.02), 0.0, 1.4);
       float lean = high * v * (0.24 * (mate - 0.5) * v + 0.17 * v * mid(vec3(mate * 3.0, p.y * 0.95 - t * 0.40, lot)));
-      float wide = pitch * mix(0.56, 1.30, fract(lot * 23.7)) * (0.16 + 0.84 * high / tall) * (0.70 + 1.80 * v) * pow(max(1.0 - v, 0.0), 1.32) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
+      float wide = pitch * mix(0.56, 1.30, fract(lot * 23.7)) * (0.16 + 0.84 * high / tall) * (0.52 + 2.20 * v) * pow(max(1.0 - v, 0.0), 1.32) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
       float mine = v > 1.0 ? -1.0 : 0.5 * (wide - abs(upright - foot - lean)) / (wide + 0.014 + 0.030 * (1.0 - smoothstep(0.008, 0.030, wide))) - 0.5 * (1.0 - smoothstep(0.12, 0.30, high / tall)) - 0.46 * smoothstep(0.66, 1.0, v); // a point, never a hair
       float join = max(0.30 - abs(body - mine), 0.0) / 0.30;
       float over = smoothstep(-0.09, 0.09, mine - body); top = mix(top, high / tall, over); apart = mix(apart, v, over);
@@ -318,11 +318,11 @@ void main() {
   heat *= mix(1.0, 0.58 + 0.42 * smoothstep(0.25, 0.75, reach), low); // starved at the sides, it burns red
   heat *= 0.55 + 0.45 * rooted;
   // Between two threads of fire the gas is cooler: orange, and red where it is thinnest.
-  float warm = heat, strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
+  float warm = heat, strand = ridge(mid(vec3(x * 1.15 + seed * 4.1, rise * 0.36 - t * 0.25, seed + 0.91)));
   heat *= mix(1.0, 0.54 + 0.54 * smoothstep(0.26, 1.0, strand), (1.0 - lick) * smoothstep(0.30, 0.60, p.y));
   // Broad folds of cooler gas climb through the great flames: gold and orange lie beside the pale heart.
   float drape = mid(vec3(x * 0.95 - seed * 2.7, rise * 0.46 - t * 0.27, 0.37)) + 0.45 * mid(vec3(x * 1.9 + seed * 1.3, rise * 0.70 - t * 0.33, 0.68));
-  heat *= 1.0 - 0.42 * (1.0 - lick) * smoothstep(-0.06, 0.34, drape) * smoothstep(0.22, 0.55, p.y);
+  heat *= 1.0 - 0.52 * (1.0 - lick) * smoothstep(-0.10, 0.32, drape) * smoothstep(0.22, 0.55, p.y);
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.170, 0.012), smoothstep(0.05, 0.43, heat));
   color = mix(color, vec3(1.0, 0.365, 0.046), smoothstep(0.40, 0.78, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.70, 1.0, heat));
@@ -381,11 +381,11 @@ void main() {
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.10 + 0.90 * smoothstep(0.06, 0.60, depth), lick) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
-  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.24, 0.66, heat), nearer);
+  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.60, 1.90, radiance), nearer);
   solid *= 1.0 - 0.32 * nearer * smoothstep(0.55, 0.95, p.y); // high up it only adds its light
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(9.0, 3.4, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.08, 0.32, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(9.0, 2.2, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.08, 0.32, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   // What covers more also shines more, or its edge would be a dark line; never more than the gas itself, or it would be a bright one.
   light *= min(solid / max(sheer, 1e-3), max(solid, opacity) / max(opacity, 1e-3)) * skin; solid *= skin;
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
@@ -510,15 +510,15 @@ float fwStub = smoothstep(6.36, 6.52, fwP.x) * step(fwP.x, 7.4), fwFacing = step
 fwChar = smoothstep(0.25, 0.72, fwChar + 0.62 * fwUpper + 0.70 * step(5.4, fwP.x) * (1.0 - smoothstep(5.99, 6.13, fwP.x + 0.07 * bwNoise(fwP * 13.0))) + 0.8 * fwStub + 0.55 * fwFacing);
 // Fire eats into the sawn face from its rim, deepest where it lies in the coals.
 fwChar = mix(fwChar, 0.98 * smoothstep(0.02, 0.50, fwRim * 0.55 + 2.8 * max(0.0, 0.320 - vSurfaceWorld.y) + 0.55 * bwFbm3(vSurfaceWorld * 10.0) + 0.10 * bwNoise(vSurfaceWorld * 46.0) + 0.10 * fwOther), fwSawn);
-vec3 fwBlock = charBlocks(fwP);
+vec3 fwBlock = charBlocks(fwP); fwBlock.x = mix(fwBlock.x, 0.5, 0.62 * fwSawn); // across the grain it splits from the pith more than into blocks
 // Cracks narrower than a pixel dim and widen instead of breaking into dots.
 float fwBlur = length(fwidth(fwP)) * 14.0, fwCrackSeen = 0.17 / (0.17 + fwBlur);
 float fwCrack = (1.0 - smoothstep(0.02, 0.17 + fwBlur, fwBlock.x)) * fwCrackSeen;
 float fwTone = bwNoise(BW_ROT * fwP * 19.0);
-vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone) * mix(1.0, 0.82 + 0.62 * fwYears * fwYears, fwSawn * bwResolve(length(fwidth(fwP)) * 78.0));
+vec3 fwCoal = vec3(0.0165, 0.0148, 0.0140) * (0.7 + 0.7 * fwBlock.y + 0.5 * fwTone) * mix(1.0, 0.62 + 1.30 * fwYears * fwYears, fwSawn * bwResolve(length(fwidth(fwP)) * 78.0));
 float fwAsh = smoothstep(0.05, 0.55, bwFbm3(vSurfaceWorld * 15.0) + 0.34 * vSurfaceNormal.y) * fwChar;
 fwCoal = mix(fwCoal, vec3(0.30, 0.275, 0.255), fwAsh * (1.0 - fwCrack) * (0.10 + mix(0.30, 0.95, step(5.4, fwP.x)) * smoothstep(0.10, 0.90, vSurfaceNormal.y) * smoothstep(0.08, 0.42, dot(normalize(vSurfaceNormal), normalize(cameraPosition - vSurfaceWorld))) + 0.20 * fwBlock.y * fwBlock.y + 0.30 * fwCrackSeen * (1.0 - smoothstep(0.14, 0.32 + fwBlur, fwBlock.x))));
-fwColor = mix(fwColor, fwCoal * (1.0 - 0.6 * fwCrack), fwChar);
+fwColor = mix(fwColor, fwCoal * (1.0 - 0.6 * fwCrack) * (1.0 - 0.75 * fwCheck * fwSawn), fwChar);
 // A crust of ash rings the sawn face just inside the bark.
 fwColor = mix(fwColor, vec3(0.300, 0.284, 0.270), 0.52 * fwSawn * smoothstep(0.76, 0.82, fwRim) * (1.0 - smoothstep(0.88, 0.94, fwRim)) * smoothstep(-0.34, 0.20, fwTone + 0.5 * bwNoise(fwP * 47.0)));
 float fwDust = fwHighAsh(vSurfaceWorld, normalize(vSurfaceNormal).y, fwTone, fwBlock.y);

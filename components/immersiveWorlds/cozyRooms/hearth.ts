@@ -137,7 +137,8 @@ vec4 hwG = hewnTap(hewnAt(vSurface)), hwF = hewnTap(hewnAt(vSurface) * vec2(2.3,
 hwG.g = clamp(hwG.g + 0.42 * (hwF.g - 0.5), 0.0, 1.0); hwG.b = max(hwG.b, 0.75 * hwF.b); hwG.a = mix(hwG.a, hwF.a, 0.65);
 float hwCheck = hewnCheck(vSurface);
 float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0.0)) * 0.6 + 0.6 * bwFbm3(vSurface * 3.0));
-diffuseColor.rgb *= wgTone(hwG, 0.96, 0.80) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.10 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
+float hwDown = smoothstep(0.35, 0.90, -normalize(vSurfaceNormal).y); // seen from below the grain runs together
+diffuseColor.rgb *= wgTone(hwG, mix(0.96, 0.62, hwDown), mix(0.80, 0.40, hwDown)) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.10 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
 vec3 hwKnot = hewnKnot(vSurface);
@@ -224,7 +225,7 @@ float ttShade = 1.0 - 0.62 * smoothstep(-0.05, 0.08, ttAlong) * (1.0 - smoothste
 ttShade *= 1.0 - 0.42 * smoothstep(-0.26, 0.42, dot(vSurfaceWorld.xz - uTable, normalize(uTable - vec2(0.0, -3.3))));
 diffuseColor.rgb *= mix(1.0, ttShade, 0.80);
 vec2 ttLee = normalize(uBook.xy - vec2(0.0, -3.3));
-float ttUnder = max(0.80 * exp(-max(ttBook(vSurfaceWorld.xz), 0.0) / 0.008), 0.62 * (1.0 - smoothstep(-0.02, 0.075, ttBook(vSurfaceWorld.xz - 0.040 * ttLee))));
+float ttUnder = max(0.86 * exp(-max(ttBook(vSurfaceWorld.xz), 0.0) / 0.010), 0.72 * (1.0 - smoothstep(-0.02, 0.085, ttBook(vSurfaceWorld.xz - 0.052 * ttLee))));
 diffuseColor.rgb *= 1.0 - ttUnder * step(0.62, ttP.y);
 diffuseColor.rgb *= 1.0 - 0.58 * step(0.62, ttP.y) * (1.0 - smoothstep(0.118, 0.205, length(vSurfaceWorld.xz - uMug)));`,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.08 * ttLate + 0.05 * ttFibre - 0.12 * ttFigure + 0.16 * bwFbm3(ttP * 5.0) + 0.3 * ttPore + ttClose * 0.06, 0.2, 1.0);',
@@ -279,12 +280,13 @@ stTint /= mix(1.0, mix(0.525, 1.0, smoothstep(0.02, 0.50, stDetail.x)), 0.55 * m
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 // The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
-stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(mix(0.62, 0.90, msJamb), 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
+stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(mix(0.62, 0.66, msJamb), 1.0, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
 // The piers face the room with their backs to the fire.
 stTint *= 1.0 - 0.45 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.52, 0.95] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
+stTint *= 0.72 + 0.62 * stLarge(vStWorld.xy * 5.0 + 0.3); // laid by hand, here proud and pale, there sunk back
 stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * (1.0 - 0.30 * smoothstep(2.62, 2.80, vStWorld.y));` });
   mortar.color.set('#7d705f');
   // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
@@ -294,7 +296,7 @@ stTint *= mix(vec3(0.90, 0.87, 0.80), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
 stTint = mix(stTint, vec3(0.40, 0.40, 0.42) * (0.55 + 0.7 * stDetail.y + 0.5 * stDetail.x), 0.60 * hsSpill);
 float hsNear = hsTop * exp(-pow(abs(vStWorld.x / 0.95), 2.0)) * (1.0 - smoothstep(-3.16, -2.62, vStWorld.z + 0.5 * hsBroad));
-stTint *= 1.0 - hsNear * (0.20 + 0.34 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
+stTint *= 1.0 - hsNear * (0.20 + 0.42 * smoothstep(-0.05, 0.20, hsMid + 0.4 * hsBroad));
 stTint *= 1.0 + 0.30 * (1.0 - smoothstep(0.80, 0.985, max(abs(stFace.y), abs(stFace.z)))) * (0.6 + 1.6 * max(hsMid, 0.0));
 // The heap of coals and the andirons stand between the fire and the stone: their shade falls toward the room.
 float hsX = abs(vStWorld.x), hsRagged = stLarge(vStWorld.xz * vec2(3.4, 2.0) + 0.7) - 0.5;
@@ -305,7 +307,7 @@ stTint *= 1.0 - hsTop * max(hsHeap, hsIron);` });
   hearthStone.color.set('#6c655c');
   const ashFloor = relief.material({ key: 'hearth-ash', measured: false, receding: 1.15, scale: 0.62, relief: 0.50, worn: 0.75, roughness: 0.97, tint: 'float asDrift = stLarge(vStWorld.xz * vec2(1.5, 0.6)) - 0.5, asRow = floor(vStWorld.z / 0.115); vec2 asIn = vec2(fract(vStWorld.x / 0.23 + 0.5 * mod(asRow, 2.0)), fract(vStWorld.z / 0.115)), asEdge = min(asIn, 1.0 - asIn) * vec2(0.23, 0.115), asPx = fwidth(vStWorld.xz); float asJoint = 1.0 - min(smoothstep(0.001, 0.004 + asPx.x, asEdge.x), smoothstep(0.001, 0.004 + asPx.y, asEdge.y)); stTint *= mix(vec3(0.80, 0.60, 0.50) * (1.0 - 0.62 * asJoint), vec3(1.42, 1.40, 1.36), smoothstep(-0.10, 0.10, asDrift + 0.5 * (stDetail.y - 0.5))) * vec3(0.94, 1.0, 1.06); vec2 asGrit = texture2D(uStoneTile, vStWorld.xz * vec2(5.3, 4.7)).ba; stTint *= (0.62 + 0.76 * asGrit.x) * (0.80 + 0.40 * asGrit.y) * mix(1.0, 0.62, smoothstep(0.10, 0.30, stLarge(vStWorld.zx * 0.7) - 0.45));' });
   ashFloor.color.set('#575450');
-  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, receding: 1.55, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.80, gain: 'mix(1.0, 1.7, smoothstep(0.3, 0.8, abs(stFace.x))) * mix(0.30, 1.35, smoothstep(0.15, 0.95, fract(vStSeed.x * 7.7 + vStSeed.y * 13.1)))', worn: 0.5, torn: [0.50, 0.96], roughness: 0.95, tint: `
+  const firebrick = relief.material({ key: 'hearth-firebrick', seeded: true, receding: 1.55, zoom: 'mix(0.72, 1.45, fract(vStSeed.x * 11.3 + vStSeed.y * 6.1))', measured: false, scale: 0.42, relief: 0.80, gain: 'mix(1.0, 1.7, smoothstep(0.3, 0.8, abs(stFace.x))) * mix(0.46, 1.25, smoothstep(0.15, 0.95, fract(vStSeed.x * 7.7 + vStSeed.y * 13.1)))', worn: 0.5, torn: [0.50, 0.96], roughness: 0.95, tint: `
 float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge(vStWorld.xy * vec2(1.5, 0.62) + 0.3);
 stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
 // The fire faces the side walls squarely; what little falls from below still finds the lower lip of every chip.
@@ -983,7 +985,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   // Bookcase to the right of the breast, with a small lamp and a painting.
   const caseX = 2.95, caseZ = -3.78;
   add(place(stoneBlock(1.5, 0.04, 0.38, 77, -0.42, 0.018), caseX, 1.1, caseZ), shelfOak);
-  for (const yy of [0.04, 0.56]) add(place(stoneBlock(1.46, 0.035, 0.36, 78 + yy, -0.42, 0.018), caseX, yy, caseZ), shelfOak);
+  for (const yy of [0.04, 0.56]) add(place(stoneBlock(1.488, 0.035, 0.36, 78 + yy, -0.42, 0.018), caseX, yy, caseZ), shelfOak);
   for (const side of [-1, 1]) add(place(stoneBlock(0.04, 1.10, 0.38, 79 + side, -0.60, 0.012), caseX + side * 0.73, 0.55, caseZ), shelfSide);
   add(place(stoneBlock(1.43, 0.046, 0.02, 83, -0.42, 0.014), caseX, 0.014, caseZ + 0.172), shelfOak); // a plinth squares its foot
   add(place(new THREE.PlaneGeometry(1.44, 1.08), caseX, 0.56, -3.97), shelfOak, false);
@@ -1009,7 +1011,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   for (let k = 0, y = 0.078; k < 5; k++) { const tall = [0.046, 0.034, 0.052, 0.030, 0.038][k]; book(caseX + 0.335 + (draw() - 0.5) * 0.020, y + tall / 2, caseZ + 0.045 + (draw() - 0.5) * 0.02, [0.252, 0.244, 0.222, 0.214, 0.186][k], tall, 0.19 - k * 0.006, (k % 2 ? 0 : Math.PI) + (draw() - 0.5) * 0.16); y += tall + 0.0006; }
   add(place(thrown([[0, 0], [0.050, 0.003], [0.078, 0.040], [0.084, 0.085], [0.066, 0.140], [0.046, 0.166], [0.050, 0.186], [0.043, 0.186], [0.038, 0.166], [0, 0.150]], 56), caseX - 0.09, 0.598, caseZ + 0.06), vaseGlaze);
   add(mergeGeometries(bookGeometries.map(g => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }), false)!, bookCloth);
-  add(mergeGeometries(pageGeometries.map(g => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }), false)!, new THREE.MeshStandardMaterial({ color: '#8d7a5a', roughness: 0.95 }));
+  add(mergeGeometries(pageGeometries.map(g => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }), false)!, new THREE.MeshStandardMaterial({ color: '#a8946e', roughness: 0.95 }));
   bookGeometries.forEach(g => g.dispose()); pageGeometries.forEach(g => g.dispose());
   // A glazed jug on the bookcase.
   add(place(thrown([[0, 0], [0.08, 0.004], [0.1, 0.06], [0.1, 0.16], [0.07, 0.24], [0.06, 0.28], [0.07, 0.3], [0.055, 0.3], [0.05, 0.27], [0.09, 0.17], [0.09, 0.06], [0, 0.05]], 96), caseX + 0.35, 1.12, caseZ), blueGlaze);
@@ -1029,7 +1031,7 @@ float swEnd = smoothstep(0.6, 0.8, abs(swN.z)), swPixel = length(fwidth(swP));
 float swSoft = max(0.02, 0.35 * swPixel / swRadius); // the bark's edge is never finer than the pixels
 float swSide = (1.0 - swEnd) * smoothstep(0.86, 0.94, swR / swRadius);
 float swTurn = (length((swP.xy - swPith) * vec2(1.0, 1.0 + 0.22 * sin(swSeed * 5.1))) + 0.006 * bwNoise(vec3(swP.xy * 14.0, swSeed)));
-swTurn = swTurn * mix(38.0, 72.0, fract(swB.b * 17.1)) + 1.1 * bwNoise(vec3(swTurn * 24.0, swSeed, 2.0));
+swTurn = swTurn * mix(26.0, 86.0, fract(swB.b * 17.1)) + 1.1 * bwNoise(vec3(swTurn * 24.0, swSeed, 2.0));
 float swRing = mix(0.45, smoothstep(0.30, 0.85, fract(swTurn)) * (1.0 - smoothstep(0.92, 1.0, fract(swTurn))), bwResolve(swPixel * 30.0));
 // Drying splits run out from the pith; the heart is darker than the sapwood.
 float swSplit = 0.0;
@@ -1038,7 +1040,7 @@ for (int i = 0; i < 3; i++) {
   vec2 dir = vec2(cos(at), sin(at));
   float along = dot(swP.xy, dir) / swRadius, off = abs(dot(swP.xy, vec2(-dir.y, dir.x)) + (0.0110 * bwNoise(vec3(swP.xy * 19.0, swSeed + k))));
   float wide = mix(0.0001, 0.0024, clamp(along, 0.0, 1.0)) + swPixel * 0.2;
-  swSplit = max(swSplit, step(0.66 + 0.10 * k, run) * (1.0 - smoothstep(wide * 0.5, wide * 1.3 + swPixel * 0.5, off)) * smoothstep(0.02, 0.10, along) * (1.0 - smoothstep(0.10 + 0.75 * run * run, 0.34 + 0.75 * run * run, along)) * (1.0 - smoothstep(0.78, 0.88, along)));
+  swSplit = max(swSplit, step(0.74 + 0.09 * k, run) * (1.0 - smoothstep(wide * 0.5, wide * 1.3 + swPixel * 0.5, off)) * smoothstep(0.02, 0.10, along) * (1.0 - smoothstep(0.10 + 0.75 * run * run, 0.34 + 0.75 * run * run, along)) * (1.0 - smoothstep(0.78, 0.88, along)));
 }
 swSplit *= 1.0 - swRiven;
 float swHeart = length(swP.xy - swPith) / swRadius;
@@ -1048,10 +1050,11 @@ float swAge = fract(swB.b * 13.7), swSaw = swP.x * cos(swSeed * 9.0) + swP.y * s
 swCut = mix(swCut, vec3(dot(swCut, vec3(0.36, 0.44, 0.20))) * vec3(0.92, 0.86, 0.80), 0.78 * smoothstep(0.62, 0.90, swAge));
 swCut *= mix(1.10, 0.78, smoothstep(0.35, 0.85, fract(swAge * 5.3)));
 swCut *= 1.0 + 0.10 * bwNoise(vec3(swSaw * 210.0, swSeed, 4.0)) * bwResolve(swPixel * 150.0);
-swCut *= 1.0 - 0.58 * swSplit;
+swCut *= 1.0 - 0.40 * swSplit;
 swCut = mix(swCut, vec3(0.255, 0.182, 0.130) * (0.80 + 0.7 * bwNoise(vec3(swP.xy * 90.0, swSeed))), smoothstep(-swSoft, swSoft, swR / swRadius - 0.895 - 0.03 * swB.b + 0.02 * bwNoise(vec3(swP.xy * 40.0, swSeed))));
 float swFibre = bwNoise(vec3(swP.xy * 55.0, swP.z * 3.5)), swPlate = bwRidged(vec3(swP.xy * 30.0, swP.z * 6.0));
-vec3 swFlank = mix(vec3(0.270, 0.176, 0.108) * (0.84 + 0.42 * swFibre) * (1.0 + 0.30 * bwNoise(vec3(swP.xy * 24.0, swP.z * 1.8))), mix(vec3(0.075, 0.052, 0.038), vec3(0.24, 0.175, 0.125), swPlate), swSide);
+float swTorn = bwNoise(vec3(swP.xy * 130.0, swP.z * 2.2 + swSeed)), swSliver = bwRidged(vec3(swP.xy * 46.0, swP.z * 1.4 + swSeed));
+vec3 swFlank = mix(vec3(0.270, 0.176, 0.108) * (0.80 + 0.30 * swFibre + 0.42 * swTorn * bwResolve(swPixel * 60.0) - 0.40 * smoothstep(0.72, 0.95, swSliver)) * (1.0 + 0.30 * bwNoise(vec3(swP.xy * 24.0, swP.z * 1.8))), mix(vec3(0.075, 0.052, 0.038), vec3(0.24, 0.175, 0.125), swPlate), swSide);
 diffuseColor.rgb = mix(swFlank, swCut, swEnd) * mix(vec3(0.80, 0.75, 0.71), vec3(1.70, 1.58, 1.42), fract(swB.g * 7.3)) * mix(vec3(0.70, 0.72, 0.80), vec3(1.62, 1.44, 1.20), smoothstep(-3.80, -2.05, vSurfaceWorld.x + 0.10 * swN.x)) * (1.0 + 1.3 * (1.0 - swEnd) * smoothstep(0.35, 0.90, swN.y) * smoothstep(0.80, 0.92, vSurfaceWorld.y));
 // Little light finds its way in between the rounds.
 diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.1)) / 0.016), 1.0, max(swEnd, smoothstep(-0.10, 0.45, swN.y) * smoothstep(0.84, 0.92, vSurfaceWorld.y)));`,
@@ -1099,7 +1102,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
     if ([...stack, ...splits].every((o, row) => { const gap = gapTo(o, row); if (gap < 0.012) near++; return gap > -0.002; }) && near > 2 && stack.some(o => o.y > y && Math.abs(o.x - x) < o.r + r)) splits.push({ x, y, r });
   }
   const pieces = [...stack, ...splits];
-  const riven = pieces.map((o, row) => row >= stack.length || (!cuts[row].length && o.r > 0.05 && bell(row * 4.7 + 1.3) < 0.34));
+  const riven = pieces.map((o, row) => row >= stack.length || (!cuts[row].length && o.r > 0.05 && bell(row * 4.7 + 1.3) < 0.20));
   // A split lies on whatever is next to it: its faces are the flats that just touch the neighbours, and between those the
   // three or four the axe left. So it always rests on something and never runs into it.
   const wedge = (row: number) => {
@@ -1288,6 +1291,7 @@ fbBase *= 1.0 + 0.17 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 92.0, 2.0)) * bwResol
   const railY = 3.30;
   add(place(stoneBlock(1.42, 0.034, 0.15, 640, 0, 0.008), -3.25, railY, -3.915), beam);
   add(place(stoneBlock(1.42, 0.040, 0.018, 641, 0, 0.005), -3.25, railY + 0.034, -3.849), beam); // a low lip keeps them from sliding
+  for (const x of [-3.951, -2.549]) add(place(stoneBlock(0.018, 0.040, 0.142, 644, 0, 0.005), x, railY + 0.034, -3.913), beam);
   for (const x of [-3.77, -2.73]) add(place(stoneBlock(0.045, 0.13, 0.11, 642 + x, 0, 0.012), x, railY - 0.08, -3.935), beam);
   const plate = (r: number) => thrown([[0, 0], [r * 0.52, 0.002], [r * 0.62, 0.014], [r * 0.82, 0.030], [r * 0.98, 0.046], [r, 0.051], [r * 0.97, 0.053], [r * 0.875, 0.0445], [r * 0.80, 0.038], [r * 0.70, 0.027], [r * 0.60, 0.018], [r * 0.57, 0.0145], [r * 0.54, 0.0125], [r * 0.30, 0.012], [0, 0.012]], 72);
   // Lips a pixel wide: no glint may sit on them.

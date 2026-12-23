@@ -119,19 +119,19 @@ export function createBulbs(points: THREE.Vector3[], random: Random, time: { val
         vec4 mv = modelViewMatrix * vec4(position, 1.0);
         gl_Position = projectionMatrix * mv;
         vec4 nearer = projectionMatrix * vec4(mv.xy, mv.z + 0.07, 1.0); gl_Position.z = nearer.z / nearer.w * gl_Position.w; // no needle cuts through the glow
-        gl_PointSize = 0.085 * glow.x * uHeight * projectionMatrix[1][1] / -mv.z;
+        gl_PointSize = 0.170 * glow.x * uHeight * projectionMatrix[1][1] / -mv.z;
         vGlow = glow.x * (0.93 + 0.07 * sin(uTime * 0.6 + glow.y));
       }`,
     fragmentShader: `varying float vGlow;
       void main() {
-        float r = length(gl_PointCoord - 0.5) * 2.0;
-        // A few pixels across: only a soft core still reads as round.
-        float few = smoothstep(0.08, 0.16, fwidth(r)), core = exp(-r * r * mix(60.0, 24.0, few)) * mix(1.0, 0.40, few);
+        float r = length(gl_PointCoord - 0.5) * 4.0;
+        // A few pixels across, a plateau of light comes out square: only a small hot heart on a long slope reads as round.
+        float few = smoothstep(0.05, 0.13, fwidth(r)), core = exp(-r * r * mix(60.0, 34.0, few)) * mix(1.0, 0.42, few);
         // The glass itself: a small drop with an edge, hanging from its cap.
-        vec2 q = (gl_PointCoord - 0.5) * 2.0; q.x *= 1.0 + 1.1 * smoothstep(0.02, -0.24, q.y); float px = fwidth(r);
+        vec2 q = (gl_PointCoord - 0.5) * 4.0; q.x *= 1.0 + 1.1 * smoothstep(0.02, -0.24, q.y); float px = fwidth(r);
         float glass = 1.0 - smoothstep(0.205 - px, 0.205 + px, length(q * vec2(1.12, 0.86)));
-        glass = mix(glass, 0.75 * exp(-r * r * 13.0), smoothstep(0.05, 0.11, px)); // too few pixels for an edge: a disc would come out square
-        float halo = exp(-r * r * 8.0) * (1.0 - smoothstep(0.7, 1.0, r));
+        glass = mix(glass, 0.42 * exp(-r * r * 15.0), few);
+        float halo = (0.42 * exp(-r * r * 7.0) + 0.30 * exp(-r * 2.6)) * (1.0 - smoothstep(1.1, 2.0, r));
         gl_FragColor = vec4((vec3(4.6, 3.1, 1.6) * core + vec3(1.5, 0.80, 0.27) * glass + vec3(0.86, 0.36, 0.10) * halo) * vGlow, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>

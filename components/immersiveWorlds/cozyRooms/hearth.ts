@@ -1101,7 +1101,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   };
   const cuts = stack.map((o, row) => cutsOf(row, o.r, o.y + o.r > 0.88));
   const clearOf = (x: number, y: number, r: number) => (o: { x: number; y: number; r: number }, row: number) => Math.max(Math.hypot(o.x - x, o.y - y) - o.r - r, ...(cuts[row] ?? []).map(([face, keep]) => (x - o.x) * Math.cos(face) + (y - o.y) * Math.sin(face) - keep * o.r - r));
-  // Splits are wedged into the hollows the rounds leave, the widest first.
+  // The hollows the rounds leave are filled, the widest first: thinner rounds where one fits, split kindling in the rest.
   const splits: typeof stack = [];
   for (let r = 0.056; r > 0.021; r -= 0.004) for (let y = bin.y0 + r; y < 0.92; y += 0.009) for (let x = bin.x0 + r; x < bin.x1 - r; x += 0.009) {
     let near = (x + r > bin.x1 - 0.014 ? 1 : 0) + (x - r < bin.x0 + 0.014 ? 1 : 0) + (y - r < bin.y0 + 0.012 ? 1 : 0);
@@ -1109,7 +1109,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
     if ([...stack, ...splits].every((o, row) => { const gap = gapTo(o, row); if (gap < 0.012) near++; return gap > -0.002; }) && near > 2 && stack.some(o => o.y > y && Math.abs(o.x - x) < o.r + r)) splits.push({ x, y, r });
   }
   const pieces = [...stack, ...splits];
-  const riven = pieces.map((o, row) => row >= stack.length || (!cuts[row].length && o.r > 0.05 && bell(row * 4.7 + 1.3) < 0.20));
+  const riven = pieces.map((o, row) => row >= stack.length && o.r < 0.030);
   // A split lies on whatever is next to it: its faces are the flats that just touch the neighbours, and between those the
   // three or four the axe left. So it always rests on something and never runs into it.
   const wedge = (row: number) => {
@@ -1141,7 +1141,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
       return at;
     }) : billet);
     shape.closePath();
-    const len = 0.47 + (round ? random() : bell(row * 1.3)) * 0.02, jut = (round ? random() : bell(row * 7.1)) - (round ? 0.5 : 0.9);
+    const len = 0.47 + (row < stack.length ? random() : bell(row * 1.3)) * 0.02, jut = (row < stack.length ? random() : bell(row * 7.1)) - (round ? 0.5 : 0.9);
     const g = new THREE.ExtrudeGeometry(shape, { depth: len, bevelEnabled: true, bevelSize: -0.0022, bevelThickness: 0.003, bevelSegments: 1, curveSegments: 1 });
     g.translate(0, 0, -len / 2); g.deleteAttribute('uv'); g.computeVertexNormals();
     withLocalFrame(g);
@@ -1150,7 +1150,7 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
     for (let i = 0; i < local.count; i++) local.setZ(i, local.getZ(i) + row * 7.1);
     const tag = [round ? r * 9.8 : 1.6, round ? bell(row * 3.3) : 0.02, bell(row * 6.1)]; // a split shows the heart of a thicker trunk, and no bark
     g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count * 3).map((_, i) => tag[i % 3]), 3));
-    billets.push(place(g, lx, ly, -3.665 + jut * 0.040 - (row < stack.length ? 0 : 0.026)));
+    billets.push(place(g, lx, ly, -3.665 + jut * 0.040 - (round ? 0 : 0.026)));
   });
   add(mergeGeometries(billets, false)!, splitWood).name = 'hearth-logstore';
   billets.forEach(g => g.dispose());

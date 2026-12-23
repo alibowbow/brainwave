@@ -234,7 +234,7 @@ void main() {
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
   float crest = crown(mid(vec3(x * 0.60 + seed * 1.3, t * 0.043, seed + 0.33)));
-  vec3 combAt = vec3(x * 1.05 - seed, rise * 0.05 - t * 0.075, seed + 0.83);
+  vec3 combAt = vec3(x * 0.55 - seed, rise * 0.05 - t * 0.075, seed + 0.83);
   float comb = crown(mid(combAt));
   // A crest that its own neighbourhood does not share would draw out into a wire: it burns lower.
   float left = crown(mid(combAt - vec3(0.055, 0.0, 0.0))), right = crown(mid(combAt + vec3(0.055, 0.0, 0.0)));

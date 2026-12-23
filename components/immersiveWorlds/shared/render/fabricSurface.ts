@@ -67,7 +67,7 @@ float fbAa = bwResolve(max(fbFw.x, fbFw.y));
 ${weave}
 float fbH = mix(0.5, fbH0, fbAa);
 float fbThread = mix(0.5, fbId, fbAa);
-float fbFuzz = bwNoise(vec3(fbT * 2.7, 4.0)) * bwResolve(max(fbFw.x, fbFw.y) * 2.7);
+float fbFuzz = bwSeen(vec3(fbT * 2.7, 4.0), bwResolve(max(fbFw.x, fbFw.y) * 2.7));
 float fbHeather = bwFbm3(vec3(fbUv * 5.0, 1.7)) + 0.5 * bwNoise(vec3(fbUv * 23.0, 3.1));
 vec3 fbBase = diffuseColor.rgb;
 ${o.pattern ?? ''}

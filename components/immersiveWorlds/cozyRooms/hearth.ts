@@ -355,7 +355,7 @@ stTint *= 1.0 - 0.58 * exp(-(max(0.0, vStWorld.z + 3.96) + max(0.0, 0.98 - abs(v
     color: `
 float lePixel = length(fwidth(vSurface)), leSwell = abs(sin(atan(vSurface.z, vSurface.x) * 6.0));
 float leWorn = smoothstep(0.25, 0.95, leSwell) * smoothstep(-0.10, 0.45, bwFbm3(vSurface * 6.0) + 0.35 * normalize(vSurfaceNormal).y);
-float leGrain = bwNoise(vSurface * 170.0) * bwResolve(lePixel * 170.0);
+float leGrain = bwSeen(vSurface * 170.0, bwResolve(lePixel * 170.0));
 diffuseColor.rgb *= (0.74 + 0.26 * smoothstep(0.02, 0.30, leSwell)) * (1.0 + 0.55 * leWorn + 0.16 * leGrain + 0.16 * bwNoise(vSurface * 17.0));`,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.10 * leGrain - 0.10 * leWorn + 0.12 * bwNoise(vSurface * 9.0), 0.25, 1.0);',
     relief: 'return bwNoise(p * 170.0) * 0.00030 + bwNoise(BW_ROT * p * 34.0) * 0.0008 + abs(bwNoise(vec3(p.x * 9.0, p.y * 26.0, p.z * 9.0))) * 0.0030;',
@@ -387,11 +387,11 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   vec2 rp = fbUv, size = vec2(3.6, 3.8);
   // Pile lies toward the viewer: seen this flatly, only its fine strokes along the nap can be told apart.
   vec2 pxX = dFdx(fbUv), pxY = dFdy(fbUv); float pxArea = sqrt(abs(pxX.x * pxY.y - pxX.y * pxY.x)); // the same at the sides, where the view shears it
-  float pile = 0.45 * bwNoise(vec3(fbUv * vec2(74.0, 42.0), 23.0)) * bwResolve(pxArea * 55.0) + 0.50 * bwNoise(vec3(fbUv * vec2(160.0, 98.0), 27.0)) * bwResolve(pxArea * 125.0);
+  float pile = 0.45 * bwSeen(vec3(fbUv * vec2(74.0, 42.0), 23.0), bwResolve(pxArea * 55.0)) + 0.50 * bwSeen(vec3(fbUv * vec2(160.0, 98.0), 27.0), bwResolve(pxArea * 125.0));
   rp.y += 0.0020 * pile; // so every edge of the drawing is broken by the same fibres
   // Knots are not perfectly even: the drawing wavers by a few millimetres.
   float rgFine = bwResolve(pxArea * 44.0);
-  rp += 0.007 * vec2(bwNoise(vec3(fbUv * 7.0, 1.0)), bwNoise(vec3(fbUv * 7.0, 2.0))) + 0.0014 * rgFine * vec2(bwNoise(vec3(fbUv * 37.0, 1.0)), bwNoise(vec3(fbUv * 37.0, 2.0))) + 0.0004 * rgFine * vec2(bwNoise(vec3(fbUv * 120.0, 3.0)), bwNoise(vec3(fbUv * 120.0, 4.0)));
+  rp += 0.007 * vec2(bwNoise(vec3(fbUv * 7.0, 1.0)), bwNoise(vec3(fbUv * 7.0, 2.0))) + 0.0014 * vec2(bwSeen(vec3(fbUv * 37.0, 1.0), rgFine), bwSeen(vec3(fbUv * 37.0, 2.0), rgFine)) + 0.0004 * vec2(bwSeen(vec3(fbUv * 120.0, 3.0), rgFine), bwSeen(vec3(fbUv * 120.0, 4.0), rgFine));
   float w = max(0.0056, 0.95 * max(fwidth(fbUv.x), fwidth(fbUv.y)));
   vec2 inset = min(rp, size - rp);
   float border = min(inset.x, inset.y);
@@ -434,26 +434,29 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   fbBase *= 0.90 + 0.15 * bwNoise(vec3(rp.y * 3.1, rp.x * 0.4, 5.0)) + 0.10 * fbHeather;
   // Pile: tufts leaning this way and that, in faint rows of knots.
   float px = max(fwidth(fbUv.x), fwidth(fbUv.y));
-  float tuft = bwNoise(vec3(fbUv * vec2(80.0, 30.0), 6.0)) * bwResolve(pxArea * 38.0) + 0.7 * bwNoise(vec3(fbUv * vec2(180.0, 68.0), 7.0)) * bwResolve(pxArea * 92.0);
+  float tuft = bwSeen(vec3(fbUv * vec2(80.0, 30.0), 6.0), bwResolve(pxArea * 38.0)) + 0.7 * bwSeen(vec3(fbUv * vec2(180.0, 68.0), 7.0), bwResolve(pxArea * 92.0));
   float brushed = bwFbm3(vec3(fbUv * vec2(2.1, 3.0), 8.0));
-  tuft += 0.30 * bwNoise(vec3(fbUv * vec2(34.0, 21.0), 11.0)) * bwResolve(px * 30.0);
+  tuft += 0.30 * bwSeen(vec3(fbUv * vec2(34.0, 21.0), 11.0), bwResolve(px * 30.0));
   // Every tuft catches the fire on the side it turns to the hearth and shades the one before it.
   float woolly = 0.0;
   for (int i = 0; i < 3; i++) {
     float k = exp2(float(i)); vec2 at = fbUv * vec2(56.0, 23.0) * k; vec2 lean = vec2(0.20, 0.36);
-    woolly += (bwNoise(vec3(at, 51.0 + k)) - bwNoise(vec3(at + lean, 51.0 + k))) * bwResolve(pxArea * 33.0 * k);
+    float parted = bwResolve(pxArea * 33.0 * k);
+    woolly += bwSeen(vec3(at, 51.0 + k), parted) - bwSeen(vec3(at + lean, 51.0 + k), parted);
   }
   // Knots are tied in rows across the loom; whichever rows the eye can still part show as fine ribs.
   float rowPx = length(vec2(dFdx(fbUv.y), dFdy(fbUv.y))), rows = 0.0;
   for (int i = 0; i < 3; i++) {
-    float f = 46.0 * exp2(float(i)), line = fbUv.y * f + 0.30 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 9.0, 60.0 + f));
+    float f = 46.0 * exp2(float(i)); if (bwResolve(rowPx * f * 1.25) < 0.002) continue;
+    float line = fbUv.y * f + 0.30 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 9.0, 60.0 + f));
     rows += cos(6.28318 * line) * (0.55 + 0.90 * bwNoise(vec3(fbUv.x * f * 1.15, floor(line), 71.0))) * bwResolve(rowPx * f * 1.25) * (0.55 + 0.45 * (1.0 - bwResolve(rowPx * f * 3.0)));
   }
   fbBase *= 1.0 + 0.62 * woolly + 0.030 * rows;
   // Farther off three or four knots read as one tuft.
   float finest = bwResolve(pxArea * 150.0);
   for (int i = 0; i < 2; i++) {
-    float k = exp2(-float(i)); vec2 clumpAt = fbUv * vec2(82.0, 46.0) * k + 0.9 * vec2(bwNoise(vec3(fbUv * 24.0 * k, 85.0)), bwNoise(vec3(fbUv * 24.0 * k, 86.0))); clumpAt.x += 0.5 * mod(floor(clumpAt.y), 2.0);
+    float k = exp2(-float(i)); if ((1.0 - finest) * bwResolve(pxArea * 62.0 * k) < 0.002) continue;
+    vec2 clumpAt = fbUv * vec2(82.0, 46.0) * k + 0.9 * vec2(bwNoise(vec3(fbUv * 24.0 * k, 85.0)), bwNoise(vec3(fbUv * 24.0 * k, 86.0))); clumpAt.x += 0.5 * mod(floor(clumpAt.y), 2.0);
     vec2 clumpIn = abs(fract(clumpAt) - 0.5); float clumpDye = bwHash1(vec3(floor(clumpAt), 87.0));
     fbBase *= 1.0 + (1.0 - finest) * bwResolve(pxArea * 62.0 * k) * (i == 0 ? 1.0 : 0.6) * (0.42 * (clumpDye - 0.5) + 0.12 - 0.46 * smoothstep(0.18, 0.50, max(clumpIn.x, clumpIn.y)));
   }
@@ -487,7 +490,7 @@ totalEmissiveRadiance *= mix(vec3(1.0, 0.72, 0.46), vec3(1.0), pow(max(normal.z,
     key: 'hearth-pages', objectSpace: true,
     color: `
 float pgPixel = length(vec2(dFdx(vSurface.y), dFdy(vSurface.y)));
-float pgSheets = bwNoise(vec3(vSurface.xz * 0.9, vSurface.y * 640.0)) * bwResolve(pgPixel * 520.0) + 0.9 * bwNoise(vec3(vSurface.xz * 1.2, vSurface.y * 310.0)) * bwResolve(pgPixel * 310.0) + 0.5 * bwNoise(vec3(vSurface.xz * 0.9, vSurface.y * 170.0 + 9.0)) * bwResolve(pgPixel * 170.0) + 0.12 * bwNoise(vec3(vSurface.xz * 0.8, vSurface.y * 95.0 + 4.0));
+float pgSheets = bwSeen(vec3(vSurface.xz * 0.9, vSurface.y * 640.0), bwResolve(pgPixel * 520.0)) + 0.9 * bwSeen(vec3(vSurface.xz * 1.2, vSurface.y * 310.0), bwResolve(pgPixel * 310.0)) + 0.5 * bwSeen(vec3(vSurface.xz * 0.9, vSurface.y * 170.0 + 9.0), bwResolve(pgPixel * 170.0)) + 0.12 * bwNoise(vec3(vSurface.xz * 0.8, vSurface.y * 95.0 + 4.0));
 // Leaves a third of a millimetre thick, gathered in quires.
 float pgLeaf = vSurface.y / 0.00135 + 0.35 * bwNoise(vec3(vSurface.xz * 1.1, vSurface.y * 60.0)); pgSheets += 0.85 * (abs(fract(pgLeaf) - 0.5) * 2.0 - 0.5) * (0.6 + 0.8 * bwHash1(vec3(floor(pgLeaf), 3.0, 5.0))) * bwResolve(pgPixel / 0.00135 * 0.9);
 diffuseColor.rgb *= (0.94 + 0.34 * pgSheets + 0.05 * bwNoise(vSurface * 11.0)) * mix(0.30, 1.0, 1.0 - smoothstep(0.0105 - pgPixel, 0.0165, abs(vSurface.y))); // the boards shade the outermost leaves`,
@@ -1060,7 +1063,7 @@ vec3 swCut = mix(mix(vec3(0.36, 0.215, 0.120), vec3(0.60, 0.44, 0.28), 0.25 + 0.
 float swAge = fract(swB.b * 13.7), swSaw = swP.x * cos(swSeed * 9.0) + swP.y * sin(swSeed * 9.0);
 swCut = mix(swCut, vec3(dot(swCut, vec3(0.36, 0.44, 0.20))) * vec3(0.92, 0.86, 0.80), 0.78 * smoothstep(0.62, 0.90, swAge));
 swCut *= mix(1.10, 0.78, smoothstep(0.35, 0.85, fract(swAge * 5.3)));
-swCut *= 1.0 + 0.10 * bwNoise(vec3(swSaw * 210.0, swSeed, 4.0)) * bwResolve(swPixel * 150.0);
+swCut *= 1.0 + 0.10 * bwSeen(vec3(swSaw * 210.0, swSeed, 4.0), bwResolve(swPixel * 150.0));
 swCut *= 1.0 - 0.40 * swSplit;
 swCut = mix(swCut, vec3(0.255, 0.182, 0.130) * (0.80 + 0.7 * bwNoise(vec3(swP.xy * 90.0, swSeed))), smoothstep(-swSoft, swSoft, swR / swRadius - 0.895 - 0.03 * swB.b + 0.02 * bwNoise(vec3(swP.xy * 40.0, swSeed))));
 float swFibre = bwNoise(vec3(swP.xy * 55.0, swP.z * 3.5)), swPlate = bwRidged(vec3(swP.xy * 30.0, swP.z * 6.0));
@@ -1266,7 +1269,7 @@ float cuDown = max(cuLine(fbUv.x, 0.233, 0.052, cuPx.x), 0.0), cuOver = cuLine(f
 fbBase *= mix(vec3(1.0), vec3(0.66, 0.70, 0.80), 0.62 * cuDown);
 fbBase *= mix(vec3(1.0), vec3(0.62, 0.67, 0.78), 0.66 * cuOver);
 fbBase *= mix(vec3(1.0), vec3(0.78, 0.44, 0.36), 0.80 * cuThin);
-fbBase *= 1.0 + 0.17 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 92.0, 2.0)) * bwResolve(cuPx.y * 92.0) + 0.13 * bwNoise(vec3(fbUv.x * 24.0, fbUv.y * 6.0, 8.0)) * bwResolve(cuPx.x * 24.0);`,
+fbBase *= 1.0 + 0.17 * bwSeen(vec3(fbUv.x * 7.0, fbUv.y * 92.0, 2.0), bwResolve(cuPx.y * 92.0)) + 0.13 * bwSeen(vec3(fbUv.x * 24.0, fbUv.y * 6.0, 8.0), bwResolve(cuPx.x * 24.0));`,
   }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });
   for (const [x0, x1, seed, outer, held, drawn] of [[-4.03, -3.70, 2.1, -1, CURTAIN_TIE + 0.03, 0.50], [-3.07, -2.674, 6.4, 1, CURTAIN_TIE - 0.035, 0.58]] as const) {
@@ -1468,7 +1471,7 @@ vec2 gdP = vSurface.xz - vec2(0.004, 0.0);
 float gdRing = length(gdP + vec2(0.0, 0.03));
 float gdGold = max(max(gildRect(gdP, vec2(0.108, 0.158), 0.0060), 0.8 * gildRect(gdP, vec2(0.099, 0.149), 0.0016)), gildLine(gdRing - 0.036, 0.0046));
 gdGold = max(gdGold, gildLine(abs(gdP.x) + abs(gdP.y + 0.03) - 0.008, 0.0170)) * step(0.0445, vSurface.y);
-float gdCloth = bwNoise(vSurface * 420.0) * bwResolve(length(fwidth(vSurface)) * 420.0);
+float gdCloth = bwSeen(vSurface * 420.0, bwResolve(length(fwidth(vSurface)) * 420.0));
 float gdSeen = bwResolve(length(fwidth(vSurface)) * 330.0) * smoothstep(0.975, 0.998, abs(vSurfaceNormal.y)), gdWeave = sin(vSurface.x * 1700.0 + 0.6 * bwNoise(vSurface * 60.0)) * sin(vSurface.z * 1700.0 + 0.6 * bwNoise(vSurface * 60.0 + 4.0)) * gdSeen;
 // Cloth lightens where hands have rubbed it, along the edges most.
 float gdRub = smoothstep(-0.010, 0.0, gildFrame(vSurface.xz, vec2(0.135, 0.185)) + 0.006 * bwNoise(vSurface * 45.0)) + 0.08 * smoothstep(0.05, 0.55, bwFbm3(vSurface * 13.0));

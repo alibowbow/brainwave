@@ -35,6 +35,8 @@ float bwHash1(vec3 cell) { return bwHash3(cell).x; }
 vec3 bwGrad(vec3 cell) { return bwHash3(cell) * 2.0 - 1.0; }
 /** Gradient noise in roughly [-1, 1]. */
 ${GLSL_GRADIENT_NOISE}
+/** Noise that counts only as far as it can be seen: where that is nothing, it is not worked out. */
+float bwSeen(vec3 p, float seen) { return seen < 0.002 ? 0.0 : seen * bwNoise(p); }
 /** Value noise in [0, 1]; cheaper, used for masks. */
 float bwValue(vec3 p) {
   vec3 i = floor(p), f = fract(p);

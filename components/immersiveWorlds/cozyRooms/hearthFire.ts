@@ -198,7 +198,7 @@ void main() {
   float seed = vSheet.x, halfWidth = vSheet.y, tall = vSheet.z;
   float t = uTime * 0.74 + 0.96;
   vec2 p = vPoint;
-  float h = p.y / tall, small = 1.0 - step(0.8, tall);
+  float h = p.y / tall, lick = 1.0 - step(0.8, tall); // lick: the small flames in front of the billets
   // Gas accelerates as it climbs, so patterns stretch and hurry toward the tips.
   float rise = pow(max(p.y, 0.0) + 0.02, 0.72);
   float free = smoothstep(0.02, 0.75, h);
@@ -210,45 +210,34 @@ void main() {
   x += mid(vec3(p.x * 0.55 - seed, rise * 0.62 - t * 0.30, seed + 0.47)) * 0.075 * (0.15 + supple);
   // Near the wood the flow is still ragged: feet of flame step sideways as they catch.
   x += 0.075 * broad(vec3(seed * 2.0 + p.x * 0.4, p.y * 0.9 - t * 0.16, 0.77)) * (1.0 - smoothstep(0.15, 0.75, p.y));
-  // Small flames lean on one another and curl: no two stand up the same way.
-  x += small * h * (0.17 * mid(vec3(p.x * 0.95 + seed * 3.0, p.y * 0.8 - t * 0.27, seed + 0.71)) + 0.07 * broad(vec3(seed * 4.0, t * 0.10, 0.19)));
   // The burning stretch of wood wanders, so the foot of the fire never sits still.
   float middle = x - 0.17 * broad(vec3(seed * 2.0, t * 0.085, 0.37)), flankOf = 2.0 * smoothstep(-0.07, 0.07, middle) - 1.0;
   float s = abs(middle) / (halfWidth * (1.0 + 0.24 * broad(vec3(0.61, t * 0.08, seed))));
   // Drawn in at the foot, where the draught feeds it, so no flame starts from a straight edge.
-  float lick = 1.0 - step(0.8, tall); // the small flames in front of the billets
-  s *= mix(1.10 + 0.44 * (1.0 - smoothstep(0.24, 1.15, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h) + 0.46 * smoothstep(0.26, 0.62, p.y),
-    1.0 + 0.36 * (1.0 - smoothstep(0.10, 0.62, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.62 * smoothstep(0.02, 0.60, h), lick);
+  s *= 1.10 + 0.44 * (1.0 - smoothstep(0.24, 1.15, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h) + 0.46 * smoothstep(0.26, 0.62, p.y);
   // Its sides are never a wall: lobes of air climb along them and peel wisps away.
-  s += (1.0 - lick) * 0.52 * smoothstep(0.24, 0.85, s) * smoothstep(0.10, 0.36, p.y) * max(mid(vec3(seed * 3.0 + 0.31 * flankOf, rise * 1.02 - t * 0.33, seed + 0.53)), -0.16); // air eats in, no lobe steps out
+  s += 0.52 * smoothstep(0.24, 0.85, s) * smoothstep(0.10, 0.36, p.y) * max(mid(vec3(seed * 3.0 + 0.31 * flankOf, rise * 1.02 - t * 0.33, seed + 0.53)), -0.16); // air eats in, no lobe steps out
   // A flame is a drop, fullest a hand above the wood: where the great ones stand behind the billet they lean in.
-  s += (1.0 - lick) * 0.34 * (1.0 - smoothstep(0.22, 0.86, p.y + 0.22 * mid(vec3(seed * 5.0 + 0.27 * flankOf, t * 0.11, 0.83)))) * smoothstep(0.30, 0.90, s);
+  s += 0.34 * (1.0 - smoothstep(0.22, 0.86, p.y + 0.22 * mid(vec3(seed * 5.0 + 0.27 * flankOf, t * 0.11, 0.83)))) * smoothstep(0.30, 0.90, s);
   // Each side draws in and swells out in its own time.
-  s *= 1.0 + (1.0 - lick) * (0.46 * broad(vec3(flankOf * 2.7 + seed * 1.9, p.y * 0.62 - t * 0.15, 0.29)) + 0.11 * mid(vec3(flankOf * 1.9 + seed * 4.1, p.y * 0.80 - t * 0.24, 0.63)));
-  float fold = mix(1.0, 0.98, lick); // small flames carry smaller folds
+  s *= 1.0 + (0.46 * broad(vec3(flankOf * 2.7 + seed * 1.9, p.y * 0.62 - t * 0.15, 0.29)) + 0.11 * mid(vec3(flankOf * 1.9 + seed * 4.1, p.y * 0.80 - t * 0.24, 0.63)));
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
-  float crest = ridge(mid(vec3(x * 0.60 * fold + seed * 1.3, t * 0.043, seed + 0.33)));
-  vec3 combAt = vec3(x * 1.05 * fold - seed, rise * 0.05 - t * 0.075, seed + 0.83);
+  float crest = ridge(mid(vec3(x * 0.60 + seed * 1.3, t * 0.043, seed + 0.33)));
+  vec3 combAt = vec3(x * 1.05 - seed, rise * 0.05 - t * 0.075, seed + 0.83);
   float comb = ridge(mid(combAt));
   // A crest that its own neighbourhood does not share would draw out into a wire: it burns lower.
   comb = min(comb, 0.14 + 0.5 * (ridge(mid(combAt + vec3(0.055, 0.0, 0.0))) + ridge(mid(combAt - vec3(0.055, 0.0, 0.0)))));
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
-  top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))), 1.0, lick); // the outermost tongues stay low, never a lone thread
-  // Small flames neither match in height nor keep in step.
-  top *= mix(1.0, 0.26 + 0.92 * smoothstep(-0.36, 0.48, broad(vec3(x * 2.6 + seed * 7.0, t * 0.034, seed + 0.52))), lick);
-  top *= mix(1.0, 0.34 + 0.92 * pow(max(ridge(mid(vec3(x * 1.9 + seed * 9.0, p.y * 0.35 - t * 0.09, seed + 0.2))), 0.0), 3.5), lick);
-  top = max(top, lick * reach * (0.29 + 0.18 * broad(vec3(x * 1.1 + seed * 3.0, t * 0.05, seed + 0.45)))); // joined at the foot
+  top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))); // the outermost tongues stay low, never a lone thread
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
   float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.09) * (0.18 + 0.9 * free * (1.0 - 0.42 * smoothstep(0.45, 0.95, h))) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.34 * free * free * (1.0 - comb);
   // Clefts part a broad crest into several points.
-  body -= mix(0.33, 0.58, lick) * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
-  // A small flame ends in a point, never in a flat top.
-  body -= lick * 0.52 * smoothstep(0.12, 0.62, h) * (1.0 - ridge(mid(vec3(x * 2.3 + seed * 6.0, t * 0.055, seed + 0.62))));
-  body -= (1.0 - lick) * 0.86 * (1.0 - smoothstep(0.10, 0.66, reach)) * (1.0 - smoothstep(0.60, 1.10, p.y)); // and no foot steps out beside it
+  body -= 0.33 * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
+  body -= 0.86 * (1.0 - smoothstep(0.10, 0.66, reach)) * (1.0 - smoothstep(0.60, 1.10, p.y)); // and no foot steps out beside it
   // The foot of the fire is several fires: each root burns by itself, with dark between.
   float low = (1.0 - lick) * (1.0 - smoothstep(0.36, 1.00, p.y));
   float bent = x + 0.075 * mid(vec3(seed * 3.0, p.y * 1.05 - t * 0.24, 0.91)); // no root stands up straight
@@ -258,6 +247,28 @@ void main() {
   // They thin out toward each other; a gap that cut the sheet would leave petals hanging in the air.
   float between = low * smoothstep(-0.24, 0.50, roots + lean);
   body -= 0.26 * between;
+  // The small flames are drawn one by one: each is rooted in the coals and pulled out to a single point that leans and
+  // whips. They come in groups that share a foot, and every one has its own clock: some die back while others stretch.
+  if (lick > 0.5) {
+    float pitch = 0.036 + 0.085 * tall, home = floor(p.x / pitch), apart = 1.0;
+    float torn = mid(vec3(p.x * 1.7 + seed * 3.0, p.y * 1.25 - t * 0.46, seed + 0.4)), wander = broad(vec3(p.x * 0.5 + seed, p.y * 0.8 - t * 0.24, seed + 0.7));
+    body = -1.0; top = 0.0;
+    for (int k = -2; k <= 2; k++) {
+      float id = home + float(k), lot = fract(sin(id * 91.7 + floor(seed * 1000.0 + 0.5) * 7.13) * 43758.5), mate = fract(lot * 57.31);
+      float foot = (id + 0.5 + 0.7 * (lot - 0.5)) * pitch, side = foot / halfWidth;
+      float group = smoothstep(-0.30, 0.24, broad(vec3(foot * 0.95 + seed * 3.0, t * 0.055, seed + 0.15)) + 0.12 - 0.30 * side * side);
+      float life = smoothstep(-0.30, 0.40, broad(vec3(lot * 7.0, t * 0.12 + mate, seed + 0.2)) + 0.35 * mid(vec3(mate * 5.0, t * 0.26, lot)));
+      float high = tall * max(1.0 - 0.8 * side * side, 0.0) * group * mix(0.24, 1.0, life) * mix(0.55, 1.0, mate) * (1.0 + 0.22 * uResponse);
+      float v = clamp(p.y / max(high, 0.02), 0.0, 1.4);
+      float lean = high * v * (0.55 * wander + 0.16 * (mate - 0.5) + 0.20 * v * mid(vec3(mate * 3.0, p.y * 0.95 - t * 0.40, lot)));
+      float wide = pitch * mix(0.62, 1.05, lot) * (0.45 + 0.55 * high / tall) * (0.80 + 1.35 * v) * pow(max(1.0 - v, 0.0), 1.4) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
+      float mine = v > 1.0 ? -1.0 : 0.5 * (wide - abs(p.x - foot - lean)) / (wide + 0.014) - 0.5 * (1.0 - smoothstep(0.12, 0.30, high / tall));
+      float join = max(0.30 - abs(body - mine), 0.0) / 0.30;
+      if (mine > body) { top = high / tall; apart = v; }
+      body = max(body, mine) + 0.075 * join * join; // two that touch share one skin
+    }
+    h = clamp(apart, 0.0, 1.0); between = 0.0; reach = 1.0;
+  }
   // Seen from the room the great flames rise from behind the billets. Just over the wood the gas is thin and
   // dark orange, and burns up yellow a hand higher: no pale sheet ends in the wood's own outline.
   float rooted = 1.0;
@@ -271,7 +282,7 @@ void main() {
   }
   float edge = max(fwidth(body), 0.004);
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
-  float cover = smoothstep(0.0, (0.040 + 0.135 * h + 0.16 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) * (1.0 + 0.15 * lick) + edge, body);
+  float cover = smoothstep(0.0, lick * 0.10 + (1.0 - lick) * (0.040 + 0.135 * h + 0.16 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) + edge, body);
   cover *= mix(smoothstep(0.10, 0.34, reach + 0.05 * threads), 1.0, lick);
   if (cover < 0.003) discard;
   // Thin gas: transparent just above the fuel, fullest at a third of its height.
@@ -281,9 +292,10 @@ void main() {
   // Toward the root it cools as well: dim yellow would turn olive, dim orange stays fire.
   // A slender tongue has a core of its own, golden low down and red toward its tip.
   float core = clamp(body / (0.55 * max(top, 0.12)), 0.0, 1.0);
-  float heat = 0.12 + 0.72 * max(depth, 0.60 * core * core) + 0.38 * threads + 0.13 * wisps - mix(0.36, 0.62, lick) * h;
-  heat = clamp(heat, 0.0, 1.0) * mix(0.10, 1.0, smoothstep(mix(0.02, -0.04, lick), mix(0.46, 0.13, lick), p.y + 0.10 * threads)) * mix(0.86, 1.0, smoothstep(0.55, 0.9, vSheet.w));
-  heat = clamp(heat + lick * (0.17 * smoothstep(0.34, 0.80, depth) - 0.22 * (1.0 - smoothstep(0.05, 0.48, depth)) - 0.24 * smoothstep(0.30, 0.95, h)), 0.0, 1.0) * mix(1.0, 0.94, lick);
+  float heat = 0.12 + 0.72 * max(depth, 0.60 * core * core) + 0.38 * threads + 0.13 * wisps - 0.36 * h;
+  heat = clamp(heat, 0.0, 1.0) * mix(0.10, 1.0, smoothstep(0.02, 0.46, p.y + 0.10 * threads)) * mix(0.86, 1.0, smoothstep(0.55, 0.9, vSheet.w));
+  // A small flame is dim at its foot, straw in its belly and red toward the point.
+  heat = mix(heat, clamp(0.26 + 0.74 * depth + 0.42 * threads + 0.16 * wisps - 0.50 * h * h, 0.0, 0.92) * mix(0.25, 1.0, smoothstep(-0.02, 0.14, p.y + 0.09 * threads)), lick);
   heat *= mix(1.0, 0.58 + 0.42 * smoothstep(0.25, 0.75, reach), low); // starved at the sides, it burns red
   heat *= 0.55 + 0.45 * rooted;
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.170, 0.012), smoothstep(0.04, 0.38, heat));
@@ -294,9 +306,9 @@ void main() {
   color = mix(color, vec3(1.0, 0.275, 0.030), 0.40 * close * (1.0 - smoothstep(0.30, 0.60, heat)));
   float radiance = mix(mix(0.46, 0.66, close), 3.0, heat * heat);
   // Bright filaments climb through the body of the flame with darker gas between.
-  float strand = ridge(mid(vec3(x * 1.7 * fold + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
+  float strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
   float thread = ridge(fine(vec3(x * 1.5 - seed * 2.7, rise * 0.26 - t * 0.27, seed + 0.37)));
-  radiance *= mix(1.0, 0.20 + 1.00 * strand * strand * strand + 0.17 * thread * thread * thread, mix(mix(0.95 * depth, 1.0, 0.7 * low), 0.55 + 0.45 * depth, lick));
+  radiance *= mix(1.0, 0.20 + 1.00 * strand * strand * strand + 0.17 * thread * thread * thread, mix(mix(0.95 * depth, 1.0, 0.7 * low), 0.42, lick));
   // Low on the flanks the sheet is a few separate threads of fire, dim between them.
   float flank = low * (1.0 - smoothstep(0.42, 1.02, reach));
   radiance *= mix(1.0, 0.24 + 1.45 * strand * strand * strand, 0.92 * flank);
@@ -334,8 +346,6 @@ void main() {
   color *= mix(vec3(1.0), vec3(1.0, 0.80, 0.56), lick); // close to the embers it burns a deeper orange
   // Yellow that hardly glows turns olive against the bricks: what is dim is red.
   color = mix(vec3(1.0, 0.150, 0.010), color, smoothstep(0.30, 1.15, radiance));
-  opacity = mix(opacity, smoothstep(0.08, 0.60, opacity), lick * smoothstep(0.05, 0.22, p.y)); // a tongue has an edge above, and below it fades into the wood
-  opacity *= mix(1.0, smoothstep(0.26, 0.46, top), lick); // what is too low to be a tongue is not there
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
@@ -371,13 +381,12 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   [0.02, -3.33, 0.271, 0.20, 0.72, 0.86, 0.36],
   [0.10, -3.27, 0.911, 0.26, 0.37, 0.64],
   [-0.22, -3.23, 0.613, 0.36, 0.40, 0.66],
-  [-0.12, -3.25, 0.189, 0.62, 0.33, 0.60],
+  [-0.06, -3.25, 0.189, 0.42, 0.33, 0.60],
   // One that burns on the face of the billet across and folds over its upper edge.
-  [-0.15, -3.31, 0.803, 0.52, 0.79, 0.86, 0.32],
+  [-0.06, -3.31, 0.803, 0.36, 0.79, 0.86, 0.32],
   // Single tongues curl up over its upper edge, each from its own height, so the great flames behind never end in a straight line.
-  [-0.36, -3.345, 0.123, 0.22, 0.58, 0.84, 0.41],
+  [-0.25, -3.345, 0.123, 0.24, 0.58, 0.84, 0.41],
   [-0.20, -3.335, 0.883, 0.19, 0.68, 0.86, 0.37],
-  [-0.09, -3.345, 0.419, 0.18, 0.62, 0.84, 0.41],
   [0.17, -3.300, 0.637, 0.18, 0.54, 0.82, 0.33],
 ];
 

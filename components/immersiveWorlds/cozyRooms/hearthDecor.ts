@@ -303,11 +303,11 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const run = u + (0.250 * noise3(u * 3.4, seed, 3) + 0.115 * noise3(u * 2.5, v * 2.4, seed)) * Math.min(1, drop * 5);
     const deep = (0.76 + 0.70 * noise3(run * 5, v * 1.3, seed + 2) * Math.min(1, drop * 5)) * (1 - 0.62 * held);
     const wave = -Math.cos(run * CURTAIN_PLEATS * Math.PI * 2), pinch = Math.exp(-((drop / 0.05) ** 2)); // pleats are pinched at the heading
-    const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch)) * deep * (1 - 0.35 * pinch) + 0.42 * held * Math.sin(u * 53 + seed + 2.2 * noise3(u * 6, v * 5, seed));
+    const folds = (wave + 0.12 * Math.sin(run * 71 + seed * 3 + v * 1.2) * (1 - pinch) * (1 - THREE.MathUtils.smoothstep(drop, 0.72, 0.95))) * deep * (1 - 0.35 * pinch) + 0.42 * held * Math.sin(u * 53 + seed + 2.2 * noise3(u * 6, v * 5, seed));
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.017 * folds + 0.016 * noise3(u * 2.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.005 * folds + 0.012 * noise3(u * 2.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

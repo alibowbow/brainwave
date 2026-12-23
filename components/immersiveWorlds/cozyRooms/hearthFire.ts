@@ -225,7 +225,7 @@ void main() {
   s *= 1.0 + (0.58 * broad(vec3(flankOf * 2.7 + seed * 1.9, p.y * 0.62 - t * 0.15, 0.29)) + 0.15 * mid(vec3(flankOf * 1.9 + seed * 4.1, p.y * 0.80 - t * 0.24, 0.63)));
   // The side turned away from the heart of the fire slants inward as it climbs, and lobes travel up it.
   float outer = smoothstep(0.0, 0.035, middle * vPlace.x) * smoothstep(0.10, 0.45, p.y);
-  s *= 1.0 + outer * (0.12 + 0.56 * smoothstep(0.12, 0.80, p.y) + 0.80 * mid(vec3(seed * 7.0 + 0.23 * flankOf, p.y * 1.45 - t * 0.36, 0.37)));
+  s *= 1.0 + outer * (0.12 + 0.56 * smoothstep(0.12, 0.80, p.y) + 0.66 * mid(vec3(seed * 7.0 + 0.23 * flankOf, p.y * 1.20 - t * 0.31, 0.37)));
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
@@ -262,13 +262,13 @@ void main() {
     for (int k = -2; k <= 2; k++) {
       float id = home + float(k), lot = fract(sin(id * 91.7 + floor(seed * 1000.0 + 0.5) * 7.13) * 43758.5), mate = fract(lot * 57.31);
       float foot = (id + 0.5 + 0.7 * (lot - 0.5)) * pitch, side = foot / halfWidth;
-      float group = smoothstep(-0.30, 0.24, broad(vec3(foot * 0.95 + seed * 3.0, t * 0.055, seed + 0.15)) + 0.12 - 0.30 * side * side);
-      float life = smoothstep(-0.30, 0.40, broad(vec3(lot * 7.0, t * 0.12 + mate, seed + 0.2)) + 0.35 * mid(vec3(mate * 5.0, t * 0.26, lot)));
+      float group = smoothstep(-0.30, 0.24, broad(vec3(foot * 0.95 + seed * 3.0, t * 0.040, seed + 0.15)) + 0.12 - 0.30 * side * side);
+      float life = smoothstep(-0.30, 0.40, broad(vec3(lot * 7.0, t * 0.075 + mate, seed + 0.2)) + 0.35 * mid(vec3(mate * 5.0, t * 0.15, lot)));
       float high = tall * max(1.0 - 0.8 * side * side, 0.0) * group * mix(0.24, 1.0, life) * mix(0.34, 1.06, mate) * (1.0 + 0.22 * uResponse);
       float v = clamp(p.y / max(high, 0.02), 0.0, 1.4);
       float lean = high * v * (0.30 * (mate - 0.5) * v + 0.24 * v * mid(vec3(mate * 3.0, p.y * 0.95 - t * 0.40, lot)));
-      float wide = pitch * mix(0.56, 1.30, fract(lot * 23.7)) * (0.16 + 0.84 * high / tall) * (0.78 + 1.55 * v) * pow(max(1.0 - v, 0.0), 1.30) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
-      float mine = v > 1.0 ? -1.0 : 0.5 * (wide - abs(upright - foot - lean)) / (wide + 0.014) - 0.5 * (1.0 - smoothstep(0.12, 0.30, high / tall));
+      float wide = pitch * mix(0.56, 1.30, fract(lot * 23.7)) * (0.16 + 0.84 * high / tall) * (0.70 + 1.80 * v) * pow(max(1.0 - v, 0.0), 1.32) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
+      float mine = v > 1.0 ? -1.0 : 0.5 * (wide - abs(upright - foot - lean)) / (wide + 0.014 + 0.030 * (1.0 - smoothstep(0.008, 0.030, wide))) - 0.5 * (1.0 - smoothstep(0.12, 0.30, high / tall)) - 0.30 * smoothstep(0.70, 1.0, v); // a point, never a hair
       float join = max(0.30 - abs(body - mine), 0.0) / 0.30;
       float over = smoothstep(-0.09, 0.09, mine - body); top = mix(top, high / tall, over); apart = mix(apart, v, over);
       body = max(body, mine) + 0.075 * join * join; // two that touch share one skin
@@ -293,7 +293,7 @@ void main() {
   cover *= mix(smoothstep(0.10, 0.34, reach + 0.05 * threads), 1.0, lick);
   if (cover < 0.003) discard;
   // Thin gas: transparent just above the fuel, fullest at a third of its height.
-  float root = smoothstep(mix(0.05, -0.02, lick), mix(0.36, 0.10, lick), p.y + 0.09 * threads);
+  float root = smoothstep(mix(0.05, -0.01, lick), mix(0.36, 0.13, lick), p.y + 0.09 * threads);
   float depth = clamp(body * 2.0, 0.0, 1.0);
   // Heat gathers inside the folds; the skin of the flame is cooler and redder.
   // Toward the root it cools as well: dim yellow would turn olive, dim orange stays fire.
@@ -305,6 +305,9 @@ void main() {
   heat = mix(heat, clamp(0.26 + 0.74 * depth + 0.42 * threads + 0.16 * wisps - 0.50 * h * h, 0.0, 0.92) * mix(0.25, 1.0, smoothstep(-0.02, 0.14, p.y + 0.09 * threads)), lick);
   heat *= mix(1.0, 0.58 + 0.42 * smoothstep(0.25, 0.75, reach), low); // starved at the sides, it burns red
   heat *= 0.55 + 0.45 * rooted;
+  // Between two threads of fire the gas is cooler: orange, and red where it is thinnest.
+  float strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
+  heat *= mix(1.0, 0.56 + 0.50 * smoothstep(0.30, 1.0, strand), (1.0 - lick) * smoothstep(0.30, 0.60, p.y));
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.170, 0.012), smoothstep(0.05, 0.43, heat));
   color = mix(color, vec3(1.0, 0.365, 0.046), smoothstep(0.40, 0.78, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.70, 1.0, heat));
@@ -313,7 +316,6 @@ void main() {
   color = mix(color, vec3(1.0, 0.275, 0.030), 0.40 * close * (1.0 - smoothstep(0.30, 0.60, heat)));
   float radiance = mix(mix(0.46, 0.66, close), 3.0, heat * heat);
   // Bright filaments climb through the body of the flame with darker gas between.
-  float strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
   float thread = ridge(fine(vec3(x * 1.5 - seed * 2.7, rise * 0.26 - t * 0.27, seed + 0.37)));
   radiance *= mix(1.0, 0.20 + 1.00 * strand * strand * strand + 0.17 * thread * thread * thread, mix(mix(0.95 * mix(0.62, 1.0, depth), 1.0, 0.7 * low), 0.42, lick));
   // Low on the flanks the sheet is a few separate threads of fire, dim between them.
@@ -333,6 +335,7 @@ void main() {
   // Gas too thin and cool to fill its sheet falls apart into threads: never a pane with an upright edge.
   float sparse = (1.0 - lick) * max(1.0 - smoothstep(0.24, 0.62, heat), 1.0 - smoothstep(0.22, 0.86, depth)) * smoothstep(0.30, 0.75, p.y);
   opacity *= mix(1.0, smoothstep(0.46, 1.04, strand + 0.12 * wisps), 0.94 * sparse);
+  opacity *= mix(1.0, smoothstep(0.08, 0.50, heat), 0.72 * (1.0 - lick) * smoothstep(0.55, 0.95, p.y));
   opacity *= 1.0 - 0.90 * between;
   opacity *= 1.0 - (1.0 - lick) * smoothstep(0.27, 0.40, abs(vPlace.x - 0.05) + 0.10 * threads) * (1.0 - smoothstep(0.26, 0.62, p.y)); // past the ends of the stack nothing feeds it
   opacity = mix(opacity, smoothstep(0.16, 0.66, opacity), low); // a tongue or nothing: no veil with the wall showing through
@@ -397,11 +400,11 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   // One that burns on the face of the billet across and folds over its upper edge.
   [-0.06, -3.33, 0.803, 0.36, 0.79, 0.86, 0.20],
   // Single tongues curl up over its upper edge, each from its own height, so the great flames behind never end in a straight line.
-  [-0.22, -3.455, 0.533, 0.13, 0.52, 0.80, 0.36],
+  [-0.20, -3.447, 0.533, 0.17, 0.40, 0.82, 0.47],
   [-0.24, -3.345, 0.123, 0.24, 0.72, 0.84, 0.21],
   [-0.19, -3.315, 0.883, 0.19, 0.74, 0.86, 0.20],
   [0.18, -3.300, 0.637, 0.18, 0.62, 0.82, 0.20],
-  [-0.15, -3.405, 0.457, 0.13, 0.56, 0.84, 0.36],
+  [-0.02, -3.478, 0.457, 0.17, 0.42, 0.84, 0.475],
   [-0.11, -3.425, 0.747, 0.18, 0.72, 0.84, 0.23],
 ];
 

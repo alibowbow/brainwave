@@ -107,6 +107,8 @@ ${shade}`,
   const hewn = patchSurface(new THREE.MeshStandardMaterial({ color: '#84664c', roughness: 0.72 }), {
     key: 'hearth-hewn', uniforms: { uWoodGrain: grain.uniform },
     fragmentHeader: `${GRAIN_TAP}
+// Read a little sharper than the screen would ask for: the beam is what the eye rests on beside the fire.
+vec4 hewnTap(vec2 at) { return texture2D(uWoodGrain, at / vec2(1.28, 0.32), -0.9); }
 // Where branches left the trunk. x: how far the grain gives way, y: the heart of the knot, z: the dark ring round it.
 vec3 hewnKnot(vec3 p) {
   float v = p.y - 0.9 * (p.z + 2.92); vec3 r = vec3(0.0);
@@ -124,11 +126,11 @@ float hewnStroke(vec3 p) { float v = p.y - p.z; return fract(p.x / 0.165 + 1.5 *
 float hewnAdze(vec3 p) { float f = hewnStroke(p); return (0.25 - sqrt((0.25 - f * f) * (0.25 - f * f) + 0.0009)) * 0.026 + bwNoise(vec3(p.x * 9.0, (p.y - p.z) * 12.0, 3.0)) * 0.0024; }
 float hewnCheck(vec3 p) { float n = bwNoise(vec3(p.x * 0.8, (p.y - p.z) * 11.0, 6.0)), w = 1.2 * fwidth(n); return (1.0 - smoothstep(0.0, 0.035 + w, abs(n))) * 0.035 / (0.035 + 0.6 * w) * smoothstep(-0.08, 0.22, bwNoise(vec3(p.x * 1.7, (p.y - p.z) * 3.0, 9.0))); }`,
     color: `
-vec4 hwG = wgTap(hewnAt(vSurface)), hwF = wgTap(hewnAt(vSurface) * vec2(3.1, 4.1) + 0.37);
+vec4 hwG = hewnTap(hewnAt(vSurface)), hwF = hewnTap(hewnAt(vSurface) * vec2(2.3, 2.9) + 0.37);
 hwG.g = clamp(hwG.g + 0.42 * (hwF.g - 0.5), 0.0, 1.0); hwG.b = max(hwG.b, 0.75 * hwF.b); hwG.a = mix(hwG.a, hwF.a, 0.65);
 float hwCheck = hewnCheck(vSurface);
 float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0.0)) * 0.6 + 0.6 * bwFbm3(vSurface * 3.0));
-diffuseColor.rgb *= wgTone(hwG, 0.92, 0.62) * (1.0 + 0.10 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
+diffuseColor.rgb *= wgTone(hwG, 0.96, 0.80) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.10 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
 vec3 hwKnot = hewnKnot(vSurface);
@@ -251,7 +253,9 @@ float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0),
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 // The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
-stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);`, torn: [0.32, 0.92] });
+stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
+// The piers face the room with their backs to the fire.
+stTint *= 1.0 - 0.15 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.32, 0.92] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
@@ -1159,7 +1163,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97 }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });
   for (const [x0, x1, seed, outer, held, drawn] of [[-4.03, -3.70, 2.1, -1, CURTAIN_TIE + 0.03, 0.50], [-3.07, -2.674, 6.4, 1, CURTAIN_TIE - 0.035, 0.58]] as const) {
-    const hung = clothSheet(96, 48, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer, held, drawn), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
+    const hung = clothSheet(128, 132, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer, held, drawn), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
     // Light soaks through linen: a fold is never lit on one side only.
     for (let i = 0; i < facing.count; i++) { const n = new THREE.Vector3().fromBufferAttribute(facing, i); n.z += (outer > 0 ? 3.2 : 1.6) * THREE.MathUtils.smoothstep(n.z, -0.75, 0.05); n.normalize(); facing.setXYZ(i, n.x, n.y, n.z); }
     // Hollows between the folds are dim; toward the glass the evening shines through the weave.
@@ -1167,7 +1171,10 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     for (let i = 0; i < facing.count; i++) {
       const drop = (2.917 - hp.getY(i)) / 1.757, deep = CURTAIN_DEPTH(drop), proud = THREE.MathUtils.smoothstep(hp.getZ(i) + 3.82, -1.05 * deep, 0.95 * deep);
       const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = (0.34 + 0.82 * proud) * (1 - 0.34 * Math.exp(-(((drop - 0.955) / 0.009) ** 2))) * (1 + 0.16 * noise3(hp.getX(i) * 3, hp.getY(i) * 34, seed) + 0.12 * noise3(hp.getX(i) * 90, hp.getY(i) * 2, seed));
-      dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)].map(c => c * (i < 2 * 97 * 49 ? 1 : 0.96)), i * 3); // the hem's own edge stays quiet
+      dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)].map(c => c * (i < 2 * 129 * 133 ? 1 : 0.96)), i * 3);
+      // Two woven bands above the hem, madder and ochre.
+      const row = (a: number, b: number) => THREE.MathUtils.smoothstep(drop, a - 0.004, a + 0.004) * (1 - THREE.MathUtils.smoothstep(drop, b - 0.004, b + 0.004)), broadBand = row(0.862, 0.892), slim = row(0.903, 0.911) + row(0.843, 0.851);
+      dye[i * 3] *= 1 - 0.20 * broadBand - 0.12 * slim; dye[i * 3 + 1] *= 1 - 0.58 * broadBand - 0.36 * slim; dye[i * 3 + 2] *= 1 - 0.66 * broadBand - 0.64 * slim; // the hem's own edge stays quiet
     }
     hung.setAttribute('color', new THREE.BufferAttribute(dye, 3));
     add(hung, curtain);
@@ -1237,25 +1244,27 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
 vec2 fringe(vec2 p, float px) {
   float cover = 0.0, tone = 0.0, farCover = 0.0, farTone = 0.9, blend = 0.0, under = 0.0;
   for (int j = -1; j <= 1; j++) {
-    float id = floor(p.y / 0.047) + float(j), h = bwHash1(vec3(id, 1.0, 2.0)), g = bwHash1(vec3(id, 5.0, 9.0));
-    float reach = 0.092 + 0.030 * h, t = p.x / reach, mid = (id + 0.5 + 0.26 * (g - 0.5)) * 0.047; // combed out: none curls back on itself
+    float id = floor(p.y / 0.032) + float(j), h = bwHash1(vec3(id, 1.0, 2.0)), g = bwHash1(vec3(id, 5.0, 9.0));
+    float reach = 0.092 + 0.030 * h, t = p.x / reach, mid = (id + 0.5 + 0.30 * (g - 0.5)) * 0.032; // combed out: none curls back on itself
     for (int k = 0; k < 6; k++) {
       float s = float(k) - 2.5, r = bwHash1(vec3(id, float(k), 13.0));
-      float at = mid + s * mix(0.0016, 0.0062, smoothstep(0.18, 0.8, t)) + ((h - 0.5) * 0.024 + (r - 0.5) * 0.016) * t * t + 0.0016 * sin(p.x * 95.0 + r * 40.0) * t;
-      float wide = 0.0027, d = abs(p.y - at), soft = max(px, 0.0008);
+      float at = mid + s * mix(0.0014, 0.0042, smoothstep(0.16, 0.7, t)) + ((h - 0.5) * 0.022 + (r - 0.5) * 0.013) * t * t + 0.0016 * sin(p.x * 95.0 + r * 40.0) * t;
+      float wide = 0.0024, d = abs(p.y - at), soft = max(px, 0.0008);
       float a = clamp(1.0 - (d - max(0.0, wide - soft * 0.5)) / soft, 0.0, 1.0) * min(1.0, 2.0 * wide / soft) * (1.0 - smoothstep(0.86 - 0.22 * r, 1.0 - 0.18 * r, t));
-      tone = mix(tone, 0.72 + 0.42 * r - 0.30 * smoothstep(0.3, 1.0, d / wide), a); cover = cover + a * (1.0 - cover);
+      float ply = 0.5 + 0.5 * sin(p.x * 1400.0 + (p.y - at) * 900.0 + r * 30.0); // two yarns twisted together
+      tone = mix(tone, (0.62 + 0.50 * r) * (1.0 - 0.52 * smoothstep(0.15, 1.0, d / wide)) * (1.0 - 0.26 * ply * (1.0 - smoothstep(0.0008, 0.0020, px))) * (1.0 - 0.34 * (1.0 - smoothstep(0.05, 0.42, t))), a); cover = cover + a * (1.0 - cover);
     }
     // The knot at the hem.
     float far = smoothstep(0.0022, 0.0060, px), t1 = p.x / (reach * 0.93);
-    float body = mix(0.0080, 0.0132, smoothstep(0.05, 0.45, t1)) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t1)), lock = abs(p.y - mid - (h - 0.5) * 0.024 * t * t);
+    float body = mix(0.0066, 0.0108, smoothstep(0.05, 0.45, t1)) * (1.0 - 0.60 * smoothstep(0.60, 1.0, t1)), lock = abs(p.y - mid - (h - 0.5) * 0.024 * t * t);
     float whole = clamp((body - lock) / max(px, 0.0008) + 0.5, 0.0, 1.0) * (1.0 - smoothstep(0.50, 1.0, t1));
     farCover = max(farCover, whole * 0.86); farTone = mix(farTone, (0.72 + 0.34 * g) * (1.0 - 0.42 * smoothstep(0.2, 1.0, lock / body)) * (1.0 - 0.30 * (1.0 - smoothstep(0.02, 0.10, t1))), whole);
     under = max(under, (1.0 - smoothstep(body * 0.6, body * 1.9, abs(p.y - mid - 0.009 - (h - 0.5) * 0.024 * t * t))) * (1.0 - smoothstep(0.70, 1.1, t1)));
     blend = far;
-    float knot = clamp((0.0084 - length((p - vec2(0.012, mid)) * vec2(0.62, 1.0))) / max(px, 0.0010) + 0.5, 0.0, 1.0);
+    vec2 bead = (p - vec2(0.0125, mid)) * vec2(0.70, 1.0); float round0 = length(bead) / 0.0070;
+    float knot = clamp((1.0 - round0) * 0.0070 / max(px, 0.0010) + 0.5, 0.0, 1.0);
     knot *= 1.0 - smoothstep(0.0040, 0.0090, px); // from afar the knots are only the root of the tassel
-    tone = mix(tone, 1.0, knot); cover = max(cover, knot); farTone = mix(farTone, 1.0, knot); farCover = max(farCover, knot);
+    tone = mix(tone, 1.16 - 0.62 * round0 * round0 - 0.20 * smoothstep(-0.004, 0.006, bead.y), knot); cover = max(cover, knot); farTone = mix(farTone, 1.0, knot); farCover = max(farCover, knot);
   }
   float haze = smoothstep(0.0036, 0.0085, px), along = p.x / 0.105, locks = clamp(0.5 + 0.95 * bwNoise(vec3(p.y * 8.5, 4.0, 2.0)), 0.0, 1.0);
   farTone *= mix(1.0, 0.86, haze); farCover = mix(farCover, max(farCover * 0.62, (0.12 + 0.38 * locks) * (1.0 - smoothstep(0.20 + 0.50 * locks, 0.62 + 0.55 * locks, along))), haze);

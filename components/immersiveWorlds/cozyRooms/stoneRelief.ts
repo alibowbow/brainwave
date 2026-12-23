@@ -215,9 +215,13 @@ normal = normalize((viewMatrix * vec4(stNormal, 0.0)).xyz);`)
   float ra = length(a), rb = length(b);
   // Bulbs are many and close: between them they fill the small hollows, and only the form of the stone turns away.
   vec3 stSoft = normalize(mix(stNormal, stFace, 0.15));
-  totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.09 + ra + 1.9 * ra * ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
+  float stTurn = dot(stNormal - stFace, vec3(-0.82, 0.38, 0.10)); // each bulb lights the grain from its own side
+  totalEmissiveRadiance += diffuseColor.rgb * (uStoneNear * stLit.x * clamp(1.0 + 1.15 * stTurn, 0.45, 1.6) * max((dot(stSoft, a / ra) + 0.16) / 1.16, 0.0) / (0.09 + ra + 1.9 * ra * ra) + uStoneFire * stLit.y * max(dot(stNormal, b / rb), 0.0) / (0.5 + rb * rb)); }`)
         .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
-{ float dim = stSky * mix(0.55, 1.0, stSky); material.diffuseColor *= dim; material.diffuseContribution *= dim; material.specularColor *= dim; material.specularF90 *= dim; }`);
+{ float dim = stSky * mix(0.55, 1.0, stSky); material.diffuseColor *= dim; material.diffuseContribution *= dim; material.specularColor *= dim; material.specularF90 *= dim; }`)
+        // What reaches the shaded side comes from the lit room: from above and one side, never evenly from everywhere.
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+reflectedLight.indirectDiffuse *= clamp(1.0 + 1.7 * dot(stNormal - stFace, vec3(-0.52, 0.70, 0.30)), 0.30, 1.90);`);
     };
     return m;
   };

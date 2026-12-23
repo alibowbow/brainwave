@@ -333,7 +333,9 @@ vec4 smoothedEdge(vec2 uv, vec2 texel) {
   vec3 centre = squeezed(uv);
   float m = sqrt(bwLuma(centre));
   float low = min(m, min(min(nw, ne), min(sw, se))), high = max(m, max(max(nw, ne), max(sw, se)));
+  if (high - low < 0.018) return vec4(texture2D(tLit, uv).rgb, 0.0); // even tone: nothing steps here
   float edge = max(smoothstep(0.085, 0.190, high - low), smoothstep(0.018, 0.060, high - low) * outline(uv, texel)) * uSmoothEdges;
+  if (edge < 0.004) return vec4(texture2D(tLit, uv).rgb, 0.0);
   vec2 along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
   along /= min(abs(along.x), abs(along.y)) + max((nw + ne + sw + se) * 0.03, 0.008);
   along = clamp(along, -9.0, 9.0) * texel;

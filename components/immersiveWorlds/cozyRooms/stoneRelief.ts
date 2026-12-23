@@ -180,6 +180,15 @@ ${o.zoom ? `  p *= ${o.zoom};
   vec2 g = (t.xy * 2.0 - 1.0) * ${SLOPE.toFixed(2)};
   return vec4(g.x * vStSeed.z + g.y * vStSeed.w, -g.x * vStSeed.w + g.y * vStSeed.z, t.zw);
 }
+// Most faces look one way: a side that has no share in this pixel is not read at all.
+vec4 stTapFor(vec2 p, float share) {
+${o.zoom ? `  p *= ${o.zoom};
+` : ''}  vec2 q = vec2(p.x * vStSeed.z - p.y * vStSeed.w, p.x * vStSeed.w + p.y * vStSeed.z) / ${(TILE * (o.scale ?? 1)).toFixed(4)} + vStSeed.xy, qx = dFdx(q) * 0.7071, qy = dFdy(q) * 0.7071;
+  if (share < 0.012) return vec4(0.0, 0.0, 0.5, 0.5);
+  vec4 t = textureGrad(uStoneTile, q, qx, qy);
+  vec2 g = (t.xy * 2.0 - 1.0) * ${SLOPE.toFixed(2)};
+  return vec4(g.x * vStSeed.z + g.y * vStSeed.w, -g.x * vStSeed.w + g.y * vStSeed.z, t.zw);
+}
 float stLarge(vec2 p) { return texture2D(uStoneTile, p).a; }
 // Light from a stretch of small flames: direction to the nearest part of it, and how it thins with distance.
 vec3 stToward(vec3 mid, vec3 halfLine) { return mid + halfLine * clamp(dot(vStWorld - mid, halfLine) / dot(halfLine, halfLine), -1.0, 1.0) - vStWorld; }`)
@@ -188,7 +197,7 @@ vec3 stToward(vec3 mid, vec3 halfLine) { return mid + halfLine * clamp(dot(vStWo
 float stRough = ${o.seeded ? `mix(${(o.torn?.[0] ?? 0.24).toFixed(2)}, ${(o.torn?.[1] ?? 0.84).toFixed(2)}, fract(vStSeed.x * 7.3 + vStSeed.y * 3.1))` : '0.7'};
 vec3 stFace = normalize(vStN), stShare = pow(abs(stFace), vec3(5.0)); stShare /= stShare.x + stShare.y + stShare.z;
 const float ST_ALONG = ${(1 / (o.receding ?? 1)).toFixed(3)};
-vec4 stX = stTap(vStWorld.zy * vec2(ST_ALONG, 1.0)), stY = stTap(vStWorld.xz * vec2(1.0, ST_ALONG) + 0.37), stZ = stTap(vStWorld.xy);
+vec4 stX = stTapFor(vStWorld.zy * vec2(ST_ALONG, 1.0), stShare.x), stY = stTapFor(vStWorld.xz * vec2(1.0, ST_ALONG) + 0.37, stShare.y), stZ = stTapFor(vStWorld.xy, stShare.z);
 stX.x *= ST_ALONG; stY.y *= ST_ALONG;
 vec2 stDetail = stX.zw * stShare.x + stY.zw * stShare.y + stZ.zw * stShare.z; stDetail.x = mix(0.5, stDetail.x, stRough);
 ${o.measured === false ? 'const float stSky = 1.0; const vec2 stLit = vec2(0.0);' : `vec4 stWall = texture2D(uStoneWall, (vStWorld.xy - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
@@ -233,7 +242,7 @@ reflectedLight.indirectDiffuse *= clamp(1.0 + 1.7 * dot(stNormal - stFace, vec3(
     const target = (w: number, options: THREE.RenderTargetOptions = {}) => new THREE.WebGLRenderTarget(w, w, { type: THREE.UnsignedByteType, depthBuffer: false, minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, colorSpace: THREE.NoColorSpace, ...options });
     const run = (fragment: string, uniforms: Record<string, THREE.IUniform>, to: THREE.WebGLRenderTarget) => { const m = passMaterial(fragment, uniforms, { blending: THREE.NoBlending }); pass.render(renderer, m, to); m.dispose(); };
     const height = target(size, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping });
-    const tile = target(size, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+    const tile = target(size, { wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
     run(TILE_HEIGHT, {}, height);
     run(TILE_SURFACE, { uHeight: { value: height.texture }, uSize: { value: size } }, tile);
 

@@ -67,7 +67,7 @@ export function createWoodGrain() {
     prepare(renderer: THREE.WebGLRenderer) {
       owned?.dispose();
       const before = renderer.getRenderTarget(), pass = new FullscreenPass(), bake = passMaterial(BAKE, {}, { blending: THREE.NoBlending });
-      owned = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.UnsignedByteType, depthBuffer: false, colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(8, renderer.capabilities.getMaxAnisotropy()) });
+      owned = new THREE.WebGLRenderTarget(2048, 1024, { type: THREE.UnsignedByteType, depthBuffer: false, colorSpace: THREE.NoColorSpace, wrapS: THREE.RepeatWrapping, wrapT: THREE.RepeatWrapping, minFilter: THREE.LinearMipmapLinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: true, anisotropy: Math.min(4, renderer.capabilities.getMaxAnisotropy()) });
       pass.render(renderer, bake, owned);
       renderer.setRenderTarget(before); bake.dispose(); pass.dispose();
       uniform.value = owned.texture;

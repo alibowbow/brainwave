@@ -231,6 +231,7 @@ void main() {
   float outer = smoothstep(0.0, 0.035, middle * vPlace.x) * smoothstep(0.10, 0.45, p.y);
   s *= 1.0 + outer * (0.12 + 0.56 * smoothstep(0.12, 0.80, p.y) + 0.66 * mid(vec3(seed * 7.0 + 0.23 * flankOf, p.y * 1.20 - t * 0.31, 0.37)));
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
+  if (lick < 0.5 && reach < 0.10) discard; // no gas so far out: nothing more to work out
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
   float crest = crown(mid(vec3(x * 0.60 + seed * 1.3, t * 0.043, seed + 0.33)));
@@ -246,6 +247,7 @@ void main() {
   comb = max(comb, fold);
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))); // the outermost tongues stay low, never a lone thread
+  if (lick < 0.5 && top - h * 0.92 < -0.34) discard; // nor so far above the tips
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
   // The finest threads are thinner than a pixel from across the room: there they would break into dots.
@@ -577,7 +579,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
   const pieces: THREE.BufferGeometry[] = [], lying: Triple[] = []; // x, z and radius of what rests on the ash
   const matrix = new THREE.Matrix4(), turn = new THREE.Quaternion(), at = new THREE.Vector3(), size = new THREE.Vector3();
   // Welded, so that each lump is shaded as one worn body and not as a cut gem.
-  const lumpOf = (detail: number) => { const cut = new THREE.IcosahedronGeometry(1, detail); cut.deleteAttribute('uv'); cut.deleteAttribute('normal'); const g = mergeVertices(cut, 1e-4); cut.dispose(); return g; };
+  const lumps = new Map<number, THREE.BufferGeometry>(), lumpOf = (detail: number) => { if (!lumps.has(detail)) { const cut = new THREE.IcosahedronGeometry(1, detail); cut.deleteAttribute('uv'); cut.deleteAttribute('normal'); lumps.set(detail, mergeVertices(cut, 1e-4)); cut.dispose(); } return lumps.get(detail)!.clone(); };
   // The rake leaves the front of the bed bowed and ragged: how far it draws back from its furthest reach.
   const foreEdge = (x: number) => 0.150 * (x / (BED.width * 0.5)) ** 2 + 0.070 * (0.5 + noise3(x * 4.3, 1.7, 9.2)) + 0.030 * noise3(x * 12.0, 6.1, 2.4);
   for (let i = 0; i < 900; i++) {
@@ -585,7 +587,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
     const across = (random() + random() * 0.7 - 0.85) / 0.85, back = random() ** 1.25;
     const x = across * BED.width * 0.5, z = (0.5 - back) * BED.depth - foreEdge(x) * (1 - THREE.MathUtils.smoothstep(back, 0.0, 0.55)) + 0.050 * noise3(across * 3.3, 4.2, 1.0) * (1 - THREE.MathUtils.smoothstep(back, 0.0, 0.42)), ragged = 1 + 0.30 * noise3(across * 4.6, 7.7, back > 0.34 ? 9 : 0) + 0.14 * noise3(across * 13, 2.1, 5), reach = Math.min(1, Math.hypot(across, (back - 0.34) * 1.35) * ragged);
     const r = (0.0075 + random() ** 3.2 * 0.056) * (1.22 - 0.86 * THREE.MathUtils.smoothstep(reach, 0.25, 1));
-    const g = lumpOf(r > 0.032 ? 4 : r > 0.020 ? 3 : r > 0.013 ? 2 : 1);
+    const g = lumpOf(r > 0.036 ? 3 : r > 0.018 ? 2 : 1);
     const p = g.attributes.position;
     const chance = (n: number) => { const f = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return f - Math.floor(f); };
     const breaks = Array.from({ length: 8 }, (_, n) => { const up = chance(n) * 2 - 1, a = (n + chance(n + 20)) * 2.4, flatOf = Math.sqrt(1 - up * up); return [Math.cos(a) * flatOf, up, Math.sin(a) * flatOf, 0.40 + 0.40 * chance(n + 40)] as const; });
@@ -612,7 +614,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
   // Embers heaped in the hollow between the lower billets, the hottest of the bed.
   for (let i = 0; i < 120; i++) {
     const x = (random() + random() - 1) * 0.20, z = -3.64 + (random() - 0.5) * 0.17, r = 0.007 + random() ** 2.2 * 0.030, high = 1 - (x / 0.24) ** 2, cold = random() * 0.8;
-    const g = lumpOf(r > 0.026 ? 3 : 2), p = g.attributes.position;
+    const g = lumpOf(r > 0.026 ? 2 : 1), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) { const px = p.getX(k), py = p.getY(k), pz = p.getZ(k), w = 0.42 / Math.max(Math.abs(px), Math.abs(py) * 1.1, Math.abs(pz)) + 0.44 + fbm3(px * 1.5 + i * 2, py * 1.5, pz * 1.5 + 5, 3) * 0.40; p.setXYZ(k, px * w, py * w, pz * w); }
     matrix.compose(at.set(x, 0.20 + 0.165 * high * random() ** 0.55, z), turn.setFromEuler(new THREE.Euler(random() * 3, random() * 3, random() * 3)), size.set(r * (1 + random() * 0.6), r * (0.7 + random() * 0.3), r));
     g.applyMatrix4(matrix); g.computeVertexNormals();
@@ -642,7 +644,7 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
   for (let i = 0; i < 118; i++) {
     const x = (lot(i) + lot(i + 0.31) - 1) * BED.width * 0.50, slid = lot(i + 0.57) ** 1.3, z = BED.depth * (0.40 + 0.35 * slid + 0.055 * noise3(x * 4.6, 2.0, 7.0)) - foreEdge(x);
     const r = (0.0065 + lot(i + 0.83) ** 2.2 * 0.0225) * (1.18 - 0.50 * slid), lies = Math.min(1, Math.hypot(x / (BED.width * 0.68), z / (BED.depth * 0.6)));
-    const g = lumpOf(r > 0.018 ? 3 : 2), p = g.attributes.position;
+    const g = lumpOf(r > 0.018 ? 2 : 1), p = g.attributes.position;
     for (let k = 0; k < p.count; k++) { const px = p.getX(k), py = p.getY(k), pz = p.getZ(k), w = 0.36 / Math.max(Math.abs(px), Math.abs(py) * 1.1, Math.abs(pz)) + 0.50 + fbm3(px * 1.5 + i * 3, py * 1.5, pz * 1.5 + 11, 3) * 0.42; p.setXYZ(k, px * w, py * w, pz * w); }
     lying.push([x, BED.z + z, r * 1.15]);
     matrix.compose(at.set(x, BED.y - 0.016 + (1 - lies * lies) * 0.09 + r * 0.16, BED.z + z), turn.setFromEuler(new THREE.Euler(lot(i + 1.1) * 3, lot(i + 1.3) * 3, lot(i + 1.7) * 3)), size.set(r * (1 + 0.6 * lot(i + 1.9)), r * 0.8, r));

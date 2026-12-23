@@ -14,13 +14,15 @@ import { FULLSCREEN_VERTEX } from '../shared/render/targets';
  */
 
 /** Captures the room's own radiance into a PMREM and uses it as the environment. */
-export function captureRoomProbe(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, intensity: number, options: { size?: number; sigma?: number; far?: number; hide?: THREE.Object3D[] } = {}) {
+export function captureRoomProbe(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, intensity: number, options: { size?: number; sigma?: number; far?: number; hide?: THREE.Object3D[]; /** Draw the capture with the very programs the room uses afterwards, so none is compiled twice. */ primed?: boolean } = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
+  const blank = options.primed ? pmrem.fromScene(new THREE.Scene(), 0, 0.05, 60, { size: options.size ?? 128 }) : null;
+  if (blank) { scene.environment = blank.texture; scene.environmentIntensity = 0; }
   const hidden = (options.hide ?? []).filter(object => object.visible);
   hidden.forEach(object => { object.visible = false; });
   const target = pmrem.fromScene(scene, options.sigma ?? 0.035, 0.05, options.far ?? 60, { size: options.size ?? 128, position });
   hidden.forEach(object => { object.visible = true; });
-  pmrem.dispose();
+  pmrem.dispose(); blank?.dispose();
   scene.environment = target.texture;
   scene.environmentIntensity = intensity;
   return target;

@@ -5,7 +5,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
 import { createHearthFire } from './hearthFire';
 import { createBulbs, createEveningPane, createGarland, createSteam, createPouf, CURTAIN_DEPTH, CURTAIN_PLEATS, CURTAIN_TIE, curtainSurface } from './hearthDecor';
-import { batchStatic, clothSheet, stoneBlock, withLocalFrame } from './geometry';
+import { batchStatic, clothSheet, keepFacing, stoneBlock, withLocalFrame } from './geometry';
 import { captureRoomProbe, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
 import { createGrainWood, createWoodGrain, GRAIN_TAP } from './woodGrain';
@@ -43,6 +43,9 @@ function archHalfWidth(y: number) {
   const ey = (y - OPENING.spring) / (OPENING.ry + OPENING.ring);
   return ey >= 1 ? 0 : (OPENING.rx + OPENING.ring) * Math.sqrt(1 - ey * ey);
 }
+
+/** Where the viewer sits, by the shape of the screen. */
+const SEATS = { narrow: new THREE.Vector3(0.08, 1.18, 2.20), square: new THREE.Vector3(0.10, 1.24, 2.60), wide: new THREE.Vector3(0.31, 1.23, 2.70) };
 
 export function createHearthWorld(): WorldBuild {
   const scene = new THREE.Scene();
@@ -578,7 +581,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   stones.push(...rubbleFace({
     x0: BREAST.x0, x1: BREAST.x1, y0: OPENING.spring, y1: BREAST.top, front: BREAST.front, depth: 0.2,
     random, openingHalfWidth: y => archHalfWidth(Math.max(y, OPENING.spring + 0.001)), inOpening: inArchZone,
-    palette: LIMESTONE_PALETTE, soot: sootAt, bevel: 0.013, step: 0.016, along: 0.032, outline: 0.20,
+    palette: LIMESTONE_PALETTE, soot: sootAt, bevel: 0.013, step: 0.025, along: 0.045, outline: 0.20,
   }));
   // Fitted stones for the gaps the larger ones leave: each grows until it meets its
   // neighbours, and beside the ring its edge is cut to follow the arch.
@@ -614,7 +617,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       if (x1 - x0 < 0.05 || y1 - Math.max(y0, ringTop((x0 + x1) / 2)) < 0.05) continue;
     }
     const gap = 0.012, w = x1 - x0 - gap, h = y1 - y0 - gap, cx = (x0 + x1) / 2;
-    const g = place(stoneBlock(w, h, 0.16, 4000 + round, 0.75, 0.024, 0.12, 0.017, 0.034), cx, (y0 + y1) / 2, BREAST.front + random() * 0.014 - 0.08);
+    const g = place(stoneBlock(w, h, 0.16, 4000 + round, 0.75, 0.024, 0.12, 0.025, 0.045), cx, (y0 + y1) / 2, BREAST.front + random() * 0.014 - 0.08);
     const p = g.attributes.position, steep = Math.abs(cx) > 0.95;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i);
@@ -637,7 +640,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       const w = OPENING.ring - ((i + (side > 0 ? 1 : 0)) % 2 ? 0 : 0.12) - random() * 0.02, h = cuts[i + 1] - cuts[i] - 0.014, depth = BREAST.front - BREAST.back, mid = (cuts[i] + cuts[i + 1]) / 2;
       const own = (k: number) => { const v = Math.sin(i * 12.99 + side * 4.7 + k * 37.7) * 43758.5; return v - Math.floor(v); }, proud = i ? 0.030 * own(1) - 0.012 : 0;
       const block = (from: number, to: number, low: number, tall: number, deep: number, seed: number) => {
-        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.034 + 0.040 * own(2) : 0.03, 0.09, 0.016, 0.03), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
+        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.034 + 0.040 * own(2) : 0.03, 0.09, 0.024, 0.038), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
         const footing = i === 0 && deep > 0.3; // the lowest quoins stand nearest the coals: rough, and as light as their neighbours
         if (footing) g.userData.mark = 2000 + side;
         const hue = stoneTint().multiplyScalar(1.02 * 0.90);
@@ -663,7 +666,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     const ring = OPENING.ring * (key ? 1.18 : 1);
     const arc = Math.hypot((OPENING.rx + ring / 2) * (Math.cos(a1) - Math.cos(a0)), (OPENING.ry + ring / 2) * (Math.sin(a1) - Math.sin(a0)));
     const depth = BREAST.front - BREAST.back + (key ? 0.04 : 0);
-    const g = stoneBlock(arc, ring, depth, 900 + i, i === 0 || i === voussoirs - 1 ? 0.4 : 0.60, 0.028, 0, 0.016, 0.03);
+    const g = stoneBlock(arc, ring, depth, 900 + i, i === 0 || i === voussoirs - 1 ? 0.4 : 0.60, 0.028, 0, 0.022, 0.036);
     dressStone(g, 700 + i, { proud: 0.030, deep: 0.046 }); g.userData.dressed = true; // before it is bent, while its edges are straight
     const p = g.attributes.position;
     for (let k = 0; k < p.count; k++) {
@@ -687,7 +690,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   }
   // Small stones pinned into the gaps the arch leaves beside its keystone and over its right foot.
   ([[-0.2575, 2.480, 0.130, 0.096, '#8f7d66'], [0.243, 2.474, 0.092, 0.088, '#a08a6c'], [1.627, 1.450, 0.056, 0.112, '#8a7a66']] as const).forEach(([x, y, w, h, c], i) =>
-    stones.push(tint(place(stoneBlock(w, h, 0.2, 1410 + i, 0.68, 0.03, 0.09, 0.016, 0.03), x, y, BREAST.front + 0.004 - 0.1), new THREE.Color(c), sootAt)));
+    stones.push(tint(place(stoneBlock(w, h, 0.2, 1410 + i, 0.68, 0.03, 0.09, 0.024, 0.045), x, y, BREAST.front + 0.004 - 0.1), new THREE.Color(c), sootAt)));
   // Metres from the edge of the opening, on the face of the breast.
   const beyondOpening = (x: number, y: number) => y < OPENING.spring ? Math.abs(x) - OPENING.rx : (Math.hypot(x / OPENING.rx, (y - OPENING.spring) / OPENING.ry) - 1) * OPENING.ry;
   // Every stone was dressed by hand: a few broad planes struck off its face, none alike.
@@ -780,7 +783,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   };
   [[-2.05, -0.712], [-0.708, 0.788], [0.792, 2.14]].forEach(([a, b], i) => {
     // Soot and cinders have darkened the stone in front of the fire.
-    flags.push(tint(place(dressStone(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008, 0, 0.016, 0.02), 820 + i, { proud: 0.016, deep: 0.011, keep: true, clear: (x, y) => THREE.MathUtils.smoothstep((b - a) / 2 - Math.abs(x), 0.0, 0.10) * (0.2 + 0.8 * THREE.MathUtils.smoothstep(y, -0.045, 0.02)) }), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
+    flags.push(tint(place(dressStone(stoneBlock(b - a - 0.012, 0.12, 0.98, 300 + i, 0.45, 0.008, 0, 0.026, 0.028), 820 + i, { proud: 0.016, deep: 0.011, keep: true, clear: (x, y) => THREE.MathUtils.smoothstep((b - a) / 2 - Math.abs(x), 0.0, 0.10) * (0.2 + 0.8 * THREE.MathUtils.smoothstep(y, -0.045, 0.02)) }), (a + b) / 2, 0.06, -2.8), new THREE.Color(1, 1, 1), (x, _y, z) => Math.min(0.9, shadeBefore(x, z) + 0.74 * Math.exp(-(x * x) / 0.75) * THREE.MathUtils.smoothstep(-z, 2.45, 3.20) * (0.88 + 0.5 * noise3(x * 7, 4, z * 7)) + Math.max(0, fbm3(x * 2.6, 1, z * 2.6, 3)) * 0.35)));
   });
   add(mergeGeometries(flags, false)!, hearthStone).name = 'hearth-flags';
   // The bed the flags lie on, and the mortar that fills the joints between them.
@@ -867,16 +870,16 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   const vase = add(place(thrown([[0, 0], [0.1, 0.005], [0.13, 0.06], [0.14, 0.18], [0.11, 0.3], [0.065, 0.36], [0.06, 0.4], [0.075, 0.42], [0.06, 0.425], [0.05, 0.4], [0.1, 0.3], [0.12, 0.18], [0.11, 0.05], [0, 0.04]], 96), -1.35, 2.78, -3.18), vaseGlaze);
   vase.name = 'hearth-vase'; mantelLeft.add(vase);
   // Dried grasses: thin curved stems with seed heads, merged.
-  const grass: THREE.BufferGeometry[] = [];
+  const grass: THREE.BufferGeometry[] = [], straw = seeded(0x3ec0); // drawn apart, so that the bunch keeps its fan
   for (let k = 0; k < 13; k++) {
-    const a = (k * 0.618 + random() * 0.12) * Math.PI * 2, lean = 0.05 + random() * 0.23, height = 0.29 + random() * 0.20, turn = (random() - 0.5) * 0.09;
+    const a = (k * 0.618 + straw() * 0.12) * Math.PI * 2, lean = 0.05 + straw() * 0.23, height = 0.29 + straw() * 0.20, turn = (straw() - 0.5) * 0.09;
     const out = (reach: number, y: number, side = 0) => new THREE.Vector3(-1.35 + Math.cos(a) * reach - Math.sin(a) * side, y, -3.18 + (Math.sin(a) * reach + Math.cos(a) * side) * 0.7);
     // Up through the neck, then out and over: every stem bends its own way.
     const curve = new THREE.CatmullRomCurve3([out(0.012, 3.125), out(0.034, 3.206), out(0.034 + lean * 0.38, 3.206 + height * 0.5, turn), out(0.034 + lean, 3.206 + height * (0.97 - lean * 0.7), -turn * 0.4)]);
     grass.push(new THREE.TubeGeometry(curve, 18, 0.0026, 8, false));
-    const count = 9 + Math.floor(random() * 8), from = 0.70 + random() * 0.10;
+    const count = 9 + Math.floor(straw() * 8), from = 0.70 + straw() * 0.10;
     for (let s = 0; s < count; s++) {
-      const t = s / (count - 1), p = curve.getPoint(from + (1 - from) * t), way = curve.getTangent(from + (1 - from) * t), around = s * 2.4 + k, full = (0.75 + 0.5 * random()) * (1 - 0.55 * t);
+      const t = s / (count - 1), p = curve.getPoint(from + (1 - from) * t), way = curve.getTangent(from + (1 - from) * t), around = s * 2.4 + k, full = (0.75 + 0.5 * straw()) * (1 - 0.55 * t);
       const seedHead = new THREE.SphereGeometry(1, 10, 7);
       seedHead.scale(0.0056 * full, 0.0165 * full, 0.0056 * full); seedHead.rotateZ(-0.42 * Math.cos(around)); seedHead.rotateX(0.42 * Math.sin(around));
       seedHead.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), way));
@@ -1535,6 +1538,19 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
 
   steadyNormals(scene);
 
+  // The viewer never leaves their seat: what looks away from it is not kept, unless its shadow is seen.
+  for (const object of [scene.getObjectByName('cozy-fire-coals'), scene.getObjectByName('cozy-fire-logs'), ...scene.children.filter(o => (o as THREE.Mesh).material === firebrick)]) keepFacing(object as THREE.Mesh, Object.values(SEATS));
+
+  // Near things are drawn first, so that what they hide is never shaded: the furniture, the hearth, and last
+  // the joints between the stones, the walls and the floor. The picture is the same in any order.
+  scene.updateMatrixWorld(true);
+  { const box = new THREE.Box3(), centre = new THREE.Vector3(), size = new THREE.Vector3(), eye = SEATS.square;
+    scene.traverse(object => {
+      if (!(object instanceof THREE.Mesh) || Array.isArray(object.material) || object.material.transparent) return;
+      box.setFromObject(object).getCenter(centre); box.getSize(size);
+      object.renderOrder = -1000 + Math.round(10 * eye.distanceTo(centre)) + (Math.max(size.x, size.z) > 5 || object.material === mortar ? 500 : 0);
+    }); }
+
   return {
     scene, camera,
     post: {
@@ -1555,21 +1571,21 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       // The room lights itself: capture its radiance once for reflections and bounce.
       // Without the table: its glazes would mirror the lamp straight into the capture,
       // and one overflowing pixel is enough to spoil the light of the whole room.
-      probe = captureRoomProbe(renderer, scene, new THREE.Vector3(0.2, 1.4, 0.2), 0.9, { hide: [...candleFlames, table] });
+      probe = captureRoomProbe(renderer, scene, new THREE.Vector3(0.2, 1.4, 0.2), 0.9, { hide: [...candleFlames, table], primed: true });
     },
     resize(aspect) {
       camera.aspect = aspect;
       if (aspect < 0.8) {
         camera.fov = 55;
-        camera.position.set(0.08, 1.18, 2.20);
+        camera.position.copy(SEATS.narrow);
         camera.lookAt(0.02, 1.02, -2.95);
       } else if (aspect < 1.25) {
         camera.fov = 50;
-        camera.position.set(0.10, 1.24, 2.60);
+        camera.position.copy(SEATS.square);
         camera.lookAt(0.05, 1.37, -2.95);
       } else {
         camera.fov = 45.4;
-        camera.position.set(0.31, 1.23, 2.70);
+        camera.position.copy(SEATS.wide);
         camera.lookAt(0.05, 1.36, -3.0);
       }
       // The narrow composition keeps the mug and the mantel pieces, not the furniture.

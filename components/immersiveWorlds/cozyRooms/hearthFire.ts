@@ -210,11 +210,13 @@ void main() {
   x += mid(vec3(p.x * 0.55 - seed, rise * 0.62 - t * 0.30, seed + 0.47)) * 0.075 * (0.15 + supple);
   // Near the wood the flow is still ragged: feet of flame step sideways as they catch.
   x += 0.075 * broad(vec3(seed * 2.0 + p.x * 0.4, p.y * 0.9 - t * 0.16, 0.77)) * (1.0 - smoothstep(0.15, 0.75, p.y));
+  // The draught drags every root toward the heart of the stack: a tongue at the side slants in and goes down behind the wood, it never ends in the air.
+  x += (1.0 - lick) * 0.62 * vPlace.x * (1.0 - smoothstep(0.16, 0.98, p.y));
   // The burning stretch of wood wanders, so the foot of the fire never sits still.
   float middle = x - 0.17 * broad(vec3(seed * 2.0, t * 0.085, 0.37)), flankOf = 2.0 * smoothstep(-0.07, 0.07, middle) - 1.0;
   float s = abs(middle) / (halfWidth * (1.0 + 0.24 * broad(vec3(0.61, t * 0.08, seed))));
   // Drawn in at the foot, where the draught feeds it, so no flame starts from a straight edge.
-  s *= 1.10 + 0.44 * (1.0 - smoothstep(0.24, 1.15, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h) + 0.46 * smoothstep(0.26, 0.62, p.y);
+  s *= 1.10 + 0.16 * (1.0 - smoothstep(0.24, 1.15, p.y + 0.12 * mid(vec3(seed, p.y * 0.8 - t * 0.16, 0.41)))) + 0.72 * smoothstep(0.08, 0.72, h) + 0.46 * smoothstep(0.26, 0.62, p.y);
   // Its sides are never a wall: lobes of air climb along them and peel wisps away.
   s += 0.52 * smoothstep(0.24, 0.85, s) * smoothstep(0.10, 0.36, p.y) * max(mid(vec3(seed * 3.0 + 0.31 * flankOf, rise * 1.02 - t * 0.33, seed + 0.53)), -0.16); // air eats in, no lobe steps out
   // A flame is a drop, fullest a hand above the wood: where the great ones stand behind the billet they lean in.
@@ -357,7 +359,7 @@ void main() {
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.10 + 0.90 * smoothstep(0.06, 0.60, depth), lick) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
-  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.46, depth) * smoothstep(0.16, 0.44, heat), nearer);
+  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.46, depth) * smoothstep(0.20, 0.54, heat), nearer);
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
   solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 6.0), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it

@@ -284,6 +284,8 @@ float fbBroad = stLarge(vStWorld.xy * 0.42 + vStWorld.z * 0.3), fbFine = stLarge
 stTint = mix(vec3(1.0), stTint, 0.85) * (0.84 + 0.32 * fbFine);
 // The fire faces the side walls squarely; what little falls from below still finds the lower lip of every chip.
 stTint *= 1.0 + 0.62 * smoothstep(0.3, 0.8, abs(stFace.x)) * stRough * clamp(stX.y, -1.0, 1.0);
+// On the back wall every joint is raked out, and each brick shades the one over it.
+float fbBack = 1.0 - smoothstep(0.02, 0.10, abs(vStWorld.z + 3.96)); stTint *= mix(1.0, mix(0.34, 1.0, smoothstep(-0.0170, -0.0045, vStWorld.z + 3.96)) * clamp(1.0 - 1.1 * stFace.y, 0.55, 1.45), fbBack);
 // Smoke has climbed the back wall in the same place for years, in tongues; below it the fire keeps the brick clean.
 float fbPlume = exp(-pow(abs(vStWorld.x * 1.55 + 1.3 * (fbBroad - 0.5)), 2.0)) * smoothstep(0.75, 1.75, vStWorld.y + 1.1 * (fbFine - 0.5));
 float fbSoot = max(smoothstep(0.62, 1.90, vStWorld.y + 0.9 * (fbBroad - 0.5)) * 0.84, 0.86 * fbPlume);
@@ -643,6 +645,9 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       return sootAt(x, y, z) + 0.30 * THREE.MathUtils.smoothstep(out, 0.80, 1.0);
     }));
   }
+  // Small stones pinned into the gaps the arch leaves beside its keystone and over its right foot.
+  ([[-0.318, 2.480, 0.182, 0.088, '#8f7d66'], [0.290, 2.474, 0.122, 0.084, '#a08a6c'], [1.627, 1.482, 0.056, 0.176, '#8a7a66']] as const).forEach(([x, y, w, h, c], i) =>
+    stones.push(tint(place(stoneBlock(w, h, 0.2, 1410 + i, 0.68, 0.03, 0.09, 0.016, 0.03), x, y, BREAST.front + 0.004 - 0.1), new THREE.Color(c), sootAt)));
   // Metres from the edge of the opening, on the face of the breast.
   const beyondOpening = (x: number, y: number) => y < OPENING.spring ? Math.abs(x) - OPENING.rx : (Math.hypot(x / OPENING.rx, (y - OPENING.spring) / OPENING.ry) - 1) * OPENING.ry;
   // Every stone was dressed by hand: a few broad planes struck off its face, none alike.
@@ -892,7 +897,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   // A small stack of books lying on the mantel.
   const bookGeometries: THREE.BufferGeometry[] = [];
   const pageGeometries: THREE.BufferGeometry[] = [];
-  const bookColors = ['#7a3226', '#35564c', '#8c6f3f', '#5d3d30', '#93805c', '#2f4563', '#6f4a30'];
+  const bookColors = ['#7a3226', '#35564c', '#8c6f3f', '#5d3d30', '#93805c', '#2f5058', '#6f4a30'];
   const colorize = (g: THREE.BufferGeometry, c: THREE.Color) => {
     const n = g.attributes.position.count, colors = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) colors.set([c.r, c.g, c.b], i * 3);

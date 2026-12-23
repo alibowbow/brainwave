@@ -190,6 +190,9 @@ export function createEveningPane(width: number, height: number, time: { value: 
         vec3 sky = mix(vec3(0.150, 0.235, 0.400), vec3(0.040, 0.085, 0.215), smoothstep(0.0, 0.7, up));
         sky = mix(sky, vec3(0.014, 0.036, 0.115), smoothstep(0.5, 1.0, up));
         sky += vec3(0.115, 0.075, 0.085) * exp(-up * 7.0);
+        // Long thin cloud, lit from below by the last of the light.
+        float veil = 0.55 * n2(p * vec2(4.2, 19.0) + vec2(uTime * 0.006, 3.0)) + 0.30 * n2(p * vec2(11.0, 47.0) + 9.0) + 0.15 * n2(p * vec2(31.0, 88.0));
+        sky = mix(sky, vec3(0.205, 0.255, 0.390) - vec3(0.030, 0.050, 0.070) * up, 0.62 * smoothstep(0.44, 0.76, veil) * smoothstep(0.02, 0.22, up));
         vec2 cell = floor(p * 46.0), f = fract(p * 46.0) - 0.5;
         float r = h2(cell);
         vec2 o = (vec2(h2(cell + 3.1), h2(cell + 7.7)) - 0.5) * 0.6;
@@ -211,12 +214,27 @@ export function createEveningPane(width: number, height: number, time: { value: 
           vec2 hut = q - vec2(-0.5915, 0.1000);
           float knoll = 0.0958 - 1.6 * hut.x * hut.x + 0.0030 * n1(q.x * 60.0) - q.y; // on a rise of its own
           c = mix(c, mix(vec3(0.225, 0.285, 0.400), vec3(0.150, 0.205, 0.315), smoothstep(0.0, 0.016, knoll)), 0.92 * smoothstep(-0.0008, 0.0008, knoll));
-          float eave = 0.0062 - 0.62 * abs(hut.x);
-          float roof = step(abs(hut.x), 0.0130) * step(0.0018 - 0.0002, hut.y - 0.0040) * step(hut.y - 0.0040, 0.0018 + max(eave + 0.0022, 0.0)), wall = step(abs(hut.x), 0.0098) * step(-0.006, hut.y) * step(hut.y, 0.0060);
-          c = mix(c, vec3(0.040, 0.058, 0.098), wall); c = mix(c, vec3(0.235, 0.295, 0.410), roof);
-          vec2 lit = abs(hut - vec2(0.0010, 0.0016)) - vec2(0.0019, 0.0021);
-          c = mix(c, vec3(1.05, 0.52, 0.15), step(max(lit.x, lit.y), 0.0));
-          c += vec3(0.46, 0.19, 0.045) * exp(-dot(hut - vec2(0.0010, 0.0), hut - vec2(0.0010, 0.0)) * 13000.0);
+          // Seen from its corner: a log gable, the long side under a deep roof, a chimney with the stove going.
+          vec2 gb = hut - vec2(-0.0078, 0.0);
+          float pitch = 0.0112 - 1.14 * abs(gb.x), climb = (hut.y - 0.0040) / 0.0072;
+          float gable = step(abs(gb.x), 0.0056) * step(-0.0062, hut.y) * step(hut.y, pitch), flank = step(-0.0022, hut.x) * step(hut.x, 0.0142) * step(-0.0062, hut.y) * step(hut.y, 0.0044);
+          float roof = step(0.0, climb) * step(climb, 1.0) * step(mix(-0.0018, -0.0078, climb), hut.x) * step(hut.x, mix(0.0158, 0.0118, climb)), verge = step(abs(pitch - hut.y - 0.0002), 0.0011) * step(abs(gb.x), 0.0068);
+          float logs = 0.80 + 0.36 * smoothstep(0.15, 0.6, fract(hut.y * 640.0)), stack = step(abs(hut.x - 0.0062), 0.0013) * step(0.0060, hut.y) * step(hut.y, 0.0150);
+          // The smoke leans off down the valley and frays.
+          float rise = (hut.y - 0.0150) / 0.0520, blown = hut.x - 0.0062 - 0.0200 * rise * rise - 0.0032 * rise * sin(rise * 9.0 - uTime * 0.35), broad = 0.0011 + 0.0068 * rise;
+          c = mix(c, vec3(0.265, 0.310, 0.415), 0.55 * step(0.0, rise) * max(1.0 - rise, 0.0) * exp(-blown * blown / (broad * broad)) * (0.45 + 0.85 * n2(vec2(blown * 260.0, rise * 11.0 - uTime * 0.30))));
+          c = mix(c, vec3(0.050, 0.050, 0.066), stack); c = mix(c, vec3(0.330, 0.395, 0.515), stack * step(0.0139, hut.y));
+          c = mix(c, vec3(0.074, 0.060, 0.064) * logs, flank); c = mix(c, vec3(0.046, 0.046, 0.064) * logs, gable);
+          c = mix(c, mix(vec3(0.225, 0.285, 0.400), vec3(0.350, 0.415, 0.535), climb) * (0.92 + 0.16 * n2(hut * vec2(900.0, 500.0))), roof);
+          c = mix(c, vec3(0.120, 0.150, 0.225), roof * (1.0 - smoothstep(0.0, 0.16, climb)) * 0.7); // the shaded lip of the snow
+          c = mix(c, vec3(0.345, 0.410, 0.530), verge);
+          vec2 one = abs(gb - vec2(0.0, 0.0006)) - vec2(0.0019, 0.0021), two = abs(vec2(abs(hut.x - 0.0060) - 0.0046, hut.y - 0.0002)) - vec2(0.0015, 0.0019);
+          float panes = max(step(max(one.x, one.y), 0.0) * (1.0 - 0.65 * step(abs(gb.x), 0.00032)), step(max(two.x, two.y), 0.0)), door = step(abs(hut.x - 0.0060), 0.0014) * step(hut.y, 0.0022) * flank;
+          c = mix(c, vec3(0.034, 0.030, 0.038), door);
+          c = mix(c, vec3(1.10, 0.56, 0.17) * (0.80 + 0.35 * smoothstep(0.0022, -0.0016, hut.y)), panes);
+          // Lamplight lies on the snow below the windows, and hangs a little in the frosty air.
+          vec2 near1 = (hut - vec2(-0.0078, -0.0095)) * vec2(1.0, 1.9), near2 = (hut - vec2(0.0060, -0.0100)) * vec2(0.62, 1.9);
+          c += vec3(0.52, 0.225, 0.055) * (exp(-dot(near1, near1) * 52000.0) + 1.15 * exp(-dot(near2, near2) * 52000.0)) * step(hut.y, -0.0055) + vec3(0.135, 0.056, 0.014) * exp(-dot(hut, hut) * 5200.0);
           stand = pines(q + vec2(0.405, 0.0), 20.0, 0.064, 21.0, 0.014);
           c = mix(c, mix(vec3(0.028, 0.049, 0.092), vec3(0.265, 0.330, 0.455), stand.y), stand.x * 0.95);
           // The near slope: wind-laid drifts, bluer toward its foot.
@@ -246,13 +264,13 @@ export function createEveningPane(width: number, height: number, time: { value: 
           float lot = h2(c + 4.4), grain = h2(c + 6.3);
           vec2 at = (vec2(h2(c + 1.7), h2(c + 9.2)) - 0.5) * 0.7;
           at.x += 0.12 * sin(uTime * 0.6 + lot * 40.0);
-          float size = mix(0.035, 0.115, grain * grain), soft = mix(0.55, 0.05, h2(c + 2.9));
+          float size = mix(0.034, 0.088, grain * grain), soft = mix(0.32, 0.0, h2(c + 2.9));
           color += vec3(0.30, 0.37, 0.48) * smoothstep(size, size * soft, length(s - at)) * step(0.60, lot) * mix(0.34, 0.62, far) * (0.45 + 0.75 * h2(c + 8.8)) * (0.5 + 0.5 * soft + 0.4 * (1.0 - grain));
         }
         // Frost grown in from the lower corners of every pane.
         vec2 q = fract(vPane * vec2(2.0, 3.0)), corner = vec2(min(q.x, 1.0 - q.x) * ${(width / 2).toFixed(3)}, q.y * ${(height / 3 * 1.2).toFixed(3)});
         float fern = 0.55 * n2(vPane * 26.0) + 0.30 * n2(vPane.yx * 61.0) + 0.15 * n2(vPane * 140.0);
-        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.58 * (1.0 - smoothstep(0.025, 0.110, length(corner) - 0.09 * (fern - 0.5))));
+        color = mix(color, vec3(0.200, 0.265, 0.380) * (0.75 + 0.5 * fern), 0.34 * (1.0 - smoothstep(0.020, 0.095, length(corner) - 0.09 * (fern - 0.5))));
         // The lit room, faintly mirrored in old glass.
         vec2 g = (vPane - vec2(0.80, 0.26)) * vec2(1.0, 1.3);
         color += vec3(0.052, 0.025, 0.010) * exp(-dot(g, g) * 14.0) + vec3(0.012, 0.007, 0.004);

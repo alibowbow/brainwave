@@ -379,10 +379,10 @@ void main() {
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.24, 0.66, heat), nearer);
-  solid *= 1.0 - 0.55 * nearer * smoothstep(0.55, 0.95, p.y); // high up it only adds its light
+  solid *= 1.0 - 0.32 * nearer * smoothstep(0.55, 0.95, p.y); // high up it only adds its light
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(6.0, 1.8, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(9.0, 3.4, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.08, 0.32, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   // What covers more also shines more, or its edge would be a dark line; never more than the gas itself, or it would be a bright one.
   light *= min(solid / max(sheer, 1e-3), max(solid, opacity) / max(opacity, 1e-3)) * skin; solid *= skin;
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
@@ -580,11 +580,16 @@ diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.34, 0.31, 0.285), mix(0.42, 0.84
     const r = (0.0075 + random() ** 3.2 * 0.056) * (1.22 - 0.86 * THREE.MathUtils.smoothstep(reach, 0.25, 1));
     const g = lumpOf(r > 0.032 ? 4 : r > 0.020 ? 3 : r > 0.013 ? 2 : 1);
     const p = g.attributes.position;
+    const chance = (n: number) => { const f = Math.sin(i * 12.9898 + n * 78.233) * 43758.5453; return f - Math.floor(f); };
+    const breaks = Array.from({ length: 8 }, (_, n) => { const up = chance(n) * 2 - 1, a = (n + chance(n + 20)) * 2.4, flatOf = Math.sqrt(1 - up * up); return [Math.cos(a) * flatOf, up, Math.sin(a) * flatOf, 0.40 + 0.40 * chance(n + 40)] as const; });
     for (let k = 0; k < p.count; k++) {
       const px = p.getX(k), py = p.getY(k), pz = p.getZ(k);
       // Broken charcoal: blunt facets, not pebbles.
       const facet = Math.max(Math.abs(px), Math.abs(py) * 1.1, Math.abs(pz));
-      const cut = i % 3 === 0 ? 0.64 : 0.40, w = (0.74 / facet) * cut + 1 - cut + fbm3(px * 1.4 + i, py * 1.4, pz * 1.4, 3) * (0.62 - 0.44 * cut) - 0.16 * Math.abs(noise3(px * 2.6 + i, py * 2.6, pz * 2.6));
+      // Each has split along planes of its own, and only the arrises are worn.
+      let flat = 9;
+      for (const [nx, ny, nz, away] of breaks) { const toward = px * nx + py * ny + pz * nz; if (toward > 0.05) flat = Math.min(flat, away / toward); }
+      const cut = 0.93, w = Math.min(0.86 / facet, flat * 1.12, 1.15) * cut + 0.86 * (1 - cut) + fbm3(px * 3.4 + i, py * 3.4, pz * 3.4, 3) * 0.12 - 0.08 * Math.abs(noise3(px * 3.1 + i, py * 3.1, pz * 3.1));
       p.setXYZ(k, px * w, py * w, pz * w);
     }
     const mound = (1 - reach * reach) * (0.132 + 0.034 * noise3(x * 4.2, 3.1, z * 4.2)) * (0.20 + 0.80 * THREE.MathUtils.smoothstep(back, 0, 0.30)) * (1 - 0.75 * THREE.MathUtils.smoothstep(Math.abs(across), 0.46, 0.76));
@@ -668,11 +673,11 @@ float clBed = smoothstep(1.2, 1.8, clLump.z); float clShade = clamp(clLump.z - 2
 clInBed = clBed;
 float clUp = normalize(vSurfaceNormal).y;
 float clGrain = bwNoise(clP * 70.0) * bwResolve(length(fwidth(clP)) * 70.0), clPatch = bwFbm3(BW_ROT * clP * 13.0);
-float clAsh = smoothstep(0.26, 0.84, clUp * 0.42 + clLump.y * 0.35 + clLump.z * 0.42 + clPatch * 0.55 + 0.10 * clGrain);
+float clAsh = smoothstep(0.50, 0.96, clUp * 0.42 + clLump.y * 0.35 + clLump.z * 0.42 + clPatch * 0.55 + 0.10 * clGrain);
 float clMid = exp(-pow(abs(clP.x / 0.27), 2.0)) * (1.0 - smoothstep(1.2, 1.8, vColor.b)); // hottest right under the flames
 clAsh *= 1.0 - 0.46 * clMid;
 float clReach = length((clP.xz - vec2(0.0, ${BED.z.toFixed(3)})) / vec2(${(BED.width * 0.5).toFixed(3)}, ${(BED.depth * 0.62).toFixed(3)}));
-diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.430, 0.440, 0.460) * (0.80 + 0.40 * clGrain), clAsh * mix(0.36, 1.25, smoothstep(0.35, 0.78, clLump.z)));
+diffuseColor.rgb = mix(vec3(0.016, 0.014, 0.013), vec3(0.470, 0.475, 0.490) * (0.70 + 0.60 * clGrain), clAsh * mix(0.36, 1.25, smoothstep(0.35, 0.78, clLump.z)));
 // Powder, crumbs and black specks of the bed itself, with a few live embers in it.
 vec3 clQ = clP * vec3(1.0, 1.0, mix(1.0, 0.42, clBed)); // drawn out toward the room by the rake, so it does not lie in streaks
 float clPx = length(fwidth(clP)), clArea = sqrt(length(dFdx(clP)) * length(dFdy(clP))); // it is seen at a slant: judged by its length the powder would blur away
@@ -705,7 +710,7 @@ clHeat *= mix(mix(1.34, 0.66, smoothstep(-0.40, 0.80, clUp + 0.20 * clPatch)), 1
 clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0.45 * bwNoise(clP * 58.0 + 3.0)));`,
     relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0024, clInBed) + bwNoise(p * 31.0) * 0.0015 - crust * crust * crust * 0.0012 * (1.0 - clInBed);',
     // Ash round the bed takes the colour of the coals beside it.
-    emissive: 'float clHot = max(clHeat, 0.0) * 1.16; clHot *= pow(1.0 + max(clHot * clHot * clHot, 0.0), -0.3333) * (0.90 + 0.17 * clPatch + 0.10 * clGrain); totalEmissiveRadiance = emberGlow(clHot) * mix(1.75, 2.1, clBed) + vec3(0.26, 0.021, 0.0015) * clWarm * clWarm * clWarm * (1.0 - clBed) * (1.0 - 0.94 * smoothstep(-0.35, 0.55, clUp + 0.25 * clPatch)) * smoothstep(-0.20, 0.40, clPatch + 0.4 * clGrain) + vec3(0.20, 0.036, 0.003) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.70, 0.0) * 9.0) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
+    emissive: 'float clHot = max(clHeat, 0.0) * 1.16; clHot *= pow(1.0 + max(clHot * clHot * clHot, 0.0), -0.3333) * (0.90 + 0.17 * clPatch + 0.10 * clGrain); totalEmissiveRadiance = emberGlow(clHot) * mix(1.75, 2.1, clBed) + vec3(0.42, 0.030, 0.0020) * clWarm * clWarm * (1.0 - clBed) * (1.0 - 0.94 * smoothstep(-0.35, 0.55, clUp + 0.25 * clPatch)) * smoothstep(-0.20, 0.40, clPatch + 0.4 * clGrain) + vec3(0.20, 0.036, 0.003) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.70, 0.0) * 9.0) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
     lights: FLAME_FACING.replace('SHEEN', '0.16').replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),
   });
   const coals = new THREE.Mesh(mergeGeometries(pieces, false)!, coalMaterial);

@@ -68,7 +68,11 @@ export function createHearthWorld(): WorldBuild {
     plaster.onBeforeCompile = (shader, renderer) => {
       compile.call(plaster, shader, renderer);
       shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-{ float waOut = max(abs(vSurface.x) - 1.86, 0.0), waUp = vSurface.y - 0.55;
+{ // The lamp stands beside the blue vase: its shadow leans away along the wall, softer the farther it falls.
+  float vaPast = vSurface.x - 3.30, vaUp = vSurface.y - 1.12, vaSoft = 0.030 + 0.22 * max(vaPast, 0.0);
+  float vaLies = smoothstep(-0.02, 0.10, vaPast) * (1.0 - smoothstep(0.20, 0.62, vaPast)) * (1.0 - smoothstep(-vaSoft, vaSoft, vaUp - 0.275 + 0.20 * vaPast));
+  diffuseColor.rgb *= 1.0 - 0.50 * vaLies * step(0.0, vaUp);
+  float waOut = max(abs(vSurface.x) - 1.86, 0.0), waUp = vSurface.y - 0.55;
   totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.47, 0.19) * 0.150 * exp(-waOut / 0.62 - waUp * waUp / 2.2) * (1.0 + 0.35 * plSweep); }`);
     };
     plaster.customProgramCacheKey = () => `${key()}|wash`;
@@ -265,7 +269,7 @@ float mrOut = ${beyondArch};
 stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * (1.0 - 0.30 * smoothstep(2.62, 2.80, vStWorld.y));` });
   mortar.color.set('#7d705f');
   // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
-  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.0, relief: 0.84, worn: 0.40, torn: [0.60, 0.80], roughness: 0.88, tint: `
+  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.0, relief: 0.84, worn: 0.24, torn: [0.52, 0.72], roughness: 0.88, tint: `
 float hsBroad = stLarge(vStWorld.xz * vec2(0.55, 0.40)) - 0.5, hsMid = stLarge(vStWorld.xz * vec2(2.1, 1.5) + 0.4) - 0.5, hsTop = smoothstep(0.5, 0.8, stFace.y);
 stTint *= mix(vec3(0.88, 0.87, 0.86), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 0.22, hsBroad)) * (1.0 + 0.34 * hsMid);
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));
@@ -910,7 +914,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   let draw = random, shelved = true;
   const book = (x: number, y: number, z: number, w: number, h: number, d: number, ry: number, rz = 0) => {
     const c = new THREE.Color(bookColors[Math.floor(draw() * bookColors.length)]), worn = 0.30 + draw() * 0.22, grey = (c.r + c.g + c.b) / 3;
-    c.lerp(new THREE.Color(grey * 1.16, grey, grey * 0.80), worn).multiplyScalar((1.75 + draw() * 0.65) * (shelved && y < 0.55 ? 1.34 : 1.08)); // cloth faded by years of lamplight
+    c.lerp(new THREE.Color(grey * 1.16, grey, grey * 0.80), worn).multiplyScalar((2.10 + draw() * 0.85) * (shelved && y < 0.55 ? 1.34 : 1.08)); // cloth faded by years of lamplight
     const part = (g: THREE.BufferGeometry, dx: number, dy: number, dz: number, color?: THREE.Color, deep = 1) => {
       // Offsets are in the book's own frame.
       const at = new THREE.Vector3(dx, dy, dz).applyEuler(new THREE.Euler(0, ry, rz));
@@ -1198,7 +1202,17 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   joinery(0.048, win.h, 0.036, win.x, win.y, -3.968); joinery(0.022, win.h, 0.056, win.x, win.y, -3.964);
   for (const f of [-1 / 6, 1 / 6]) { joinery(win.w, 0.026, 0.026, win.x, win.y + win.h * f, -3.971); joinery(win.w, 0.011, 0.040, win.x, win.y + win.h * f, -3.967); }
   add(place(stoneBlock(win.w + 0.03, 0.045, 0.14, 627, 0, 0.012), win.x - 0.035, win.y - win.h / 2 - 0.085, -3.93), painted);
-  const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97 }, { vertexColors: true });
+  const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97,
+    // A farmhouse check: madder and slate lines on oatmeal linen, slubbed both ways. Lines finer than a pixel dim, they never break up.
+    patternHeader: 'float cuLine(float x, float period, float w, float px) { float d = abs(fract(x / period) - 0.5) * period; return (clamp((0.5 * w - d) / px + 0.5, 0.0, 1.0) - clamp((-0.5 * w - d) / px + 0.5, 0.0, 1.0)); }',
+    pattern: `
+vec2 cuPx = max(fwidth(fbUv), vec2(1e-5));
+float cuDown = max(cuLine(fbUv.x, 0.233, 0.052, cuPx.x), 0.0), cuOver = cuLine(fbUv.y, 0.158, 0.034, cuPx.y), cuThin = max(cuLine(fbUv.y + 0.040, 0.158, 0.0080, cuPx.y), cuLine(fbUv.y - 0.040, 0.158, 0.0080, cuPx.y));
+fbBase *= mix(vec3(1.0), vec3(0.66, 0.70, 0.80), 0.62 * cuDown);
+fbBase *= mix(vec3(1.0), vec3(0.62, 0.67, 0.78), 0.66 * cuOver);
+fbBase *= mix(vec3(1.0), vec3(0.78, 0.44, 0.36), 0.80 * cuThin);
+fbBase *= 1.0 + 0.17 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 92.0, 2.0)) * bwResolve(cuPx.y * 92.0) + 0.13 * bwNoise(vec3(fbUv.x * 24.0, fbUv.y * 6.0, 8.0)) * bwResolve(cuPx.x * 24.0);`,
+  }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });
   for (const [x0, x1, seed, outer, held, drawn] of [[-4.03, -3.70, 2.1, -1, CURTAIN_TIE + 0.03, 0.50], [-3.07, -2.674, 6.4, 1, CURTAIN_TIE - 0.035, 0.58]] as const) {
     const hung = clothSheet(88, 104, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer, held, drawn), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
@@ -1208,7 +1222,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     const dye = new Float32Array(facing.count * 3), hp = hung.attributes.position;
     for (let i = 0; i < facing.count; i++) {
       const drop = (2.917 - hp.getY(i)) / 1.757, deep = CURTAIN_DEPTH(drop), proud = THREE.MathUtils.smoothstep(hp.getZ(i) + 3.82, -1.05 * deep, 0.95 * deep);
-      const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = (0.34 + 0.82 * proud) * (1 - 0.34 * Math.exp(-(((drop - 0.955) / 0.009) ** 2))) * (1 + 0.16 * noise3(hp.getX(i) * 3, hp.getY(i) * 34, seed) + 0.12 * noise3(hp.getX(i) * 90, hp.getY(i) * 2, seed));
+      const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = (0.34 + 0.82 * proud) * (1 - 0.34 * Math.exp(-(((drop - 0.955) / 0.009) ** 2))) * (1 + 0.06 * noise3(hp.getX(i) * 3, hp.getY(i) * 9, seed));
       dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)].map(c => c * (i < 2 * 89 * 105 ? 1 : 0.96)), i * 3);
       // Two woven bands above the hem, madder and ochre.
       const row = (a: number, b: number) => THREE.MathUtils.smoothstep(drop, a - 0.004, a + 0.004) * (1 - THREE.MathUtils.smoothstep(drop, b - 0.004, b + 0.004)), broadBand = row(0.862, 0.892), slim = row(0.903, 0.911) + row(0.843, 0.851);

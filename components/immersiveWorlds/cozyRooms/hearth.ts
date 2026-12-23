@@ -255,7 +255,7 @@ float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothst
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
 stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
 // The piers face the room with their backs to the fire.
-stTint *= 1.0 - 0.15 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.32, 0.92] });
+stTint *= 1.0 - 0.22 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.52, 0.95] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
@@ -284,6 +284,8 @@ float fbSoot = max(smoothstep(0.62, 1.90, vStWorld.y + 0.9 * (fbBroad - 0.5)) * 
 stTint = mix(stTint, vec3(0.085, 0.092, 0.108) * (0.7 + 0.6 * stDetail.y), clamp(fbSoot + 0.45 * smoothstep(0.55, 0.80, fbBroad), 0.0, 0.93));
 vec2 fbHeart = (vStWorld.xy - vec2(0.0, 0.80)) * vec2(1.25, 0.78);
 stTint *= 0.66 + 0.80 * exp(-dot(fbHeart, fbHeart) * 1.7);
+// The cheeks take the fire squarely, all the more where they come forward past the soot.
+stTint *= 1.0 + 0.95 * smoothstep(0.3, 0.8, abs(stFace.x)) * (1.0 - smoothstep(0.85, 1.75, vStWorld.y)) * smoothstep(-3.98, -3.62, vStWorld.z);
 // The corners of the box gather shade from both walls.
 stTint *= 1.0 - 0.58 * exp(-(max(0.0, vStWorld.z + 3.96) + max(0.0, 0.98 - abs(vStWorld.x))) / 0.075);` });
   const brickTint = (tone: number, fired: number) => { const c = new THREE.Color('#58392b'), k = fired > 0.84 ? 0.66 : 1; return c.setRGB(c.r * THREE.MathUtils.lerp(0.62, 1.34, tone) * k, c.g * THREE.MathUtils.lerp(0.59, 1.30, tone) * k, c.b * THREE.MathUtils.lerp(0.62, 1.16, tone) * k); };
@@ -402,6 +404,10 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
     rows += cos(6.28318 * line) * (0.55 + 0.90 * bwNoise(vec3(fbUv.x * f * 1.15, floor(line), 71.0))) * bwResolve(rowPx * f * 1.25) * (0.55 + 0.45 * (1.0 - bwResolve(rowPx * f * 3.0)));
   }
   fbBase *= 1.0 + 0.62 * woolly + 0.06 * rows;
+  // Close to, every knot shows: its own shade of the dye, its two ends of yarn, and the dark between it and the next.
+  vec2 knotAt = fbUv * vec2(178.0, 132.0) + 0.55 * vec2(bwNoise(vec3(fbUv * 60.0, 81.0)), bwNoise(vec3(fbUv * 60.0, 82.0))); knotAt.x += 0.5 * mod(floor(knotAt.y), 2.0);
+  vec2 knotIn = abs(fract(knotAt) - 0.5); float knotDye = bwHash1(vec3(floor(knotAt), 83.0));
+  fbBase *= 1.0 + bwResolve(pxArea * 150.0) * (0.62 * (knotDye - 0.5) + 0.17 - 0.66 * smoothstep(0.20, 0.50, max(knotIn.x, knotIn.y)));
   fbBase *= 1.0 - 0.66 * smoothstep(3.755, 3.850, fbUv.y); // the shade under the hearthstone
   // Nearest the hearth the wool glows; toward the viewer it falls into the room's shade.
   fbBase *= mix(vec3(0.56, 0.55, 0.60), vec3(1.22, 1.12, 1.0), smoothstep(0.6, 3.7, fbUv.y));
@@ -435,7 +441,7 @@ diffuseColor.rgb *= (0.94 + 0.34 * pgSheets + 0.05 * bwNoise(vSurface * 11.0)) *
   });
   const bookCloth = createFabricMaterial('#ffffff', { key: 'hearth-bookcloth', weave: 'plain', threads: [400, 400], roughness: 0.8,
     // Seen edge-on, a spine's shading would run on past its last vertex and flare: hold it to cloth.
-    pattern: 'fbBase = min(fbBase * 1.42, vec3(0.52));' }, { vertexColors: true });
+    pattern: 'fbBase = min(fbBase * 1.72, vec3(0.56));' }, { vertexColors: true });
   // A pot thrown on the wheel: one smooth line through its profile.
   const thrown = (profile: Array<[number, number]>, around: number) => new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([r, h]) => new THREE.Vector2(r, h))).getPoints(profile.length * 6).map(p => p.setX(Math.max(0, p.x))), around);
   const vaseGlaze = createGlazeMaterial('#5c6e61', { key: 'hearth-vase', pool: '#2f3b34', speckle: 0.6, scale: 4 }, { roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.42 });
@@ -656,6 +662,12 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       shade.setXYZ(i, shade.getX(i) * tone * (1 + 0.10 * hue), shade.getY(i) * tone, shade.getZ(i) * tone * (1 - 0.15 * hue));
     }
     if (!g.userData.dressed) dressStone(g, g.userData.mark ?? index, { proud: high ? 0.056 : 0.034, deep: high ? 0.058 : 0.046, split: high, clear: (x, y) => 0.55 + 0.45 * THREE.MathUtils.smoothstep(beyondOpening(x, y), 0, 0.10) });
+    // Those the mantel's brackets stand on were cut back to a seat for them.
+    const dressed = g.attributes.position;
+    for (let i = 0; i < dressed.count; i++) {
+      const seat = (1 - THREE.MathUtils.smoothstep(Math.abs(Math.abs(dressed.getX(i)) - 1.55), 0.085, 0.19)) * THREE.MathUtils.smoothstep(dressed.getY(i), 2.12, 2.24) * (dressed.getY(i) < 2.62 ? 1 : 0), over = dressed.getZ(i) - BREAST.front - 0.004;
+      if (over > 0 && seat > 0) dressed.setZ(i, dressed.getZ(i) - 0.72 * seat * over);
+    }
   });
   const masonryMesh = add(mergeGeometries(stones, false)!, masonry);
   stones.forEach(g => g.dispose());
@@ -724,7 +736,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   const bracketOak = timber('hearth-bracket', 'yxz', '#74604f', 'diffuseColor.rgb *= mix(1.0, 0.44, smoothstep(2.480, 2.545, vSurface.y)) * mix(1.0, 1.35, tmArris);', 0.52);
   // Oak brackets carry its ends: a quarter sweep from the front back to the wall.
   const side = new THREE.Shape();
-  side.moveTo(0, 0); side.lineTo(0.262, 0); side.lineTo(0.262, -0.040); side.bezierCurveTo(0.190, -0.062, 0.112, -0.14, 0.098, -0.290); side.lineTo(0, -0.31); side.closePath();
+  side.moveTo(0, 0); side.lineTo(0.262, 0); side.lineTo(0.262, -0.040); side.bezierCurveTo(0.206, -0.062, 0.146, -0.14, 0.134, -0.290); side.lineTo(0, -0.31); side.closePath();
   for (const x of [-1.55, 1.55]) {
     const bracket = new THREE.ExtrudeGeometry(side, { depth: 0.150, bevelEnabled: true, bevelSize: 0.008, bevelThickness: 0.008, bevelSegments: 3, curveSegments: 20 });
     add(place(bracket, x + 0.075, 2.546, BREAST.front - 0.03, 0, -Math.PI / 2), bracketOak);
@@ -1103,9 +1115,10 @@ diffuseColor.rgb *= mix(0.10 + 0.90 * exp(-max(0.0, 3.780 - mod(swP.z + 3.55, 7.
   const canvas = patchSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.7 }), {
     key: 'hearth-painting',
     color: `
-vec2 ptP = vSurfaceUv; float ptBrush = 0.50 * bwNoise(vec3(ptP.x * 15.0 + ptP.y * 5.0, ptP.y * 46.0 - ptP.x * 6.0 + 6.0 * bwNoise(vec3(ptP * vec2(2.4, 3.0), 2.0)), 1.0)), ptWash = bwFbm3(vec3(ptP * vec2(3.0, 7.0), 4.0));
+vec2 ptP = vSurfaceUv; vec2 ptLie = vec2(ptP.x + 0.35 * ptP.y, ptP.y - 0.16 * ptP.x + 0.050 * bwNoise(vec3(ptP * vec2(3.4, 4.0), 2.0)));
+float ptBrush = 0.34 * bwNoise(vec3(ptLie * vec2(27.0, 58.0), 1.0)) + 0.30 * bwNoise(vec3(ptLie.yx * vec2(41.0, 19.0) + 7.0, 5.0)) + 0.26 * bwNoise(vec3(ptLie * vec2(48.0, 150.0), 3.0)), ptWash = bwFbm3(vec3(ptP * vec2(3.0, 7.0), 4.0));
 // Strokes: every dab takes the colour under its own centre, so edges stay painterly.
-vec2 ptQ = ptP + 0.007 * vec2(ptBrush, bwNoise(vec3(ptP * vec2(34.0, 44.0), 9.0)));
+vec2 ptQ = ptP + 0.013 * vec2(ptBrush, bwNoise(vec3(ptP * vec2(34.0, 44.0), 9.0)));
 float ptSun = length((ptQ - vec2(0.62, 0.555)) * vec2(1.39, 1.0));
 vec3 ptC = mix(vec3(0.86, 0.50, 0.22), vec3(0.22, 0.34, 0.46), smoothstep(0.50, 0.98, ptQ.y + 0.12 * ptWash));
 ptC = mix(ptC, vec3(0.78, 0.44, 0.34), 0.7 * smoothstep(0.05, 0.4, bwFbm3(vec3(ptQ * vec2(2.4, 11.0), 6.0))) * smoothstep(0.56, 0.72, ptQ.y));
@@ -1163,7 +1176,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   const curtain = createFabricMaterial('#cdbfa8', { key: 'hearth-curtain', weave: 'plain', threads: [260, 260], heather: 0.9, fuzz: 0.7, threadContrast: 0.9, depth: 0.0010, sheen: 0.10, sheenColor: '#e8d2ae', roughness: 0.97 }, { vertexColors: true });
   const tie = new THREE.MeshStandardMaterial({ color: '#a88c6a', roughness: 0.92 });
   for (const [x0, x1, seed, outer, held, drawn] of [[-4.03, -3.70, 2.1, -1, CURTAIN_TIE + 0.03, 0.50], [-3.07, -2.674, 6.4, 1, CURTAIN_TIE - 0.035, 0.58]] as const) {
-    const hung = clothSheet(128, 132, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer, held, drawn), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
+    const hung = clothSheet(88, 104, curtainSurface(x0, x1, 2.917, 1.16, -3.82, seed, outer, held, drawn), 0.004, [1.4, 1.9]), facing = hung.attributes.normal;
     // Light soaks through linen: a fold is never lit on one side only.
     for (let i = 0; i < facing.count; i++) { const n = new THREE.Vector3().fromBufferAttribute(facing, i); n.z += (outer > 0 ? 3.2 : 1.6) * THREE.MathUtils.smoothstep(n.z, -0.75, 0.05); n.normalize(); facing.setXYZ(i, n.x, n.y, n.z); }
     // Hollows between the folds are dim; toward the glass the evening shines through the weave.
@@ -1171,7 +1184,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     for (let i = 0; i < facing.count; i++) {
       const drop = (2.917 - hp.getY(i)) / 1.757, deep = CURTAIN_DEPTH(drop), proud = THREE.MathUtils.smoothstep(hp.getZ(i) + 3.82, -1.05 * deep, 0.95 * deep);
       const toGlass = THREE.MathUtils.smoothstep(outer < 0 ? hp.getX(i) - x0 : x1 - hp.getX(i), (x1 - x0) * 0.42, (x1 - x0) * 0.98) * (1 - THREE.MathUtils.smoothstep(drop, 0.86, 0.96)), fold = (0.34 + 0.82 * proud) * (1 - 0.34 * Math.exp(-(((drop - 0.955) / 0.009) ** 2))) * (1 + 0.16 * noise3(hp.getX(i) * 3, hp.getY(i) * 34, seed) + 0.12 * noise3(hp.getX(i) * 90, hp.getY(i) * 2, seed));
-      dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)].map(c => c * (i < 2 * 129 * 133 ? 1 : 0.96)), i * 3);
+      dye.set([fold * (1.02 - 0.26 * toGlass), fold * (0.98 + 0.06 * toGlass), fold * (0.92 + 0.46 * toGlass)].map(c => c * (i < 2 * 89 * 105 ? 1 : 0.96)), i * 3);
       // Two woven bands above the hem, madder and ochre.
       const row = (a: number, b: number) => THREE.MathUtils.smoothstep(drop, a - 0.004, a + 0.004) * (1 - THREE.MathUtils.smoothstep(drop, b - 0.004, b + 0.004)), broadBand = row(0.862, 0.892), slim = row(0.903, 0.911) + row(0.843, 0.851);
       dye[i * 3] *= 1 - 0.20 * broadBand - 0.12 * slim; dye[i * 3 + 1] *= 1 - 0.58 * broadBand - 0.36 * slim; dye[i * 3 + 2] *= 1 - 0.66 * broadBand - 0.64 * slim; // the hem's own edge stays quiet

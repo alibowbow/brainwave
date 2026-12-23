@@ -214,15 +214,18 @@ export function createEveningPane(width: number, height: number, time: { value: 
           c = mix(c, mix(vec3(0.028, 0.049, 0.092), vec3(0.265, 0.330, 0.455), stand.y), stand.x * 0.95);
           // The near slope: wind-laid drifts, bluer toward its foot.
           float crest = slope(q.x), down = clamp((crest - q.y) / 0.052, 0.0, 1.0);
-          float drift = n1(q.x * 31.0 + 5.0 * down + 2.0) * 0.6 + n1((q.x * 0.5 + q.y) * 74.0) * 0.4;
-          c = mix(c, mix(vec3(0.235, 0.295, 0.410), vec3(0.122, 0.166, 0.262), smoothstep(0.0, 1.0, down)) * (0.74 + 0.52 * drift), stand.z);
+          float drift = n2(vec2(q.x * 26.0 + 9.0 * down, q.y * 70.0 + q.x * 22.0)) * 0.62 + n2(vec2(q.x * 90.0, q.y * 210.0 + q.x * 60.0)) * 0.38;
+          // Hollows lie in the blue shade of the drift before them, whose lip catches the moon.
+          float wave = q.y * 46.0 + 3.4 * n1(q.x * 9.0 + 4.0) + 1.1 * n1(q.x * 31.0), lip = fract(wave);
+          drift += 0.34 * (smoothstep(0.0, 0.75, lip) * (1.0 - smoothstep(0.84, 1.0, lip)) - 0.45) * smoothstep(0.10, 0.45, down);
+          c = mix(c, mix(vec3(0.235, 0.295, 0.410), vec3(0.122, 0.166, 0.262), smoothstep(0.0, 1.0, down)) * (0.62 + 0.74 * drift), stand.z);
           // A pasture fence half buried in it: posts not quite plumb, straight rails nailed from one to the next.
-          float bay = (q.x + 0.4) / 0.0205, post = floor(bay + 0.5), off = (bay - post) * 0.0205, lean = 0.10 * (h1(post) - 0.5);
-          float up = q.y - brow(post * 0.0205 - 0.4), tall = 0.0132 + 0.0022 * h1(post + 4.0);
-          float span = floor(bay), rail = q.y - mix(brow(span * 0.0205 - 0.4), brow((span + 1.0) * 0.0205 - 0.4), bay - span), tilt = (bay - span - 0.5) * 0.0016;
-          float low = rail - 0.0048 - tilt * (h1(span) - 0.5), high = rail - 0.0096 - tilt * (h1(span + 7.0) - 0.5);
+          float bay = (q.x + 0.4) / 0.0205, post = floor(bay + 0.5), off = (bay - post) * 0.0205, lean = 0.34 * (h1(post) - 0.5);
+          float up = q.y - brow(post * 0.0205 - 0.4), tall = 0.0112 + 0.0052 * h1(post + 4.0);
+          float span = floor(bay), rail = q.y - mix(brow(span * 0.0205 - 0.4), brow((span + 1.0) * 0.0205 - 0.4), bay - span), tilt = (bay - span - 0.5) * 0.0052, sag = 0.0011 * (1.0 - 4.0 * (bay - span - 0.5) * (bay - span - 0.5)) * h1(span + 2.0);
+          float low = rail - 0.0044 + sag - tilt * (h1(span) - 0.5), high = rail - 0.0092 + sag - tilt * (h1(span + 7.0) - 0.5) + step(0.80, h1(span + 31.0)); // here and there the upper rail has come down
           float wood = max(max(bar(low, 0.00082, upright), bar(high, 0.00082, upright)), bar(off - lean * up, 0.00125, across) * step(-0.004, up) * step(up, tall));
-          c = mix(c, vec3(0.050, 0.072, 0.120), wood * 0.90);
+          c = mix(c, vec3(0.058, 0.078, 0.122), wood * (0.62 + 0.26 * n2(q * vec2(420.0, 160.0))));
           // Snow lies along every top edge.
           float cap = max(max(bar(low - 0.0012, 0.0004, upright), bar(high - 0.0012, 0.0004, upright)), bar(off - lean * up, 0.0017, across) * step(tall, up) * step(up, tall + 0.0014));
           c = mix(c, vec3(0.270, 0.330, 0.440), cap);

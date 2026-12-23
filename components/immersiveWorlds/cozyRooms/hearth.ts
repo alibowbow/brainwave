@@ -291,7 +291,13 @@ stTint *= 0.72 + 0.62 * stLarge(vStWorld.xy * 5.0 + 0.3); // laid by hand, here 
 stTint *= mix(0.22, 1.12, smoothstep(0.02, 0.16, mrOut)) * (1.0 - 0.30 * smoothstep(2.62, 2.80, vStWorld.y));` });
   mortar.color.set('#7d705f');
   // Heavy flags, rubbed by feet and logs; ash and cinder dust spill from the bed and thin out over them.
-  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.0, relief: 0.84, worn: 0.24, torn: [0.52, 0.72], roughness: 0.88, tint: `
+  // Under the fire the light falls steeply and flattens the stone, at the sides it rakes: the relief evens that out.
+  const hearthStone = relief.material({ key: 'hearth-flags', seeded: true, measured: false, scale: 1.0, relief: 0.84, gain: 'mix(1.40, 0.84, smoothstep(0.20, 0.85, abs(vStWorld.x)))', worn: 0.24, torn: [0.52, 0.72], roughness: 0.88, tint: `
+// The rock lies smooth in one place and pitted in the next: two readings of it together, and no slab changes its nature halfway.
+vec4 hsOther = stTap(vStWorld.xz + vec2(1.37, 0.81)); float hsWas = stDetail.x;
+stY = vec4(0.76 * (stY.xy + hsOther.xy), clamp(0.5 + 0.76 * (stY.zw + hsOther.zw - 1.0), 0.0, 1.0));
+stDetail = mix(stDetail, vec2(mix(0.5, stY.z, stRough), stY.w), stShare.y);
+stTint *= mix(0.70, 1.0, smoothstep(0.02, 0.50, stDetail.x)) / mix(0.772, 1.0, smoothstep(0.02, 0.50, hsWas));
 float hsBroad = stLarge(vStWorld.xz * vec2(0.55, 0.40)) - 0.5, hsMid = stLarge(vStWorld.xz * vec2(2.1, 1.5) + 0.4) - 0.5, hsTop = smoothstep(0.5, 0.8, stFace.y);
 stTint *= mix(vec3(0.90, 0.87, 0.80), vec3(1.14, 1.05, 0.92), smoothstep(-0.22, 0.22, hsBroad)) * (1.0 + 0.34 * hsMid);
 float hsSpill = hsTop * (1.0 - smoothstep(0.40, 0.92, abs(vStWorld.x) + 0.5 * hsBroad)) * (1.0 - smoothstep(-3.05, -2.50, vStWorld.z + 0.6 * hsBroad + 0.5 * hsMid));

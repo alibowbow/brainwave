@@ -248,8 +248,10 @@ void main() {
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))); // the outermost tongues stay low, never a lone thread
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
   float threads = mid(vec3(x * 1.05 + seed, rise * 0.40 - t * 0.275, seed + 0.59));
-  float wisps = fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
-  float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.055) * (0.18 + 0.9 * free * (1.0 - 0.60 * smoothstep(0.40, 0.90, h))) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.27 * free * free * (1.0 - comb) * (0.62 + 0.76 * smoothstep(-0.28, 0.28, mid(vec3(x * 0.42 - seed * 1.9, p.y * 0.80 - t * 0.29, 0.69))));
+  // The finest threads are thinner than a pixel from across the room: there they would break into dots.
+  float pixel = length(vec2(dFdx(p.x), dFdy(p.y))), seen = 1.0 - 0.92 * smoothstep(0.0018, 0.0052, pixel);
+  float wisps = seen * fine(vec3(x * 1.15 - seed, rise * 0.55 - t * 0.43, seed + 0.09));
+  float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.055) * (0.18 + 0.9 * free * (1.0 - 0.82 * smoothstep(0.36, 0.86, h))) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.27 * free * free * (1.0 - comb) * (0.62 + 0.76 * smoothstep(-0.28, 0.28, mid(vec3(x * 0.42 - seed * 1.9, p.y * 0.80 - t * 0.29, 0.69))));
   // Clefts part a broad crest into several points.
   float parting = 0.30 + 1.05 * smoothstep(-0.26, 0.30, mid(vec3(x * 0.55 + seed * 2.3, p.y * 0.95 - t * 0.33, 0.44)));
   body -= 0.24 * parting * (1.0 - 0.75 * joined) * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
@@ -299,7 +301,7 @@ void main() {
     rooted *= mix(1.0, i == 2 ? mix(0.12, 1.0, far) : mix(0.62, 1.0, far), ends * step(-0.03, gap));
   }
   // Gas has no outline: its skin spans a few pixels. Measured on the sheet itself, since the slope of the flame is only known in blocks of two by two.
-  float px = length(vec2(dFdx(p.x), dFdy(p.y))), edge = 16.0 * px, skin = smoothstep(0.0, mix(46.0, 26.0, lick) * px + 0.012 + 3.0 * min(fwidth(body), 0.12), body); // where a fold makes the flank steep, wider still
+  float px = pixel, edge = 16.0 * px, skin = smoothstep(0.0, mix(46.0, 26.0, lick) * px + 0.012 + 1.2 * min(fwidth(body), 0.04) + 0.24 * (1.0 - lick) * smoothstep(0.06, 0.55, abs(left - right)), body); // where a fold makes the flank steep, wider still; no more than this, or the blocks show
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
   float cover = smoothstep(0.0, lick * 0.10 + (1.0 - lick) * (0.040 + 0.135 * h + 0.30 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) + edge, body);
   cover *= mix(smoothstep(0.17, 0.44, reach + 0.05 * threads), 1.0, lick);
@@ -331,9 +333,9 @@ void main() {
   // Low in the fire the skin of one tongue lies against the body of the next: no dark seam between them.
   float close = (1.0 - lick) * (1.0 - smoothstep(0.42, 0.95, p.y)) * smoothstep(0.46, 0.84, reach);
   color = mix(color, vec3(1.0, 0.275, 0.030), 0.40 * close * (1.0 - smoothstep(0.30, 0.60, heat)));
-  float radiance = mix(mix(0.46, 0.66, close), 3.0, heat * heat);
+  float radiance = mix(mix(0.46, 0.66, close), 2.6, heat * heat);
   // Bright filaments climb through the body of the flame with darker gas between.
-  float thread = ridge(fine(vec3(x * 1.5 - seed * 2.7, rise * 0.26 - t * 0.27, seed + 0.37)));
+  float thread = mix(0.62, ridge(fine(vec3(x * 1.5 - seed * 2.7, rise * 0.26 - t * 0.27, seed + 0.37))), seen);
   radiance *= mix(1.0, 0.34 + 0.86 * strand * strand * strand + 0.11 * thread * thread * thread, mix(mix(0.95 * mix(0.62, 1.0, depth), 1.0, 0.7 * low), 0.42, lick));
   // Low on the flanks the sheet is a few separate threads of fire, dim between them.
   float flank = low * (1.0 - smoothstep(0.42, 1.02, reach));
@@ -749,7 +751,9 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
   sparkGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
   sparkGeometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
   const sparkMaterial = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uTime: time, uPixel: { value: 1 } },
+    transparent: true, depthWrite: false,
+    // Only their light is added. The target's alpha says how much of the wall shows: a spark that wrote its whole square there would print the shade between the bricks onto the fire.
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uTime: time, uPixel: { value: 1 } },
     vertexShader: `uniform float uTime, uPixel; attribute vec4 seed; varying float vGlow, vSize; varying vec2 vLean;
       void main() {
         float clock = uTime * 0.40 * seed.w + fract(seed.z * 5.31 + seed.x * 3.7), life = fract(clock);

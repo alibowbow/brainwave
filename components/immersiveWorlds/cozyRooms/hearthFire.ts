@@ -223,7 +223,7 @@ void main() {
   s *= 1.0 + (0.58 * broad(vec3(flankOf * 2.7 + seed * 1.9, p.y * 0.62 - t * 0.15, 0.29)) + 0.15 * mid(vec3(flankOf * 1.9 + seed * 4.1, p.y * 0.80 - t * 0.24, 0.63)));
   // The side turned away from the heart of the fire slants inward as it climbs, and lobes travel up it.
   float outer = smoothstep(0.0, 0.035, middle * vPlace.x) * smoothstep(0.10, 0.45, p.y);
-  s *= 1.0 + outer * (0.10 + 0.34 * smoothstep(0.15, 0.80, p.y) + 0.62 * mid(vec3(seed * 7.0 + 0.23 * flankOf, p.y * 1.25 - t * 0.34, 0.37)));
+  s *= 1.0 + outer * (0.12 + 0.56 * smoothstep(0.12, 0.80, p.y) + 0.80 * mid(vec3(seed * 7.0 + 0.23 * flankOf, p.y * 1.45 - t * 0.36, 0.37)));
   float reach = 1.0 - smoothstep(0.22, 1.0, s);
   // Tongues: slow swellings along the fuel, drawn to pointed crests with clefts between.
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
@@ -265,7 +265,7 @@ void main() {
       float high = tall * max(1.0 - 0.8 * side * side, 0.0) * group * mix(0.24, 1.0, life) * mix(0.55, 1.0, mate) * (1.0 + 0.22 * uResponse);
       float v = clamp(p.y / max(high, 0.02), 0.0, 1.4);
       float lean = high * v * (0.14 * (mate - 0.5) + 0.11 * v * mid(vec3(mate * 3.0, p.y * 0.95 - t * 0.40, lot)));
-      float wide = pitch * mix(0.62, 1.05, lot) * (0.45 + 0.55 * high / tall) * (0.78 + 1.55 * v) * pow(max(1.0 - v, 0.0), 1.30) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
+      float wide = pitch * mix(0.62, 1.05, lot) * (0.16 + 0.84 * high / tall) * (0.78 + 1.55 * v) * pow(max(1.0 - v, 0.0), 1.30) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
       float mine = v > 1.0 ? -1.0 : 0.5 * (wide - abs(upright - foot - lean)) / (wide + 0.014) - 0.5 * (1.0 - smoothstep(0.12, 0.30, high / tall));
       float join = max(0.30 - abs(body - mine), 0.0) / 0.30;
       if (mine > body) { top = high / tall; apart = v; }
@@ -284,9 +284,9 @@ void main() {
     float far = smoothstep(0.0, i == 2 ? 0.17 : 0.09, gap + 0.20 * threads + 0.09 * wisps + 0.04);
     rooted *= mix(1.0, i == 2 ? mix(0.12, 1.0, far) : mix(0.62, 1.0, far), ends * step(-0.03, gap));
   }
-  float edge = max(fwidth(body), 0.004);
+  float edge = max(2.4 * fwidth(body), 0.004); // gas has no outline: its skin spans a few pixels
   // Out on the flanks the gas is thin: stray threads and lobes fade instead of standing alone.
-  float cover = smoothstep(0.0, lick * 0.10 + (1.0 - lick) * (0.040 + 0.135 * h + 0.16 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) + edge, body);
+  float cover = smoothstep(0.0, lick * 0.10 + (1.0 - lick) * (0.040 + 0.135 * h + 0.30 * (1.0 - lick) * h * h + 0.15 * low) * mix(2.9, 1.0, smoothstep(0.10, 0.72, reach)) + edge, body);
   cover *= mix(smoothstep(0.10, 0.34, reach + 0.05 * threads), 1.0, lick);
   if (cover < 0.003) discard;
   // Thin gas: transparent just above the fuel, fullest at a third of its height.
@@ -296,14 +296,14 @@ void main() {
   // Toward the root it cools as well: dim yellow would turn olive, dim orange stays fire.
   // A slender tongue has a core of its own, golden low down and red toward its tip.
   float core = clamp(body / (0.55 * max(top, 0.12)), 0.0, 1.0);
-  float heat = 0.12 + 0.72 * max(depth, 0.60 * core * core) + 0.38 * threads + 0.13 * wisps - 0.34 * h - 0.24 * smoothstep(0.58, 1.0, h * 0.92 / max(top, 0.10));
+  float heat = 0.12 + 0.72 * max(depth, 0.60 * core * core) + 0.38 * threads + 0.13 * wisps - 0.34 * h - 0.36 * smoothstep(0.50, 1.0, h * 0.92 / max(top, 0.10));
   heat = clamp(heat, 0.0, 1.0) * mix(0.10, 1.0, smoothstep(0.02, 0.46, p.y + 0.10 * threads)) * mix(0.86, 1.0, smoothstep(0.55, 0.9, vSheet.w));
   // A small flame is dim at its foot, straw in its belly and red toward the point.
   heat = mix(heat, clamp(0.26 + 0.74 * depth + 0.42 * threads + 0.16 * wisps - 0.50 * h * h, 0.0, 0.92) * mix(0.25, 1.0, smoothstep(-0.02, 0.14, p.y + 0.09 * threads)), lick);
   heat *= mix(1.0, 0.58 + 0.42 * smoothstep(0.25, 0.75, reach), low); // starved at the sides, it burns red
   heat *= 0.55 + 0.45 * rooted;
-  vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.170, 0.012), smoothstep(0.04, 0.38, heat));
-  color = mix(color, vec3(1.0, 0.365, 0.046), smoothstep(0.36, 0.74, heat));
+  vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.170, 0.012), smoothstep(0.05, 0.43, heat));
+  color = mix(color, vec3(1.0, 0.365, 0.046), smoothstep(0.40, 0.78, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.70, 1.0, heat));
   // Low in the fire the skin of one tongue lies against the body of the next: no dark seam between them.
   float close = (1.0 - lick) * (1.0 - smoothstep(0.42, 0.95, p.y)) * smoothstep(0.46, 0.84, reach);
@@ -352,7 +352,7 @@ void main() {
   color = mix(vec3(1.0, 0.150, 0.010), color, smoothstep(0.30, 1.15, radiance));
   vec3 light = color * radiance * opacity;
   // Dense where it is hot, sheer along its skin.
-  float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
+  float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.10 + 0.90 * smoothstep(0.06, 0.60, depth), lick) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
   solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.05, 0.36, depth) * smoothstep(0.16, 0.44, heat), nearer);
@@ -368,13 +368,13 @@ void main() {
 
 /** Back to front: x, z, seed, half-width, height, brightness. */
 const SHEETS: Array<[number, number, number, number, number, number, number?]> = [
-  [-0.03, -3.88, 0.137, 1.00, 1.92, 0.86],
-  [-0.24, -3.72, 0.421, 0.80, 2.04, 0.84],
-  [0.22, -3.68, 0.733, 0.76, 1.92, 0.90],
-  [0.00, -3.62, 0.287, 0.90, 1.80, 0.98],
+  [-0.03, -3.88, 0.137, 1.00, 2.06, 0.86],
+  [-0.24, -3.72, 0.421, 0.80, 2.18, 0.84],
+  [0.22, -3.68, 0.733, 0.76, 2.06, 0.90],
+  [0.00, -3.62, 0.287, 0.92, 1.96, 0.98],
   // Two lesser fires at its sides, so it stands broad and uneven.
-  [-0.31, -3.78, 0.291, 0.54, 1.26, 0.88],
-  [0.33, -3.76, 0.867, 0.54, 1.20, 0.90],
+  [-0.30, -3.78, 0.291, 0.54, 1.38, 0.88],
+  [0.30, -3.76, 0.867, 0.54, 1.34, 0.90],
   // Tongues that rise from just behind the billets: the great flames have their roots in these.
   [-0.22, -3.69, 0.377, 0.44, 0.74, 0.92, 0.42],
   [0.10, -3.71, 0.569, 0.46, 0.78, 0.92, 0.40],
@@ -668,7 +668,7 @@ clHeat *= mix(mix(1.0, 0.34, clAsh) * (1.0 - 0.42 * smoothstep(0.35, 0.95, clUp)
 // Heat stands in the gaps: each lump cools from its foot to its crown, without an edge.
 clHeat *= mix(mix(1.34, 0.66, smoothstep(-0.40, 0.80, clUp + 0.20 * clPatch)), 1.0, clBed);
 clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0.45 * bwNoise(clP * 58.0 + 3.0)));`,
-    relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0012, clInBed) + bwNoise(p * 31.0) * 0.0015 - crust * crust * crust * 0.0012 * (1.0 - clInBed);',
+    relief: 'float crust = 1.0 - abs(bwNoise(p * 44.0)); return bwNoise(p * 90.0) * mix(0.0007, 0.0024, clInBed) + bwNoise(p * 31.0) * 0.0015 - crust * crust * crust * 0.0012 * (1.0 - clInBed);',
     // Ash round the bed takes the colour of the coals beside it.
     emissive: 'float clHot = max(clHeat, 0.0) * 1.16; clHot *= pow(1.0 + max(clHot * clHot * clHot, 0.0), -0.3333) * (0.90 + 0.17 * clPatch + 0.10 * clGrain); totalEmissiveRadiance = emberGlow(clHot) * mix(1.75, 2.1, clBed) + vec3(0.26, 0.021, 0.0015) * clWarm * clWarm * clWarm * (1.0 - clBed) * (1.0 - 0.94 * smoothstep(-0.35, 0.55, clUp + 0.25 * clPatch)) * smoothstep(-0.20, 0.40, clPatch + 0.4 * clGrain) + vec3(0.20, 0.036, 0.003) * clBed * (1.0 - 0.80 * clShade) * (0.85 + 0.3 * clCrumb) * exp(-max(clReach - 0.70, 0.0) * 9.0) * (0.62 + 0.6 * clDraught) * uFireHeat + emberGlow(clLive * 0.62) * 1.7;',
     lights: FLAME_FACING.replace('SHEEN', '0.16').replace('BILLET_FLOOR', '(0.055 + 0.075 * clInBed)'),

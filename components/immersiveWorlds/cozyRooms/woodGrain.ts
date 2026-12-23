@@ -103,13 +103,15 @@ vec2 wgAt = wgPlace(vSurface); float wgBoard = 0.5;
 ${boards ? `{
   float across = wgAt.y / ${boards.width.toFixed(3)}, col = floor(across), run = (wgAt.x + bwHash1(vec3(col, 3.0, 7.0)) * ${boards.length.toFixed(3)}) / ${boards.length.toFixed(3)}, row = floor(run);
   wgBoard = bwHash1(vec3(col, row, 11.0)); wgShift = vec2(wgBoard * 5.3 + row * 0.7, bwHash1(vec3(col, row, 5.0)) * 3.1);
-  float gap = min(min(fract(across), 1.0 - fract(across)) * ${boards.width.toFixed(3)}, min(fract(run), 1.0 - fract(run)) * ${boards.length.toFixed(3)}), px = max(length(fwidth(wgAt)), 1e-5);
-  wgSeam = mix(1.0, smoothstep(0.0008, max(0.0042, px * 1.4), gap), 1.0 - 0.65 * smoothstep(0.005, 0.022, px));
+  // Each kind of joint is a line of its own width: thinner than a pixel it pales, it never breaks up.
+  float side = min(fract(across), 1.0 - fract(across)) * ${boards.width.toFixed(3)}, butt = min(fract(run), 1.0 - fract(run)) * ${boards.length.toFixed(3)};
+  float sidePx = max(length(vec2(dFdx(wgAt.y), dFdy(wgAt.y))), 1e-5), buttPx = max(length(vec2(dFdx(wgAt.x), dFdy(wgAt.x))), 1e-5);
+  wgSeam = min(mix(1.0, smoothstep(0.0006, max(0.0042, sidePx * 1.3), side), min(1.0, 0.0085 / sidePx)), mix(1.0, smoothstep(0.0006, max(0.0042, buttPx * 1.3), butt), min(1.0, 0.0085 / buttPx)));
 }` : ''}
-wgG = wgTap((wgAt + wgShift) * ${scale}, wgAt * ${scale});
+wgG = wgTap((wgAt + wgShift) * ${scale}, wgAt * ${(+scale * 0.75).toFixed(3)});
 wgWear = smoothstep(0.10, 0.55, bwFbm3(vSurface * 1.1 + 4.0));
 diffuseColor.rgb *= wgTone(wgG, ${(o.figure ?? 0.8).toFixed(3)}, 0.30) * (${boards ? `1.0 + ${boards.tone.toFixed(3)} * (wgBoard - 0.5)` : '1.0'}) * (1.0 + 0.16 * bwFbm3(vec3(wgAt * vec2(0.9, 2.6), 3.0)));
-diffuseColor.rgb *= mix(0.30, 1.0, wgSeam);`,
+diffuseColor.rgb *= mix(0.22, 1.0, wgSeam);`,
     relief: `return wgTap((wgPlace(p) + wgShift) * ${scale}).r * 0.0011;`,
     roughness: 'roughnessFactor = clamp(roughnessFactor + 0.16 * (0.5 - wgG.a) + 0.30 * wgG.b + 0.12 * wgWear + 0.3 * (1.0 - wgSeam), 0.12, 1.0);',
     lights: '#ifdef USE_CLEARCOAT\nmaterial.clearcoat *= wgSeam * (1.0 - 0.6 * wgG.b) * (1.0 - 0.45 * wgWear);\n#endif',

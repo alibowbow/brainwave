@@ -204,7 +204,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           c = mix(c, vec3(0.150, 0.205, 0.315), stand.z);
           c = mix(c, vec3(0.135, 0.190, 0.298), 0.50 * exp(-pow(abs((q.y - 0.080) * 22.0), 2.0)));
           // Someone is home across the valley: a snowed-in roof and one lit window.
-          vec2 hut = q - vec2(-0.6035, 0.0868); float eave = 0.0062 - 0.62 * abs(hut.x);
+          vec2 hut = q - vec2(-0.5915, 0.1010); float eave = 0.0062 - 0.62 * abs(hut.x);
           float roof = step(abs(hut.x), 0.0130) * step(0.0018 - 0.0002, hut.y - 0.0040) * step(hut.y - 0.0040, 0.0018 + max(eave + 0.0022, 0.0)), wall = step(abs(hut.x), 0.0098) * step(-0.006, hut.y) * step(hut.y, 0.0060);
           c = mix(c, vec3(0.040, 0.058, 0.098), wall); c = mix(c, vec3(0.235, 0.295, 0.410), roof);
           vec2 lit = abs(hut - vec2(0.0010, 0.0016)) - vec2(0.0019, 0.0021);
@@ -275,7 +275,7 @@ export function createSteam(noise: THREE.Data3DTexture, time: { value: number })
           float tall = 0.62 + 0.38 * sin(t * 0.21 + k * 2.4);
           a += exp(-off * off / (wide * wide)) * smoothstep(0.26, 0.70, dense) * smoothstep(0.02, 0.46, up) * pow(max(1.0 - up / (0.34 + 0.32 * tall), 0.0), 1.6);
         }
-        a *= 0.40 * (1.0 - smoothstep(0.60, 0.88, abs(p.x)));
+        a *= 0.62 * (1.0 - smoothstep(0.60, 0.88, abs(p.x)));
         gl_FragColor = vec4(vec3(0.72, 0.54, 0.40) * a, a * 0.16);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
@@ -303,7 +303,7 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.017 * folds + 0.012 * noise3(u * 3.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.010 * folds + 0.008 * noise3(u * 2.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

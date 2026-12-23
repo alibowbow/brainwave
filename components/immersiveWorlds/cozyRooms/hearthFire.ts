@@ -237,11 +237,13 @@ void main() {
   vec3 combAt = vec3(x * 1.05 - seed, rise * 0.05 - t * 0.075, seed + 0.83);
   float comb = crown(mid(combAt));
   // A crest that its own neighbourhood does not share would draw out into a wire: it burns lower.
-  float beside = 0.5 * (crown(mid(combAt + vec3(0.055, 0.0, 0.0))) + crown(mid(combAt - vec3(0.055, 0.0, 0.0))));
-  comb = min(comb, 0.10 + beside);
+  float left = crown(mid(combAt - vec3(0.055, 0.0, 0.0))), right = crown(mid(combAt + vec3(0.055, 0.0, 0.0)));
+  comb = min(comb, 0.10 + 0.5 * (left + right));
   // And where two crests stand close the gas between them burns as well: one flame with a fold in it, not two ribbons.
-  float fold = max(min(crown(mid(combAt + vec3(0.075, 0.0, 0.0))), crown(mid(combAt - vec3(0.075, 0.0, 0.0)))), 0.96 * min(crown(mid(combAt + vec3(0.135, 0.0, 0.0))), crown(mid(combAt - vec3(0.135, 0.0, 0.0))))), joined = smoothstep(0.02, 0.20, fold - 0.03 - comb);
-  comb = max(comb, fold - 0.03);
+  left = max(left, max(crown(mid(combAt - vec3(0.110, 0.0, 0.0))), 0.97 * crown(mid(combAt - vec3(0.170, 0.0, 0.0)))));
+  right = max(right, max(crown(mid(combAt + vec3(0.110, 0.0, 0.0))), 0.97 * crown(mid(combAt + vec3(0.170, 0.0, 0.0)))));
+  float fold = min(left, right) - 0.02 - 0.26 * smoothstep(0.55, 1.05, h), joined = smoothstep(0.02, 0.20, fold - comb);
+  comb = max(comb, fold);
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))); // the outermost tongues stay low, never a lone thread
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
@@ -316,8 +318,8 @@ void main() {
   heat *= mix(1.0, 0.58 + 0.42 * smoothstep(0.25, 0.75, reach), low); // starved at the sides, it burns red
   heat *= 0.55 + 0.45 * rooted;
   // Between two threads of fire the gas is cooler: orange, and red where it is thinnest.
-  float strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
-  heat *= mix(1.0, 0.42 + 0.66 * smoothstep(0.26, 1.0, strand), (1.0 - lick) * smoothstep(0.30, 0.60, p.y));
+  float warm = heat, strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
+  heat *= mix(1.0, 0.54 + 0.54 * smoothstep(0.26, 1.0, strand), (1.0 - lick) * smoothstep(0.30, 0.60, p.y));
   // Broad folds of cooler gas climb through the great flames: gold and orange lie beside the pale heart.
   float drape = mid(vec3(x * 0.95 - seed * 2.7, rise * 0.46 - t * 0.27, 0.37)) + 0.45 * mid(vec3(x * 1.9 + seed * 1.3, rise * 0.70 - t * 0.33, 0.68));
   heat *= 1.0 - 0.42 * (1.0 - lick) * smoothstep(-0.06, 0.34, drape) * smoothstep(0.22, 0.55, p.y);
@@ -330,7 +332,7 @@ void main() {
   float radiance = mix(mix(0.46, 0.66, close), 3.0, heat * heat);
   // Bright filaments climb through the body of the flame with darker gas between.
   float thread = ridge(fine(vec3(x * 1.5 - seed * 2.7, rise * 0.26 - t * 0.27, seed + 0.37)));
-  radiance *= mix(1.0, 0.20 + 1.00 * strand * strand * strand + 0.17 * thread * thread * thread, mix(mix(0.95 * mix(0.62, 1.0, depth), 1.0, 0.7 * low), 0.42, lick));
+  radiance *= mix(1.0, 0.34 + 0.86 * strand * strand * strand + 0.17 * thread * thread * thread, mix(mix(0.95 * mix(0.62, 1.0, depth), 1.0, 0.7 * low), 0.42, lick));
   // Low on the flanks the sheet is a few separate threads of fire, dim between them.
   float flank = low * (1.0 - smoothstep(0.42, 1.02, reach));
   radiance *= mix(1.0, 0.24 + 1.45 * strand * strand * strand, 0.92 * flank);
@@ -345,8 +347,9 @@ void main() {
   // The lowest reach of the great flames is broken by the billet they rise behind: tongues, not a bank.
   opacity *= mix(1.0, smoothstep(0.34, 0.80, reach + 0.26 * threads) * mix(0.30 + 0.95 * strand, 1.0, smoothstep(0.62, 0.95, reach)), (1.0 - lick) * (1.0 - smoothstep(0.38, 0.72, p.y)));
   opacity *= mix(1.0, smoothstep(0.20, 0.50, heat), low * (1.0 - smoothstep(0.55, 0.90, reach))); // no cool curl stays behind at the sides
-  // Gas too thin and cool to fill its sheet falls apart into threads: never a pane with an upright edge.
-  float sparse = (1.0 - lick) * max(1.0 - smoothstep(0.24, 0.62, heat), 1.0 - smoothstep(0.22, 0.86, depth)) * smoothstep(0.30, 0.75, p.y);
+  // Gas too thin and cool to fill its sheet falls apart into threads: never a pane with an upright edge. Only the gas
+  // itself counts, not the folds laid over it: a dark fold in a full flame is orange, not a hole.
+  float sparse = (1.0 - lick) * max(1.0 - smoothstep(0.24, 0.62, warm), 1.0 - smoothstep(0.22, 0.86, depth)) * smoothstep(0.30, 0.75, p.y);
   opacity *= mix(1.0, smoothstep(0.46, 1.04, strand + 0.12 * wisps), 0.94 * sparse);
   opacity *= mix(1.0, smoothstep(0.08, 0.50, heat), 0.72 * (1.0 - lick) * smoothstep(0.55, 0.95, p.y));
   opacity *= 1.0 - 0.90 * between;

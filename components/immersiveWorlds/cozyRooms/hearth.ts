@@ -201,7 +201,10 @@ float ttSide = 1.0 - smoothstep(0.62, 0.985, abs(normalize(vSurfaceNormal).y));
 // Rings, then fibres, then open pores rubbed full of wax: broad figure first, fine grain only up close.
 float ttClose = 1.0 - smoothstep(0.0013, 0.0022, ttPixel);
 float ttLate = mix(ttWood, ttG.g, 0.22), ttFibre = ttG.a - 0.5, ttPore = mix(0.30, 0.55, ttClose) * ttG.b, ttFigure = bwNoise(vec3(ttP.x * 16.0, ttP.z * 5.0, 23.0)) * bwFbm3(vec3(ttP.xz * 3.0, 29.0));
-diffuseColor.rgb *= wgTone(vec4(ttG.r, ttLate, ttPore, ttG.a), 0.60, mix(0.13, 0.08, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
+// Good years and lean ones: here the rings stand out, there they all but close.
+float ttFaint = smoothstep(-0.30, 0.34, bwNoise(vec3(ttAt * vec2(1.6, 11.0), 37.0 + ttCell)));
+ttLate = mix(ttLate, 0.36, mix(0.50 * (1.0 - ttFaint), 0.46, ttLip));
+diffuseColor.rgb *= wgTone(vec4(ttG.r, ttLate, ttPore, ttG.a), 0.60, mix(0.15, 0.13, ttLip)) * (0.84 + 0.32 * ttTone) * (1.0 + 0.22 * ttFigure) * (1.0 + 0.24 * bwFbm3(vec3(ttP.x * 1.2, ttP.z * 5.0, 3.0)));
 diffuseColor.rgb *= 1.0 - 0.70 * ttJoin;
 // Soft contact under the saucer: the low fire grazes this top too flatly for a shadow map.
 // The mug stands before the fire: its soft shadow falls toward the viewer.
@@ -243,10 +246,12 @@ diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0
   }
   // How far a point lies outside the opening.
   const beyondArch = `(vStWorld.y > ${OPENING.spring.toFixed(2)} ? length((vStWorld.xy - vec2(0.0, ${OPENING.spring.toFixed(2)})) / vec2(${OPENING.rx.toFixed(2)}, ${OPENING.ry.toFixed(2)})) - 1.0 : abs(vStWorld.x) - ${OPENING.rx.toFixed(2)})`;
-  const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, gain: 'mix(1.0, 1.45, step(2.64, vStWorld.y))', seeded: true, bed: BREAST.front - 0.036, receding: 2.6, worn: 0.50, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.90, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
+  const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, gain: 'mix(1.0, 1.45, step(2.64, vStWorld.y))', seeded: true, bed: BREAST.front - 0.036, receding: 1.9, worn: 0.50, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.90, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
 float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0), 0.12 * msUp) * (1.0 - 0.06 * msUp);
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
-stTint *= mix(1.0, 0.92 + 0.16 * smoothstep(0.08, 0.86, stDetail.x), msReveal);`, torn: [0.46, 0.80] });
+// The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
+vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
+stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(0.62, 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);`, torn: [0.46, 0.80] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
@@ -377,13 +382,13 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
   fbBase *= 0.90 + 0.15 * bwNoise(vec3(rp.y * 3.1, rp.x * 0.4, 5.0)) + 0.10 * fbHeather;
   // Pile: tufts leaning this way and that, in faint rows of knots.
   float px = max(fwidth(fbUv.x), fwidth(fbUv.y));
-  float tuft = bwNoise(vec3(fbUv * vec2(66.0, 40.0), 6.0)) * bwResolve(pxArea * 38.0) + 0.7 * bwNoise(vec3(fbUv * vec2(150.0, 92.0), 7.0)) * bwResolve(pxArea * 92.0);
+  float tuft = bwNoise(vec3(fbUv * vec2(80.0, 30.0), 6.0)) * bwResolve(pxArea * 38.0) + 0.7 * bwNoise(vec3(fbUv * vec2(180.0, 68.0), 7.0)) * bwResolve(pxArea * 92.0);
   float brushed = bwFbm3(vec3(fbUv * vec2(2.1, 3.0), 8.0));
   tuft += 0.30 * bwNoise(vec3(fbUv * vec2(34.0, 21.0), 11.0)) * bwResolve(px * 30.0);
   // Every tuft catches the fire on the side it turns to the hearth and shades the one before it.
   float woolly = 0.0;
   for (int i = 0; i < 3; i++) {
-    float k = exp2(float(i)); vec2 at = fbUv * vec2(41.0, 30.0) * k; vec2 lean = vec2(0.16, 0.42);
+    float k = exp2(float(i)); vec2 at = fbUv * vec2(56.0, 23.0) * k; vec2 lean = vec2(0.20, 0.36);
     woolly += (bwNoise(vec3(at, 51.0 + k)) - bwNoise(vec3(at + lean, 51.0 + k))) * bwResolve(pxArea * 33.0 * k);
   }
   // Knots are tied in rows across the loom; whichever rows the eye can still part show as fine ribs.
@@ -392,12 +397,12 @@ float rugLeaf(vec2 p, vec2 at, float angle, float size) {
     float f = 46.0 * exp2(float(i)), line = fbUv.y * f + 0.30 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 9.0, 60.0 + f));
     rows += cos(6.28318 * line) * (0.55 + 0.90 * bwNoise(vec3(fbUv.x * f * 1.15, floor(line), 71.0))) * bwResolve(rowPx * f * 1.25) * (0.55 + 0.45 * (1.0 - bwResolve(rowPx * f * 3.0)));
   }
-  fbBase *= 1.0 + 0.58 * woolly + 0.13 * rows;
+  fbBase *= 1.0 + 0.62 * woolly + 0.06 * rows;
   fbBase *= 1.0 - 0.66 * smoothstep(3.755, 3.850, fbUv.y); // the shade under the hearthstone
   // Nearest the hearth the wool glows; toward the viewer it falls into the room's shade.
   fbBase *= mix(vec3(0.56, 0.55, 0.60), vec3(1.22, 1.12, 1.0), smoothstep(0.6, 3.7, fbUv.y));
-  float nap = bwNoise(vec3(fbUv * vec2(1.3, 7.5), 15.0)) + 0.6 * bwNoise(vec3(fbUv * vec2(4.0, 17.0), 19.0));
-  fbBase *= 1.0 + 0.20 * nap;
+  float nap = bwNoise(vec3(fbUv * vec2(1.7, 2.6), 15.0)) + 0.6 * bwNoise(vec3(fbUv * vec2(6.0, 7.0), 19.0));
+  fbBase *= 1.0 + 0.15 * nap;
   fbBase *= 1.0 + 0.78 * pile;
   // Where a hand or a foot has turned the nap it shows its paler side.
   float turned = smoothstep(-0.10, 0.16, brushed + 0.10 * bwNoise(vec3(fbUv * 9.0, 12.0)));

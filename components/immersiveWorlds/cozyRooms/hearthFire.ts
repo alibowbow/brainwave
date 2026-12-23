@@ -264,10 +264,10 @@ void main() {
       float foot = (id + 0.5 + 0.7 * (lot - 0.5)) * pitch, side = foot / halfWidth;
       float group = smoothstep(-0.30, 0.24, broad(vec3(foot * 0.95 + seed * 3.0, t * 0.055, seed + 0.15)) + 0.12 - 0.30 * side * side);
       float life = smoothstep(-0.30, 0.40, broad(vec3(lot * 7.0, t * 0.12 + mate, seed + 0.2)) + 0.35 * mid(vec3(mate * 5.0, t * 0.26, lot)));
-      float high = tall * max(1.0 - 0.8 * side * side, 0.0) * group * mix(0.24, 1.0, life) * mix(0.55, 1.0, mate) * (1.0 + 0.22 * uResponse);
+      float high = tall * max(1.0 - 0.8 * side * side, 0.0) * group * mix(0.24, 1.0, life) * mix(0.34, 1.06, mate) * (1.0 + 0.22 * uResponse);
       float v = clamp(p.y / max(high, 0.02), 0.0, 1.4);
       float lean = high * v * (0.14 * (mate - 0.5) + 0.11 * v * mid(vec3(mate * 3.0, p.y * 0.95 - t * 0.40, lot)));
-      float wide = pitch * mix(0.62, 1.05, lot) * (0.16 + 0.84 * high / tall) * (0.78 + 1.55 * v) * pow(max(1.0 - v, 0.0), 1.30) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
+      float wide = pitch * mix(0.56, 1.30, fract(lot * 23.7)) * (0.16 + 0.84 * high / tall) * (0.78 + 1.55 * v) * pow(max(1.0 - v, 0.0), 1.30) * (1.0 + 0.75 * torn * smoothstep(0.05, 0.35, v));
       float mine = v > 1.0 ? -1.0 : 0.5 * (wide - abs(upright - foot - lean)) / (wide + 0.014) - 0.5 * (1.0 - smoothstep(0.12, 0.30, high / tall));
       float join = max(0.30 - abs(body - mine), 0.0) / 0.30;
       if (mine > body) { top = high / tall; apart = v; }
@@ -359,10 +359,10 @@ void main() {
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.10 + 0.90 * smoothstep(0.06, 0.60, depth), lick) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
-  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.46, depth) * smoothstep(0.20, 0.54, heat), nearer);
+  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.24, 0.66, heat), nearer);
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), 6.0), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(6.0, 1.8, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.12, 0.42, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   // What covers more also shines more, or its edge would be a dark line; never more than the gas itself, or it would be a bright one.
   light *= min(solid / max(sheer, 1e-3), max(solid, opacity) / max(opacity, 1e-3)) * skin; solid *= skin;
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);
@@ -394,11 +394,11 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   // One that burns on the face of the billet across and folds over its upper edge.
   [-0.06, -3.33, 0.803, 0.36, 0.79, 0.86, 0.20],
   // Single tongues curl up over its upper edge, each from its own height, so the great flames behind never end in a straight line.
-  [-0.37, -3.455, 0.533, 0.15, 0.52, 0.80, 0.34],
+  [-0.30, -3.455, 0.533, 0.13, 0.52, 0.80, 0.36],
   [-0.24, -3.345, 0.123, 0.24, 0.72, 0.84, 0.21],
   [-0.19, -3.315, 0.883, 0.19, 0.74, 0.86, 0.20],
   [0.18, -3.300, 0.637, 0.18, 0.62, 0.82, 0.20],
-  [-0.30, -3.405, 0.457, 0.17, 0.56, 0.84, 0.36],
+  [-0.25, -3.405, 0.457, 0.13, 0.56, 0.84, 0.36],
   [-0.11, -3.425, 0.747, 0.18, 0.72, 0.84, 0.23],
 ];
 

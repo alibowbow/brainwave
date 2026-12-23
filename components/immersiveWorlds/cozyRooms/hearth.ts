@@ -419,7 +419,7 @@ diffuseColor.rgb *= (0.94 + 0.34 * pgSheets + 0.05 * bwNoise(vSurface * 11.0)) *
   });
   const bookCloth = createFabricMaterial('#ffffff', { key: 'hearth-bookcloth', weave: 'plain', threads: [400, 400], roughness: 0.8,
     // Seen edge-on, a spine's shading would run on past its last vertex and flare: hold it to cloth.
-    pattern: 'fbBase = min(fbBase, vec3(0.52));' }, { vertexColors: true });
+    pattern: 'fbBase = min(fbBase * 1.42, vec3(0.52));' }, { vertexColors: true });
   // A pot thrown on the wheel: one smooth line through its profile.
   const thrown = (profile: Array<[number, number]>, around: number) => new THREE.LatheGeometry(new THREE.SplineCurve(profile.map(([r, h]) => new THREE.Vector2(r, h))).getPoints(profile.length * 6).map(p => p.setX(Math.max(0, p.x))), around);
   const vaseGlaze = createGlazeMaterial('#5c6e61', { key: 'hearth-vase', pool: '#2f3b34', speckle: 0.6, scale: 4 }, { roughness: 0.42, clearcoat: 0.3, clearcoatRoughness: 0.42 });
@@ -890,7 +890,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   for (const yy of [0.04, 0.56]) add(place(stoneBlock(1.46, 0.035, 0.36, 78 + yy, -0.42, 0.018), caseX, yy, caseZ), shelfOak);
   for (const side of [-1, 1]) add(place(stoneBlock(0.04, 1.10, 0.38, 79 + side, -0.60, 0.012), caseX + side * 0.73, 0.55, caseZ), shelfSide);
   add(place(stoneBlock(1.43, 0.046, 0.02, 83, -0.42, 0.014), caseX, 0.014, caseZ + 0.172), shelfOak); // a plinth squares its foot
-  add(place(new THREE.PlaneGeometry(1.44, 1.08), caseX, 0.56, -3.97), oak, false);
+  add(place(new THREE.PlaneGeometry(1.44, 1.08), caseX, 0.56, -3.97), shelfOak, false);
   // Room is left on each shelf for something other than a row of spines.
   const gaps = [[0.06, 0.20, 0.47], [0.58, -0.20, 0.02]];
   for (const shelf of [0.06, 0.58]) {
@@ -1199,7 +1199,7 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
     if (side > 0) strip.setIndex(Array.from(strip.index!.array).reverse());
     strip.computeVertexNormals(); return strip;
   });
-  const wool = patchSurface(new THREE.MeshStandardMaterial({ color: '#d2b88f', roughness: 0.95, transparent: true, depthWrite: false, side: THREE.DoubleSide }), {
+  const wool = patchSurface(new THREE.MeshStandardMaterial({ color: '#ab8f69', roughness: 0.95, transparent: true, depthWrite: false, side: THREE.DoubleSide }), {
     key: 'hearth-fringe',
     // x: how much of the pixel is thread, y: light on it. Tassels of a few loose strands, tied at the rug.
     fragmentHeader: `

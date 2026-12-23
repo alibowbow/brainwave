@@ -252,7 +252,7 @@ void main() {
   float body = top - h * 0.92 + (threads * 0.21 + wisps * 0.09) * (0.18 + 0.9 * free * (1.0 - 0.42 * smoothstep(0.45, 0.95, h))) * mix(0.30, 1.0, smoothstep(0.10, 0.62, reach)) - 0.27 * free * free * (1.0 - comb) * (0.62 + 0.76 * smoothstep(-0.28, 0.28, mid(vec3(x * 0.42 - seed * 1.9, p.y * 0.80 - t * 0.29, 0.69))));
   // Clefts part a broad crest into several points.
   float parting = 0.30 + 1.05 * smoothstep(-0.26, 0.30, mid(vec3(x * 0.55 + seed * 2.3, p.y * 0.95 - t * 0.33, 0.44)));
-  body -= 0.33 * parting * (1.0 - 0.75 * joined) * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
+  body -= 0.24 * parting * (1.0 - 0.75 * joined) * free * smoothstep(0.15, 0.60, reach) * smoothstep(0.22, 0.78, h / max(top, 0.05)) * smoothstep(-0.16, 0.40, mid(vec3(x * 1.6 + seed * 5.0, rise * 0.20 - t * 0.125, seed + 0.19)));
   body -= 0.86 * (1.0 - smoothstep(0.10, 0.66, reach)) * (1.0 - smoothstep(0.60, 1.10, p.y)); // and no foot steps out beside it
   // The foot of the fire is several fires: each root burns by itself, with dark between.
   float low = (1.0 - lick) * (1.0 - smoothstep(0.36, 1.00, p.y));
@@ -319,6 +319,8 @@ void main() {
   heat *= 0.55 + 0.45 * rooted;
   // Between two threads of fire the gas is cooler: orange, and red where it is thinnest.
   float warm = heat, strand = ridge(mid(vec3(x * 1.15 + seed * 4.1, rise * 0.36 - t * 0.25, seed + 0.91)));
+  // The brightest gas is in the middle of a sheet: a flank that shone would hang there like a flame of its own.
+  strand *= mix(1.0, 0.62 + 0.38 * smoothstep(0.34, 0.86, reach), 1.0 - lick);
   heat *= mix(1.0, 0.54 + 0.54 * smoothstep(0.26, 1.0, strand), (1.0 - lick) * smoothstep(0.30, 0.60, p.y));
   // Broad folds of cooler gas climb through the great flames: gold and orange lie beside the pale heart.
   float drape = mid(vec3(x * 0.95 - seed * 2.7, rise * 0.46 - t * 0.27, 0.37)) + 0.45 * mid(vec3(x * 1.9 + seed * 1.3, rise * 0.70 - t * 0.33, 0.68));
@@ -381,11 +383,11 @@ void main() {
   float solid = opacity * mix(mix(0.62, 0.56, close), 0.985, smoothstep(0.0, 0.34, depth)) * mix(1.0, 0.10 + 0.90 * smoothstep(0.06, 0.60, depth), lick) * mix(1.0, 0.06 + 0.94 * smoothstep(0.16, 0.52, heat), lick); // a cool tip never darkens the fire behind it
   // Nor does the skin of a nearer tongue draw a dark line across the bright gas behind it.
   float nearer = (1.0 - lick) * smoothstep(-3.86, -3.76, vPlace.z);
-  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.60, 1.90, radiance), nearer);
+  solid *= mix(1.0, 0.05 + 0.95 * smoothstep(0.10, 0.62, depth) * smoothstep(0.42, 1.15, radiance), nearer);
   solid *= 1.0 - 0.32 * nearer * smoothstep(0.55, 0.95, p.y); // high up it only adds its light
   solid *= mix(1.0, smoothstep(0.20, 0.95, radiance), low);
   float sheer = solid;
-  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(9.0, 2.2, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.08, 0.32, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
+  solid = mix(solid, 1.0 - pow(1.0 - min(solid, 0.999), mix(9.0, 4.2, nearer)), (1.0 - 0.6 * lick) * smoothstep(0.08, 0.32, solid) * smoothstep(0.12, 0.32, heat)); // the body of the fire hides the wall behind it
   // What covers more also shines more, or its edge would be a dark line; never more than the gas itself, or it would be a bright one.
   light *= min(solid / max(sheer, 1e-3), max(solid, opacity) / max(opacity, 1e-3)) * skin; solid *= skin;
   gl_FragColor = vec4(light * vSheet.w * uIntensity, solid);

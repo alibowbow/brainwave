@@ -138,7 +138,7 @@ hwG.g = clamp(hwG.g + 0.42 * (hwF.g - 0.5), 0.0, 1.0); hwG.b = max(hwG.b, 0.75 *
 float hwCheck = hewnCheck(vSurface);
 float hwWorn = smoothstep(0.35, 0.95, length(vec2(normalize(vSurfaceNormal).y, 0.0)) * 0.6 + 0.6 * bwFbm3(vSurface * 3.0));
 float hwDown = smoothstep(0.35, 0.90, -normalize(vSurfaceNormal).y); // seen from below the grain runs together
-diffuseColor.rgb *= wgTone(hwG, mix(0.96, 0.62, hwDown), mix(0.80, 0.40, hwDown)) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.10 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
+diffuseColor.rgb *= wgTone(hwG, mix(0.96, 0.62, hwDown), mix(0.80, 0.40, hwDown)) * (1.0 + 0.55 * (hwF.r - 0.55) + 0.45 * (hwG.r - 0.55)) * (1.0 + 0.17 * sin(6.2832 * hewnStroke(vSurface))) * (1.0 + 0.22 * bwFbm3(vec3(vSurface.x * 1.3, vSurface.yz * 6.0)));
 diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 1.42 + 0.01, 0.6 * hwWorn);
 diffuseColor.rgb *= 1.0 - 0.82 * hwCheck;
 vec3 hwKnot = hewnKnot(vSurface);
@@ -246,27 +246,27 @@ diffuseColor.rgb *= 1.0 - 0.58 * step(0.62, ttP.y) * (1.0 - smoothstep(0.118, 0.
       shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>
 uniform sampler2D uStoneTile;
 vec2 lwHash(vec2 c) { return fract(sin(vec2(dot(c, vec2(127.1, 311.7)), dot(c, vec2(269.5, 183.3)))) * 43758.5453); }
-// Each pass of the trowel leaves a flat, slightly bowed swathe over the last one, with a thin ridge where its edge lifted.
-// x: tone of the swathe on top, y: its ridge, zw: how it leans.
-vec4 lwTrowel(vec2 at, float px) {
-  vec4 top = vec4(0.5, 0.0, 0.0, 0.0); float over = -1.0; vec2 cell = floor(at);
+// Passes of the trowel lie over one another in soft, slightly bowed swathes: here a touch paler, there leaning into the light.
+// x: tone, yz: how the plaster leans. The swathes are blended, so none of them draws an edge.
+vec3 lwTrowel(vec2 at) {
+  vec4 sum = vec4(0.0); vec2 cell = floor(at);
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) {
     vec2 c = cell + vec2(float(i), float(j)), r = lwHash(c), r2 = lwHash(c + 17.0); float turn = (r2.x - 0.5) * 2.2 + 0.35, cs = cos(turn), sn = sin(turn);
     vec2 d = at - c - 0.5 - 0.7 * (r - 0.5), q = vec2(cs * d.x + sn * d.y, cs * d.y - sn * d.x); q.y += 0.30 * q.x * q.x * (r.y > 0.5 ? 1.0 : -1.0);
-    float half1 = 0.30 + 0.14 * r.x, side = abs(q.y) - half1, reach = abs(q.x) - 1.02;
-    if (max(side, reach) < 0.0 && r2.y > over) { over = r2.y; float ridge = exp(-pow(side / max(0.055, px), 2.0)) * min(1.0, 0.055 / px) * smoothstep(0.0, 0.35, -reach) * smoothstep(0.25, 0.8, r.y + 0.35 * r.x); top = vec4(r.x, ridge, vec2(-sn, cs) * q.y / half1); }
+    float held = max(1.0 - abs(q.y) / (0.40 + 0.16 * r.x), 0.0) * max(1.0 - abs(q.x) / 1.05, 0.0); held = pow(held, 1.6) * (0.35 + r2.y);
+    sum += held * vec4(r.x, vec2(-sn, cs) * q.y * 3.0, 1.0);
   }
-  return top;
+  return vec3(mix(0.5, sum.x / max(sum.w, 1e-4), min(sum.w * 6.0, 1.0)), sum.yz / max(sum.w, 0.05));
 }`)
         .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
 // Two readings turned against each other, so no repeat shows.
 const mat2 lwTurn = mat2(0.819, 0.574, -0.574, 0.819), lwBack = mat2(0.951, -0.309, 0.309, 0.951);
 vec4 lwBroad = texture2D(uStoneTile, lwBack * vSurface.${plane} / vec2(2.9, 2.2) + 0.2, 4.0), lwSand = texture2D(uStoneTile, lwTurn * vSurface.${plane} / 0.83);
 vec2 lwG = 0.060 * ((lwBroad.xy * 2.0 - 1.0) * lwBack) + 0.115 * ((lwSand.xy * 2.0 - 1.0) * lwTurn);
-vec2 lwAt = vSurface.${plane} * vec2(2.5, 2.9); vec4 lwSwathe = lwTrowel(lwAt, 1.2 * length(fwidth(lwAt)));
-lwG += 0.060 * lwSwathe.zw;
+vec2 lwAt = vSurface.${plane} * vec2(2.5, 2.9); vec3 lwSwathe = lwTrowel(lwAt);
+lwG += 0.075 * lwSwathe.yz;
 normal = normalize(normal - (viewMatrix * vec4(${tilt}, 0.0)).xyz);
-diffuseColor.rgb *= (0.955 + 0.09 * lwSwathe.x) * (1.0 + 0.075 * lwSwathe.y * (lwSwathe.w > 0.0 ? 1.0 : -0.8)) * (0.97 + 0.06 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0.95, 1.01, smoothstep(0.1, 0.6, lwSand.z));`);
+diffuseColor.rgb *= (0.90 + 0.20 * lwSwathe.x) * (0.97 + 0.06 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0.95, 1.01, smoothstep(0.1, 0.6, lwSand.z));`);
     };
     wall.customProgramCacheKey = () => `${key()}|lime`;
   }
@@ -486,7 +486,7 @@ diffuseColor.rgb *= (0.94 + 0.34 * pgSheets + 0.05 * bwNoise(vSurface * 11.0)) *
     // Seen edge-on, a spine's shading would run on past its last vertex and flare: hold it to cloth.
     pattern: `// Dyed cloth that has been read: deep in the folds, soiled by hands, rubbed through in streaks down the spine.
 float bcSoil = bwFbm3(vec3(vSurface.x * 9.0, vSurface.y * 7.0, vSurface.z * 9.0)), bcRub = bwNoise(vec3(vSurface.x * 85.0, vSurface.y * 11.0, vSurface.z * 60.0)) + 0.6 * bwNoise(vec3(vSurface.x * 170.0, vSurface.y * 34.0, 7.0));
-fbBase = max(mix(vec3(dot(fbBase, vec3(0.30, 0.59, 0.11))), fbBase, 1.45), vec3(0.004));
+fbBase = max(mix(vec3(dot(fbBase, vec3(0.30, 0.59, 0.11))), fbBase, 1.24), vec3(0.004));
 fbBase *= (1.0 + 0.75 * bcSoil) * (1.0 - 0.20 * smoothstep(-0.1, 0.5, -bcRub));
 fbBase = mix(fbBase, vec3(0.42, 0.35, 0.26), 0.26 * smoothstep(0.30, 0.85, bcRub + 0.5 * bcSoil));
 fbBase = min(fbBase * 1.55, vec3(0.50));` }, { vertexColors: true });
@@ -628,15 +628,15 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     const outer = BREAST.x1 - OPENING.rx;
     for (let i = 0; i < 6; i++) {
       const w = OPENING.ring - ((i + (side > 0 ? 1 : 0)) % 2 ? 0 : 0.12) - random() * 0.02, h = cuts[i + 1] - cuts[i] - 0.014, depth = BREAST.front - BREAST.back, mid = (cuts[i] + cuts[i + 1]) / 2;
+      const own = (k: number) => { const v = Math.sin(i * 12.99 + side * 4.7 + k * 37.7) * 43758.5; return v - Math.floor(v); }, proud = i ? 0.030 * own(1) - 0.012 : 0;
       const block = (from: number, to: number, low: number, tall: number, deep: number, seed: number) => {
-        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.050 : 0.03, 0.09, 0.016, 0.03), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
-        const footing = i === 0 && from === 0; // the lowest quoins stand nearest the coals: rough, and as light as their neighbours
+        const g = place(stoneBlock(to - from, tall, deep, seed, 0.68, deep > 0.3 ? 0.034 + 0.040 * own(2) : 0.03, 0.09, 0.016, 0.03), side * (OPENING.rx + (from + to) / 2), low, BREAST.front + random() * 0.016 - deep / 2);
+        const footing = i === 0 && deep > 0.3; // the lowest quoins stand nearest the coals: rough, and as light as their neighbours
         if (footing) g.userData.mark = 2000 + side;
-        const own = stoneTint().multiplyScalar(1.02);
-        own.multiplyScalar(0.90);
-        stones.push(tint(g, footing ? own.lerp(new THREE.Color(0.52, 0.42, 0.31), 0.65) : own, sootAt));
+        const hue = stoneTint().multiplyScalar(1.02 * 0.90);
+        stones.push(tint(g, footing ? hue.lerp(new THREE.Color(0.52, 0.42, 0.31), 0.65) : hue, sootAt));
       };
-      block(0, w, mid, h, depth, 960 + i + side * 7);
+      block(-proud, w, mid, h, depth, 960 + i + side * 7);
       const from = w + 0.014, rest = outer - from;
       if (h > 0.18 && random() < 0.45) { // two courses beside one tall quoin
         const share = 0.4 + random() * 0.2;
@@ -1286,7 +1286,7 @@ fbBase *= 1.0 + 0.17 * bwNoise(vec3(fbUv.x * 7.0, fbUv.y * 92.0, 2.0)) * bwResol
   for (const x of [-4.085, -2.672]) add(place(new THREE.SphereGeometry(0.0205, 18, 12), x, 2.95, -3.82), brass, false);
   add(place(stoneBlock(0.64, 0.045, 0.205, 628, 0, 0.012), win.x - 0.040, win.y - win.h / 2 - 0.0845, -3.8975), painted); // deeper between the curtains
   // A little pale stoneware on the sill, against the evening.
-  add(place(thrown([[0, 0], [0.05, 0.004], [0.053, 0.038], [0.050, 0.092], [0.029, 0.128], [0.023, 0.162], [0.030, 0.172], [0.023, 0.172], [0.018, 0.155], [0, 0.145]], 64), win.x - 0.17, win.y - win.h / 2 - 0.0625, -3.853), creamGlaze);
+  add(place(thrown([[0, 0], [0.05, 0.004], [0.053, 0.038], [0.050, 0.092], [0.029, 0.128], [0.023, 0.162], [0.030, 0.172], [0.023, 0.172], [0.018, 0.155], [0, 0.145]], 64), win.x - 0.17, win.y - win.h / 2 - 0.0625, -3.853), vaseGlaze);
   // A plate rail over the window: old stoneware leaning on the wall, a jug at its end.
   const railY = 3.30;
   add(place(stoneBlock(1.42, 0.034, 0.15, 640, 0, 0.008), -3.25, railY, -3.915), beam);

@@ -602,6 +602,13 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
       p.setXYZ(k, Math.cos(a) * (OPENING.rx + s * ring), OPENING.spring + Math.sin(a) * (OPENING.ry + s * ring), BREAST.front + (key ? 0.04 : 0) - depth / 2 + p.getZ(k));
     }
     g.computeVertexNormals();
+    // The undersides are seen almost edge-on, where every slow swell in their depth would draw out into a band: they shade as one bed.
+    const facing = g.attributes.normal;
+    for (let k = 0; k < p.count; k++) {
+      const x = p.getX(k), y = p.getY(k) - OPENING.spring, a = Math.atan2(y / OPENING.ry, x / OPENING.rx), ix = -Math.cos(a) / OPENING.rx, iy = -Math.sin(a) / OPENING.ry, l = Math.hypot(ix, iy);
+      const under = 0.80 * THREE.MathUtils.smoothstep((facing.getX(k) * ix + facing.getY(k) * iy) / l, 0.45, 0.85);
+      const n = new THREE.Vector3().fromBufferAttribute(facing, k).lerp(new THREE.Vector3(ix / l, iy / l, 0.10), under).normalize(); facing.setXYZ(k, n.x, n.y, n.z);
+    }
     const own = stoneTint(); // drawn for the keystone too, so its neighbours keep theirs
     stones.push(tint(g, (key ? new THREE.Color('#b0a28a') : own).multiplyScalar(1.04), (x, y, z) => {
       const a = Math.atan2((y - OPENING.spring) / (OPENING.ry + ring / 2), x / (OPENING.rx + ring / 2)), out = (Math.hypot(x, y - OPENING.spring) - Math.hypot(Math.cos(a) * OPENING.rx, Math.sin(a) * OPENING.ry)) / ring;

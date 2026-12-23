@@ -197,7 +197,10 @@ float stSide = (1.0 - smoothstep(0.35, 0.80, abs(stFace.z))) * (1.0 - clamp(${o.
 vec4 stEdge = texture2D(uStoneWall, (vStWorld.xy - stFace.xy * 0.024 - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)});
 float stLip = ${o.bed === undefined ? `1.0 - smoothstep(0.004, 0.050, ${WALL.back.toFixed(2)} + ${WALL.range.toFixed(2)} * stEdge.a - vStWorld.z)` : `smoothstep(${(o.bed + 0.001).toFixed(3)}, ${(o.bed + 0.020).toFixed(3)}, vStWorld.z)`};
 stWall.rgb = mix(stWall.rgb, stEdge.rgb * mix(0.12, 0.90, stLip), stSide);
-// Deep inside the opening the measure says nothing.
+${o.open ? `// Under an arch the outline of the stone itself wavers with depth: read well inside it, or stone and gap would alternate in bands.
+float stUnder = (1.0 - smoothstep(0.35, 0.80, abs(stFace.z))) * clamp(${o.open}, 0.0, 1.0);
+stWall.rgb = mix(stWall.rgb, 0.5 * (texture2D(uStoneWall, (vStWorld.xy - stFace.xy * 0.075 - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)}, 3.0).rgb + texture2D(uStoneWall, (vStWorld.xy - stFace.xy * 0.120 - vec2(${WALL.x0.toFixed(1)}, ${WALL.y0.toFixed(1)})) / ${WALL.size.toFixed(1)}, 3.0).rgb), stUnder);
+` : ''}// Deep inside the opening the measure says nothing.
 float stKnown = smoothstep(-3.46, -3.40, vStWorld.z), stSky = mix(1.0, stWall.r, stKnown); vec2 stLit = mix(vec2(0.0), stWall.gb, stKnown);`}
 vec3 stTint = vec3(mix(0.80, 1.20, stDetail.y)) * mix(vec3(1.05, 1.0, 0.92), vec3(0.95, 1.0, 1.07), smoothstep(0.30, 0.70, stDetail.y));
 stTint *= mix(1.0 - ${(0.95 * (o.worn ?? 0.6)).toFixed(3)}, 1.0, smoothstep(0.02, 0.50, stDetail.x)) * (1.0 + ${(0.30 * (o.worn ?? 0.6)).toFixed(3)} * smoothstep(0.55, 1.0, stDetail.x));

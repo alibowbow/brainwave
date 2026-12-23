@@ -307,7 +307,7 @@ export function curtainSurface(x0: number, x1: number, top: number, bottom: numb
     const x = outer < 0 ? x0 + (x1 - x0) * u * width : x1 - (x1 - x0) * (1 - u) * width;
     const inner = outer < 0 ? u : 1 - u; // the free edge hangs in a slack curve above the tie
     const sag = away < 0 ? -0.05 * inner * held : 0;
-    target.set(x, top + (bottom - top) * drop + sag + drop * drop * (0.005 * folds + 0.012 * noise3(u * 2.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
+    target.set(x + 0.030 * drop * noise3(v * 2.1, seed + u * 0.8, 14), top + (bottom - top) * drop + sag + drop ** 6 * (0.017 * folds + 0.020 * noise3(u * 2.2, seed, 9)), z + folds * CURTAIN_DEPTH(drop) + noise3(u * 4, v * 3, seed + 5) * 0.012);
   };
 }
 

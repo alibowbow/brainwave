@@ -468,9 +468,9 @@ float fsTurn = pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0),
 fsTurn *= smoothstep(-0.30, -0.02, (vec4(normal, 0.0) * viewMatrix).y) * smoothstep(0.026, 0.062, vSurface.y); // the foot turns under, into its own shade
 totalEmissiveRadiance += (diffuseColor.rgb * vec3(1.0, 0.50, 0.22) * 1.9 + vec3(0.46, 0.170, 0.042)) * fsTurn * fsClear;
 // One long glint down the glaze, from the lit wall beside the hearth.
-float fsPane = (0.35 * exp(-pow(abs((normal.x + 0.60) * 6.5), 2.0)) + exp(-pow(abs((normal.x + 0.635) * 21.0), 2.0))) * smoothstep(0.018, 0.078, vSurface.y) * (1.0 - smoothstep(0.090, 0.130, vSurface.y)) * smoothstep(0.0936, 0.0950, length(vSurface.xz));
+float fsPane = (0.35 * exp(-pow(abs((normal.x + 0.80) * 6.5), 2.0)) + 0.8 * exp(-pow(abs((normal.x + 0.855) * 17.0), 2.0))) * smoothstep(0.018, 0.078, vSurface.y) * (1.0 - smoothstep(0.090, 0.130, vSurface.y)) * smoothstep(0.0936, 0.0950, length(vSurface.xz));
 totalEmissiveRadiance += vec3(0.062, 0.031, 0.013) * fsPane + diffuseColor.rgb * vec3(1.0, 0.80, 0.62) * 0.050 * smoothstep(-0.01, 0.05, vSurface.y);`;
-  const fsShade = `{ float fsBack = mix(0.96, 1.0, smoothstep(-0.75, 0.25, dot(normal, normalize((viewMatrix * vec4(0.0, 0.62, -3.3, 1.0)).xyz + vViewPosition)))) * mix(0.62, 1.0, smoothstep(0.0, 0.045, vSurface.y));
+  const fsShade = `{ float fsBack = mix(0.96, 1.0, smoothstep(-0.75, 0.25, dot(normal, normalize((viewMatrix * vec4(0.0, 0.62, -3.3, 1.0)).xyz + vViewPosition)))) * mix(0.80, 1.0, smoothstep(0.0, 0.045, vSurface.y));
 float fsRun = bwNoise(vec3(vSurface.xz * 30.0, vSurface.y * 7.0)) + 0.5 * bwNoise(vec3(vSurface.xz * 70.0, vSurface.y * 12.0));
 vec3 fsGlaze = mix(vec3(1.0), vec3(1.30, 0.98, 0.70), 0.60 * smoothstep(0.1245, 0.1345, vSurface.y + 0.005 * fsRun)) * (1.0 - 0.24 * (1.0 - smoothstep(0.030, 0.062, vSurface.y + 0.016 * fsRun))) * (1.0 + 0.07 * fsRun);
 fsGlaze *= mix(1.12, 0.66, smoothstep(-0.50, 0.85, normal.x)) * fsBack;
@@ -480,7 +480,7 @@ float fsFoot = smoothstep(0.010, 0.050, vSurface.y); material.clearcoat *= fsFoo
   // Close under the mug it is dark all round, and the mug's own shadow falls across it toward the room.
   const saucerShade = `{ vec2 scOff = vSurfaceWorld.xz - uMug, scAway = normalize(uMug - vec2(0.0, -3.3));
 float scAlong = dot(scOff, scAway), scAcross = abs(dot(scOff, vec2(-scAway.y, scAway.x)));
-float scShade = mix(0.34, 1.0, smoothstep(0.074, 0.104 + 0.030 * smoothstep(-0.05, 0.09, scAlong), length(scOff))) * (1.0 - 0.42 * smoothstep(-0.03, 0.07, scAlong) * (1.0 - smoothstep(0.070, 0.135, scAcross)));
+float scShade = (1.0 - 0.60 * (1.0 - smoothstep(0.0715, 0.0785, length(scOff)))) * mix(0.42, 1.0, smoothstep(0.074, 0.104 + 0.030 * smoothstep(-0.05, 0.09, scAlong), length(scOff))) * (1.0 - 0.42 * smoothstep(-0.03, 0.07, scAlong) * (1.0 - smoothstep(0.070, 0.135, scAcross)));
 vec3 scUp = (vec4(normal, 0.0) * viewMatrix).xyz;
 scShade *= clamp(1.0 - 0.9 * dot(scUp.xz, scAway), 0.72, 1.30) * mix(1.0, 1.22 - 0.50 * smoothstep(0.0012, 0.0024, length(fwidth(scOff))), smoothstep(0.1590, 0.1625, length(scOff)) * (1.0 - smoothstep(0.0040, 0.0060, length(fwidth(scOff)))));
 material.diffuseColor *= scShade; material.diffuseContribution *= scShade; material.clearcoat *= scShade; material.specularF90 *= scShade; material.specularColor *= scShade; }`;
@@ -1353,11 +1353,11 @@ diffuseColor.rgb *= frAt.y; diffuseColor.a = frAt.x * step(0.001, vSurfaceUv.x);
   cup.add(new THREE.Mesh(handleShape, mugGlaze));
   const coffee = patchSurface(new THREE.MeshPhysicalMaterial({ color: '#2c160b', roughness: 0.30, specularIntensity: 0.10, specularColor: '#ffb27a', clearcoat: 0.05, clearcoatRoughness: 0.20 }), {
     key: 'hearth-coffee', color: 'diffuseColor.rgb *= 1.0 + vec3(3.2, 2.0, 1.3) * smoothstep(0.076, 0.093, length(vSurface.xz));', objectSpace: true,
-    emissive: `vec3 cfRay = normalize(vSurfaceWorld - cameraPosition), cfUp = vec3(0.020 * bwNoise(vec3(vSurfaceWorld.xz * vec2(16.0, 30.0), 1.0)), 1.0, 0.075 * bwNoise(vec3(vSurfaceWorld.xz * vec2(9.0, 44.0), 7.0)));
+    emissive: `vec3 cfRay = normalize(vSurfaceWorld - cameraPosition), cfUp = vec3(0.050 * bwNoise(vec3(vSurfaceWorld.xz * 15.0, 1.0)), 1.0, 0.055 * bwNoise(vec3(vSurfaceWorld.xz * vec2(13.0, 17.0), 7.0)) + 0.010 * bwNoise(vec3(vSurfaceWorld.xz * 48.0, 4.0)));
 vec3 cfBack = reflect(cfRay, normalize(cfUp)), cfHit = vSurfaceWorld + cfBack * ((-3.40 - vSurfaceWorld.z) / min(cfBack.z, -0.05));
 float cfShare = 0.03 + 0.97 * pow(1.0 - abs(cfRay.y), 5.0);
 // The fire itself, the lit brick above it, then the pale stones over the arch.
-totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.86), 2.0) - pow(abs((cfHit.y - 0.80) / 0.62), 2.0)) * (0.55 + 1.1 * bwNoise(vec3(cfHit.x * 9.0, cfHit.y * 1.2, 2.0))) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
+totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(cfHit.x / 0.86), 2.0) - pow(abs((cfHit.y - 0.80) / 0.50), 2.0)) * (0.55 + 1.1 * bwNoise(vec3(cfHit.x * 9.0, cfHit.y * 1.2, 2.0))) + 0.13 * exp(-pow(abs(cfHit.x / 1.4), 2.0)) * (1.0 - smoothstep(1.6, 3.4, cfHit.y)));`,
   });
   const tea = new THREE.Mesh(new THREE.LatheGeometry([[0.0932, 0.0012], [0.0912, 0.0005], [0.088, 0.0001], [0.084, 0], [0, 0]].map(([r, h]) => new THREE.Vector2(r, h)), 120), coffee);
   tea.position.set(-0.16, 0.785, -0.2); table.add(tea);

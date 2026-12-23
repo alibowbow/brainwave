@@ -194,6 +194,8 @@ float mid(vec3 p) { return texture(uNoise, p).g * 2.0 - 1.0; }
 float fine(vec3 p) { return texture(uNoise, p).b * 2.0 - 1.0; }
 // A rounded ridge: a plain 1 - |n| would leave a hair-thin crease through the flame.
 float ridge(float n) { return 1.105 - sqrt(n * n + 0.011); }
+// Rounder still, for the crests: a sharp one would draw its tongue out into a wire.
+float crown(float n) { return 1.190 - sqrt(n * n + 0.036); }
 void main() {
   float seed = vSheet.x, halfWidth = vSheet.y, tall = vSheet.z;
   float t = uTime * 0.67 + 3.84;
@@ -208,6 +210,8 @@ void main() {
   float x = p.x + broad(vec3(seed, rise * 0.17 - t * 0.055, seed * 1.7 + 0.21)) * 0.30 * supple;
   x += broad(vec3(p.x * 0.42 + seed, rise * 0.42 - t * 0.180, seed + 0.13)) * 0.17 * supple;
   x += mid(vec3(p.x * 0.55 - seed, rise * 0.62 - t * 0.30, seed + 0.47)) * 0.075 * (0.15 + supple);
+  // High up it curls: no tip stands there like a drawn line.
+  x += (1.0 - lick) * (0.072 * broad(vec3(seed * 3.7 + p.x * 1.25, p.y * 0.60 - t * 0.21, 0.52)) + 0.020 * mid(vec3(seed * 1.3 + p.x * 0.9, p.y * 1.1 - t * 0.34, 0.18))) * smoothstep(0.45, 1.05, p.y);
   // Near the wood the flow is still ragged: feet of flame step sideways as they catch.
   x += 0.075 * broad(vec3(seed * 2.0 + p.x * 0.4, p.y * 0.9 - t * 0.16, 0.77)) * (1.0 - smoothstep(0.15, 0.75, p.y));
   // The draught drags every root toward the heart of the stack: a tongue at the side slants in and goes down behind the wood, it never ends in the air.
@@ -231,9 +235,9 @@ void main() {
   float swell = 0.5 + 0.5 * broad(vec3(x * 0.52 + seed * 3.1, t * 0.031, seed + 0.71));
   float crest = ridge(mid(vec3(x * 0.60 + seed * 1.3, t * 0.043, seed + 0.33)));
   vec3 combAt = vec3(x * 1.05 - seed, rise * 0.05 - t * 0.075, seed + 0.83);
-  float comb = ridge(mid(combAt));
+  float comb = crown(mid(combAt));
   // A crest that its own neighbourhood does not share would draw out into a wire: it burns lower.
-  comb = min(comb, 0.14 + 0.5 * (ridge(mid(combAt + vec3(0.055, 0.0, 0.0))) + ridge(mid(combAt - vec3(0.055, 0.0, 0.0)))));
+  comb = min(comb, 0.10 + 0.5 * (crown(mid(combAt + vec3(0.055, 0.0, 0.0))) + crown(mid(combAt - vec3(0.055, 0.0, 0.0)))));
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))); // the outermost tongues stay low, never a lone thread
   // Folds rising through the sheet: long threads along the flow, eating into the tips.
@@ -402,11 +406,11 @@ const SHEETS: Array<[number, number, number, number, number, number, number?]> =
   // One that burns on the face of the billet across and folds over its upper edge.
   [-0.06, -3.33, 0.803, 0.36, 0.79, 0.86, 0.20],
   // Single tongues curl up over its upper edge, each from its own height, so the great flames behind never end in a straight line.
-  [-0.21, -3.447, 0.533, 0.24, 0.46, 0.84, 0.48],
+  [-0.21, -3.447, 0.533, 0.24, 0.42, 0.84, 0.535],
   [-0.24, -3.345, 0.123, 0.24, 0.72, 0.84, 0.21],
   [-0.19, -3.315, 0.883, 0.19, 0.74, 0.86, 0.20],
   [0.18, -3.300, 0.637, 0.18, 0.62, 0.82, 0.20],
-  [-0.02, -3.478, 0.457, 0.22, 0.48, 0.86, 0.485],
+  [-0.02, -3.478, 0.457, 0.22, 0.44, 0.86, 0.545],
   [-0.11, -3.425, 0.747, 0.18, 0.72, 0.84, 0.23],
 ];
 
@@ -488,7 +492,7 @@ float fwChar = clamp(fwLow * 0.75 + fwMiddle * (0.55 + 0.45 * fwUnder) + 0.35 * 
 float fwUpper = step(8.4, fwP.x) * (1.0 - smoothstep(0.06, 0.62, fwP.x - 9.3 + 0.10 * bwFbm3(vSurfaceWorld * 6.0) - 0.16 * fwUnder));
 // So is the far end of the billet behind it, and every face that looks down into the coals.
 float fwStub = smoothstep(6.36, 6.52, fwP.x) * step(fwP.x, 7.4), fwFacing = step(5.4, fwP.x) * step(fwP.x, 7.4) * smoothstep(0.40, 0.78, fwUnder + 0.16 * bwFbm3(vSurfaceWorld * 9.0)) * (1.0 - smoothstep(0.30, 0.62, fwReach));
-fwChar = smoothstep(0.25, 0.72, fwChar + 0.62 * fwUpper + 0.8 * fwStub + 0.55 * fwFacing);
+fwChar = smoothstep(0.25, 0.72, fwChar + 0.62 * fwUpper + 0.70 * step(5.4, fwP.x) * (1.0 - smoothstep(5.99, 6.13, fwP.x + 0.07 * bwNoise(fwP * 13.0))) + 0.8 * fwStub + 0.55 * fwFacing);
 // Fire eats into the sawn face from its rim, deepest where it lies in the coals.
 fwChar = mix(fwChar, 0.98 * smoothstep(0.02, 0.50, fwRim * 0.55 + 2.8 * max(0.0, 0.320 - vSurfaceWorld.y) + 0.55 * bwFbm3(vSurfaceWorld * 10.0) + 0.10 * bwNoise(vSurfaceWorld * 46.0) + 0.10 * fwOther), fwSawn);
 vec3 fwBlock = charBlocks(fwP);
@@ -665,6 +669,8 @@ float clSpeck = smoothstep(0.34, 0.52, bwNoise(clP * 85.0 + 6.0)) * bwResolve(cl
 // It runs out in loose grains, never along the line where two surfaces cross.
 float clThin = clP.y - 0.1 + 0.009 * clCrumb + 0.012 * clPatch; if (clBed > 0.5 && clThin < 0.006) discard; clThin = 1.0 - smoothstep(0.006, 0.034, clThin);
 diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.034, 0.045, 0.060), vec3(0.158, 0.202, 0.252), smoothstep(-0.62, 0.62, 0.55 * clPatch + 1.25 * clCrumb)) * (1.0 - 0.70 * clSpeck) * mix(0.40, 1.0, smoothstep(0.74, 1.12, clReach)) * (1.0 - 0.80 * clShade) * (1.0 - 0.34 * clThin), clBed);
+// Where it runs out it is pale powder on the stone, not a dark skin.
+diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.245, 0.238, 0.232) * (0.80 + 0.55 * clCrumb) * (1.0 - 0.62 * clShade), 0.86 * clBed * smoothstep(0.74, 1.04, clReach + 0.22 * clPatch));
 // Draught passing over the bed: slow bright patches crossing from lump to lump.
 float clDraught = 0.5 + 1.0 * bwNoise(vec3(clP.x * 2.9 + uFireTime * 0.26, uFireTime * 0.23, clP.z * 5.0));
 float clHeat = (1.0 - smoothstep(0.70, 1.30 - 0.12 * clLump.z, clReach + 0.26 * clPatch)) * (0.30 + 0.42 * clLump.x + 0.46 * clDraught + 0.30 * clMid) * uFireHeat;

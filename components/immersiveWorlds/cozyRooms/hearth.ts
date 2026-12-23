@@ -1038,8 +1038,9 @@ float swEnd = smoothstep(0.6, 0.8, abs(swN.z)), swPixel = length(fwidth(swP));
 float swSoft = max(0.02, 0.35 * swPixel / swRadius); // the bark's edge is never finer than the pixels
 float swSide = (1.0 - swEnd) * smoothstep(0.86, 0.94, swR / swRadius);
 float swTurn = (length((swP.xy - swPith) * vec2(1.0, 1.0 + 0.22 * sin(swSeed * 5.1))) + 0.006 * bwNoise(vec3(swP.xy * 14.0, swSeed)));
-swTurn = swTurn * mix(26.0, 86.0, fract(swB.b * 17.1)) + 1.1 * bwNoise(vec3(swTurn * 24.0, swSeed, 2.0));
-float swRing = mix(0.45, smoothstep(0.30, 0.85, fract(swTurn)) * (1.0 - smoothstep(0.92, 1.0, fract(swTurn))), bwResolve(swPixel * 30.0));
+float swYears = mix(26.0, 74.0, fract(swB.b * 17.1)); // rings to the metre: slow and fast growers
+swTurn = swTurn * swYears + 1.1 * bwNoise(vec3(swTurn * 24.0, swSeed, 2.0));
+float swRing = mix(smoothstep(0.25, 0.75, bwNoise(vec3(swTurn * 0.24, swSeed, 5.0))), smoothstep(0.30, 0.85, fract(swTurn)) * (1.0 - smoothstep(0.92, 1.0, fract(swTurn))), bwResolve(swPixel * swYears)); // finer than the pixels they would weave a grid: there the lean and the good years show, several rings together
 // Drying splits run out from the pith; the heart is darker than the sapwood.
 float swSplit = 0.0;
 for (int i = 0; i < 3; i++) {

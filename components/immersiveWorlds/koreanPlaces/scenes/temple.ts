@@ -10,7 +10,7 @@ import { boulderGeometry } from '../../shared/render/rockGeometry';
 import { fbm3, seeded } from '../../shared/render/noise';
 import { applyFoliage, applyWeathering, applyWood, bakeStatic, canvasTexture, glowTexture, lathe, taperedTube, KP_NOISE } from './kit';
 import { beamGeometry, beamMaterial, beamTexture, PALETTE, rafterEndTexture } from './dancheong';
-import { buildRoof, tileMaterial } from './koreanRoof';
+import { buildRoof, tileMaterial } from '../../shared/countryside/koreanRoof';
 import { SUN, add, barkMaterial, bracketArm, bracketMaterials, columnGeometry, CREST_GLSL, latticeTexture, mountains, needleTexture, pagoda, pine, rounded, stoneLantern, type PineOutput } from './templeParts';
 
 const SUN_COLOR = new THREE.Color(1, .74, .5);

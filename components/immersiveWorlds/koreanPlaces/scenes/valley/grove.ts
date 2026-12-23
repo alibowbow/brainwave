@@ -1,328 +1,15 @@
 import * as THREE from 'three';
-import { farm, fieldTrees, lane, stream, type Valley } from './land';
-import { treeMaterial } from './treeMaterial';
+import { growTrees, root, up } from '../../../shared/countryside/trees';
+import { treeMaterial } from '../../../shared/countryside/treeMaterial';
+import { farm, fieldTrees, lane, type Valley } from './land';
 
 const V = THREE.Vector3;
-type Point = THREE.Vector3;
-type Joint = { p: Point; flex: number };
-type Offset = [number, number, number];
-const up = new V(0, 1, 0);
-const forward = new V(0, 0, 1);
-const root = (x: number, z: number): Joint => ({ p: new V(x, -0.16, z), flex: 0 });
-
-class Batch {
-  positions: number[] = [];
-  joints: number[] = [];
-  uv: number[] = [];
-  shade: number[] = [];
-  flutter: number[] = [];
-  indices: number[] = [];
-  point(v: Point, joint: Joint, u: number, w: number, light: number) {
-    this.positions.push(v.x, v.y, v.z);
-    this.joints.push(joint.p.x, joint.p.y, joint.p.z, joint.flex);
-    this.uv.push(u, w);
-    this.shade.push(light);
-  }
-  geometry() {
-    const g = new THREE.BufferGeometry();
-    g.setAttribute('position', new THREE.Float32BufferAttribute(this.positions, 3));
-    g.setAttribute('joint', new THREE.Float32BufferAttribute(this.joints, 4));
-    g.setAttribute('uv', new THREE.Float32BufferAttribute(this.uv, 2));
-    g.setAttribute('shade', new THREE.Float32BufferAttribute(this.shade, 1));
-    if (this.flutter.length) g.setAttribute('flutter', new THREE.Float32BufferAttribute(this.flutter, 2));
-    g.setIndex(this.indices);
-    return g;
-  }
-}
 
 // Build just two indexed meshes, including the close branches over the viewer.
 // Positions, attachment points and exposure are immutable after construction.
 export function groveGeometry() {
-  const wood = new Batch(),
-    leaves = new Batch();
-  const rnd = stream(7199);
-  const jitter = () => rnd() - 0.5;
-  // Transport the ring around bends. The flared ridges stay continuous
-  // along each limb, as do its bark coordinates and wind response.
-  function limb(base: Joint, offsets: Offset[], r: number, tip: number, flex: number, sides: number) {
-    const nodes = [base];
-    for (const [x, y, z] of offsets) {
-      const t = nodes.length / offsets.length;
-      nodes.push({ p: base.p.clone().add(new V(x, y, z)), flex: base.flex + (flex - base.flex) * t });
-    }
-    const smooth = sides >= 7;
-    const path = smooth ? new THREE.CatmullRomCurve3(nodes.map(n => n.p)) : null;
-    const rings = path
-      ? path
-          .getPoints(offsets.length * 3)
-          .map((p, i) => ({ p, flex: base.flex + ((flex - base.flex) * i) / (offsets.length * 3) }))
-      : nodes;
-    let across = forward.clone();
-    let length = 0;
-    const twist = rnd() * 6.28;
-    for (let i = 0; i < rings.length; i++) {
-      const j = rings[i],
-        t = i / (rings.length - 1);
-      const axis = rings[Math.min(i + 1, rings.length - 1)].p
-        .clone()
-        .sub(rings[Math.max(i - 1, 0)].p)
-        .normalize();
-      if (Math.abs(axis.dot(across)) > 0.985) across.copy(up);
-      const side = axis.clone().cross(across).normalize();
-      across = side.clone().cross(axis).normalize();
-      const radius =
-        (r + (tip - r) * t) * (smooth ? 1 + 0.076 * Math.sin(19 * t + twist) - 0.114 * Math.sin(t * Math.PI) : 1);
-      if (i) length += rings[i - 1].p.distanceTo(j.p);
-      const first = wood.shade.length;
-      for (let k = 0; k <= sides; k++) {
-        const a = (k * Math.PI * 2) / sides;
-        const n = across.clone().multiplyScalar(Math.cos(a)).addScaledVector(side, Math.sin(a));
-        const ridges =
-          1 + 0.133 * Math.sin(3 * a + 0.73 * length + twist) + 0.067 * Math.sin(7 * a + twist + 0.5 * length);
-        const light =
-          0.13 +
-          0.75 * Math.max(0, n.y * 0.51 - n.z * 0.76 - Math.sign(base.p.x) * n.x * 0.44) +
-          0.24 * (1 - Math.abs(n.z));
-        wood.point(j.p.clone().addScaledVector(n, radius * ridges), j, a * r, length + twist, light);
-        if (i && k < sides) {
-          const u = first + k,
-            v = u + 1;
-          wood.indices.push(u - sides - 1, u, v, v, v - sides - 1, u - sides - 1);
-        }
-      }
-    }
-    return nodes;
-  }
-  // Fold the nearest leaves and sprays along their spine. A sheet cell
-  // contains one leaf, an alternating twig or a larger distant spray.
-  function foliage(base: Joint, dir: Point, len: number, light: number, tile: number) {
-    const axis = dir.clone().normalize();
-    const right = axis
-      .clone()
-      .cross(forward)
-      .normalize()
-      .applyAxisAngle(axis, jitter() * 1.94);
-    const curl = axis
-      .clone()
-      .cross(right)
-      .multiplyScalar(len * (0.065 + rnd() * 0.096));
-    const start = leaves.shade.length;
-    const segments = tile === 0 ? 3 : tile === 1 ? 2 : 1;
-    const phase = rnd() * 6.28;
-    const swing = tile === 0 ? 0.44 : tile === 1 ? 0.31 : 0.219;
-    const half = tile === 0 ? 0.289 : tile === 1 ? 0.421 : 0.5;
-    const u = (tile % 2) * 0.5 + 0.25,
-      v = tile < 2 ? 0.5 : 0;
-    for (let i = 0; i <= segments; i++) {
-      const t = i / segments;
-      const p = base.p
-        .clone()
-        .addScaledVector(axis, len * t)
-        .addScaledVector(curl, 4 * t * (1 - t));
-      for (const w of [-1, 1]) {
-        leaves.point(
-          p.clone().addScaledVector(right, w * len * half),
-          base,
-          u + 0.492 * half * w,
-          v + 0.004 + 0.492 * t,
-          light * (0.68 + 0.32 * t)
-        );
-        leaves.flutter.push(phase, swing);
-      }
-      if (i) {
-        const k = start + 2 * i;
-        leaves.indices.push(k - 2, k - 1, k, k - 1, k + 1, k);
-      }
-    }
-  }
-  // Loose tiers of leaves, with lighter, younger shoots at the top and
-  // small hanging sprays breaking the lower silhouette against the sky.
-  function fan(j: Joint, dir: Point, size: number, count: number, light: number, near = false) {
-    const seed = rnd() * 6.28;
-    for (let i = 0; i < count; i++) {
-      const a = seed + i * 2.4;
-      const shoot = new V(Math.cos(a), Math.sin(a) * 0.89 - 0.24, jitter() * 1.48)
-        .addScaledVector(dir, 0.58)
-        .normalize();
-      const lit = light * (0.52 + 0.45 * rnd() + 0.46 * shoot.y);
-      const fine = near && i % 3 === 1;
-      foliage(j, shoot, size * (0.74 + 0.52 * rnd()) * (fine ? 0.84 : 1), lit, fine ? 1 : 2 + (i % 2));
-    }
-  }
-
-  function crown(j: Joint, dir: Point, size: number, light: number, near: boolean) {
-    const n = near ? 6 : 4;
-    for (let k = 0; k < n; k++) {
-      const a = k * 2.4 + rnd() * 0.7;
-      const offset = new V(Math.cos(a), rnd() * 1.32 - 0.58, Math.sin(a)).addScaledVector(dir, 0.73).normalize();
-      const { x, y, z } = offset.multiplyScalar(size * (0.35 + 0.47 * rnd()));
-      const fork = limb(
-        j,
-        [
-          [x * 0.48, y * 0.54 + 0.085 * size, z * 0.61],
-          [x, y, z],
-        ],
-        0.026 * size,
-        0.006,
-        j.flex + 0.21,
-        3
-      );
-      const exposure = light * (0.87 + (0.36 * y) / size);
-      fan(fork[2], offset, size * (0.38 + 0.33 * rnd()), near ? 7 : 5, exposure, near);
-      if (near) fan(fork[1], offset, 0.374 * size, 3, 0.62 * exposure, true);
-    }
-  }
-
-  // Old field zelkovas. The heavy boughs fork at different heights, growing
-  // outwards into the open field, then bending under the mass of new shoots.
-  function fieldTree(x: number, z: number, size: number, mirror: number, near: boolean) {
-    const spread = near ? (x < 0 ? 1 : 0.84) : 0.79;
-    const scale = (dx: number, y: number, dz: number): Offset => [dx * size * mirror * spread, y * size, dz * size];
-    const lean = near ? (x < 0 ? 0.11 : -0.6) : -0.24;
-    const trunk = limb(
-      root(x, z),
-      [
-        scale(0.09, 0.37, 0),
-        scale(0.175 + lean * 0.18, 1.14, -0.18),
-        scale(0.05 + lean * 0.58, 1.77, -0.13),
-        scale(-0.097 + lean * 0.72, 2.25, -0.06),
-        scale(-0.02 + lean, 2.66, 0.04),
-        scale(-0.13 + lean, 3.19, 0.11),
-        scale(-0.26 + lean, 3.45, 0.17),
-        scale(-0.14 + lean * 0.84, 3.89, 0.09),
-      ],
-      0.287 * size,
-      0.051 * size,
-      0.16,
-      near ? 12 : 7
-    );
-    const arms: [number, number, number, number, number][] = [
-      [3, 2.04, 0.99, -1.34, 0.65],
-      [4, -2.35, 1.16, 0.29, 0.68],
-      [4, 2.36, 1.21, 0.61, 0.92],
-      [5, -0.41, 1.64, 1.55, 0.78],
-      [6, 0.67, 1.72, -1.58, 0.67],
-      [6, -1.54, 1.46, -0.58, 0.94],
-      [7, 1.58, 1.25, 0.83, 1.13],
-      [8, -0.57, 1.34, 0.32, 1.16],
-    ];
-    for (const [i, dx, y, dz, light] of arms) {
-      const u = dx + 0.57 * jitter(),
-        v = y + 0.71 * jitter(),
-        w = dz + 0.52 * jitter();
-      const bough = limb(
-        trunk[i],
-        [
-          scale(0.25 * u, 0.49 * v + 0.16, 0.32 * w),
-          scale(0.47 * u, 0.6 * v + 0.48 * jitter(), 0.52 * w),
-          scale(0.72 * u, 0.82 * v + 0.06, 0.75 * w + 0.19 * jitter()),
-          scale(u, v, w),
-        ],
-        size * (0.157 - 0.011 * i),
-        0.026 * size,
-        0.49,
-        near ? 7 : 5
-      );
-      for (const k of [2, 3, 4]) {
-        const a = k * 2.38 + u * 1.5;
-        const f = new V(
-          0.85 * Math.cos(a) + u * 0.33 * mirror,
-          0.31 + jitter() * 1.28,
-          0.94 * Math.sin(a)
-        ).normalize();
-        const reach = (0.49 + rnd() * 0.54) * size * (near ? 1 : 0.86);
-        const twig = limb(
-          bough[k],
-          [
-            [f.x * reach * 0.61, (f.y + 0.34) * reach * 0.53, f.z * reach * 0.54],
-            [f.x * reach, f.y * reach, f.z * reach],
-          ],
-          0.044 * size,
-          0.014 * size,
-          0.68,
-          4
-        );
-        crown(twig[2], f, size * (0.8 + 0.29 * rnd()), light * (k === 2 ? 0.71 : 1), near);
-        if (near && k === 3) {
-          const s = Math.sign(u) * mirror;
-          const fringe = limb(
-            twig[1],
-            [
-              [0.25 * s, -0.13, 0.23],
-              [0.33 * s, -0.36, 0.32],
-            ],
-            0.014,
-            0.004,
-            0.81,
-            3
-          );
-          fan(fringe[2], new V(s, -0.24, 0.41), 0.36, 4, light * 0.92, true);
-          pendant(fringe[1], new V(0.56 * s, -0.27, 0.14), 0.45, light * 1.22);
-        }
-      }
-      if (near && i < 6) {
-        const side = Math.sign(u);
-        const shoot = limb(
-          bough[1],
-          [scale(0.41 * side, 0.16, 0.29), scale(0.54 * side, 0.43, 0.51), scale(0.78 * side, 0.59, 0.57)],
-          0.036,
-          0.009,
-          0.64,
-          4
-        );
-        fan(shoot[3], new V(side * mirror, 0.33, 0.2), 0.45, 6, 0.79, true);
-        pendant(shoot[2], new V(0.65 * side * mirror, -0.14, 0.2), 0.54, 0.94);
-      }
-    }
-  }
-
-  // A few hand-placed hanging twigs nearest the lens carry individual blades.
-  function pendant(j: Joint, dir: Point, size: number, light: number) {
-    const offsets: Offset[] = [];
-    for (let i = 1; i <= 6; i++) {
-      const t = i / 6;
-      offsets.push([
-        size * (dir.x * t + 0.028 * jitter()),
-        size * (dir.y * t - 0.42 * t * t),
-        size * (dir.z * t + 0.056 * jitter()),
-      ]);
-    }
-    const shoot = limb(j, offsets, 0.009, 0.0018, 0.98, 3);
-    for (let i = 1; i <= 6; i++) {
-      const side = i % 2 ? 1 : -1;
-      const spread = new V(0.76 * side + dir.x * 0.63, -0.43 - 0.53 * rnd(), jitter() * 0.9);
-      foliage(shoot[i], spread, 0.105 + 0.083 * rnd(), light * (0.61 + 0.67 * rnd()), 0);
-      if (i === 6) foliage(shoot[i], new V(0.38 * dir.x, -1, 0.3), 0.137, light, 0);
-    }
-  }
-  function overhang(j: Joint, span: number, count: number) {
-    for (let i = 0; i < count; i++) {
-      const a = i * 2.4 + rnd();
-      const v = new V(0.36 + 0.8 * Math.cos(a), jitter() * 0.79 - 0.15, jitter() * 1.74)
-        .normalize()
-        .multiplyScalar(span * (0.44 + 0.56 * rnd()));
-      const nodes = limb(
-        j,
-        [
-          [v.x * 0.55, v.y * 0.38 + 0.06, v.z * 0.61],
-          [v.x, v.y, v.z],
-        ],
-        0.023,
-        0.005,
-        0.66,
-        4
-      );
-      const light = 0.65 + 0.4 * rnd() + 0.25 * v.y;
-      fan(nodes[1], v, 0.236, 4, light * 0.77, true);
-      fan(nodes[2], v, 0.33, 5, light, true);
-      pendant(
-        nodes[2],
-        new V(0.83 * Math.sin(a), -0.26 + rnd() * 0.6, 0.43 * Math.cos(a)),
-        0.31 + 0.24 * rnd(),
-        light
-      );
-    }
-  }
+  const trees = growTrees(7199);
+  const { rnd, jitter, limb, fan, crown, fieldTree, pendant, overhang, thicket } = trees;
 
   const trunk = limb(
     root(-7.6, -6.05),
@@ -415,30 +102,6 @@ export function groveGeometry() {
 
   for (const { x, z, size, mirror, near } of fieldTrees) fieldTree(x, z, size, mirror, near);
 
-  // At the horizon, one bent stem and several sprays suffice per tier.
-  function thicket(x: number, z: number, h: number) {
-    const lean = h * jitter() * 0.68;
-    const nodes = limb(
-      root(x, z),
-      [
-        [lean * 0.38, h * 0.38, h * 0.06],
-        [lean, h * 0.71, -h * 0.04],
-      ],
-      h * 0.044,
-      h * 0.012,
-      0.45,
-      4
-    );
-    const angle = rnd() * 6.28;
-    for (let i = 0; i < 7; i++) {
-      const a = angle + i * 2.4;
-      const dx = 0.33 * Math.cos(a),
-        dz = 0.33 * Math.sin(a);
-      const dir = new V(dx, 0.09 + rnd() * 0.26, dz);
-      const twig = limb(nodes[i < 4 ? 1 : 2], [[dx * h, dir.y * h, dz * h]], 0.024 * h, 0.004, 0.74, 3);
-      fan(twig[1], dir, h * (0.24 + 0.12 * rnd()), 6, i < 4 ? 0.47 : 0.91);
-    }
-  }
   for (let i = -13; i <= 13; i++) {
     const z = -38 - rnd() * 9;
     const x = i * 3.5;
@@ -446,6 +109,8 @@ export function groveGeometry() {
     const h = (Math.abs(x) < 10 ? 0.59 : 0.81) * (2.61 + 2.63 * rnd());
     if (Math.abs(x - edge) > 1.7) thicket(x, z, h);
   }
+  // The edge of the woods, where the fields end.
+  for (let i = -19; i <= 19; i++) thicket(i * 3.1 + jitter() * 2, -51 - rnd() * 5, 2.3 + 1.7 * rnd());
   for (const [x, z, h] of [
     [-18, -22, 5.3],
     [-16.36, -17.6, 3.4],
@@ -489,14 +154,15 @@ export function groveGeometry() {
     fan(tip[i], new V(0.72, 0.08, 0.18), 0.34, 6, 1.13, true);
     pendant(tip[i], new V(0.47, -0.18, 0.08), 0.47, 1.09);
   }
-  return { wood: wood.geometry(), leaves: leaves.geometry() };
+  return trees.finish();
 }
 
-export function grove({ scene, uniforms }: Valley) {
+export function grove({ scene, uniforms, casters }: Valley) {
   const { wood, leaves } = groveGeometry();
   const stems = new THREE.Mesh(wood, treeMaterial(uniforms, false));
   const canopy = new THREE.Mesh(leaves, treeMaterial(uniforms, true));
   stems.name = 'Valley branches';
   canopy.name = 'Valley foliage';
   scene.add(stems, canopy);
+  casters?.push({ mesh: stems }, { mesh: canopy, cut: (canopy.material as THREE.ShaderMaterial).uniforms.uSpray.value });
 }

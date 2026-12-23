@@ -1,4 +1,8 @@
 import * as THREE from 'three';
+import { COUNTRY, type Countryside } from '../../../shared/countryside/kit';
+import type { Caster } from '../../../shared/countryside/light';
+
+export { breeze, fieldTexture, output, stream } from '../../../shared/countryside/kit';
 
 // Metres. The lens looks along -Z; distance along the path is positive.
 export const eye = 2.24;
@@ -37,103 +41,39 @@ export function bank(d: number, side: number) {
   const crown = 0.22 + 0.13 * smoothstep(d, 11, 29) + 0.022 * Math.cos(d * 1.48);
   return crown - 0.11 * side * side + 0.009 * Math.cos(d * 2.45 + side * 6) - 0.026 * Math.exp(-rut * rut);
 }
-export function stream(seed: number) {
-  let value = seed;
-  return () => {
-    value = (Math.imul(value, 1664525) + 1013904223) >>> 0;
-    return value / 4294967296;
-  };
-}
 export type Valley = {
   scene: THREE.Scene;
-  uniforms: {
-    uSeconds: THREE.IUniform<number>;
+  /** What stands in the way of the moon; the scene draws their shadows once. */
+  casters?: Caster[];
+  uniforms: Countryside & {
     uTouch: THREE.IUniform<THREE.Vector3>;
     uAir: THREE.IUniform<THREE.Texture>;
     uSoil: THREE.IUniform<THREE.Texture>;
     uMoon: THREE.IUniform<THREE.Vector3>;
-    uField: THREE.IUniform<THREE.Texture>;
     uProjection: THREE.IUniform<THREE.Vector2>;
     uCloudWind: THREE.IUniform<THREE.Vector3>;
     uStarPixel: THREE.IUniform<number>;
-    uLamp: THREE.IUniform<THREE.Vector3>;
   };
 };
 
-// Four independent periodic bands. Sampled with bilinear filtering and
-// derivatives on the GPU instead of evaluating fractal noise per fragment.
-export function fieldTexture() {
-  const random = stream(1862),
-    size = 256;
-  const bytes = new Uint8Array(size * size * 4);
-  for (const [c, n] of [8, 24, 72, 256].entries()) {
-    const samples = Float32Array.from({ length: n * n }, () => random() * 255);
-    const smooth = (s: number) => s * s * (3 - 2 * s);
-    for (let y = 0; y < size; y++) {
-      const v = (y * n) / size,
-        j = Math.floor(v),
-        ty = smooth(v - j);
-      const row = j * n,
-        next = ((j + 1) % n) * n;
-      for (let x = 0; x < size; x++) {
-        const u = (x * n) / size,
-          i = Math.floor(u),
-          k = (i + 1) % n,
-          tx = smooth(u - i);
-        bytes[(y * size + x) * 4 + c] =
-          (samples[row + i] * (1 - tx) + samples[row + k] * tx) * (1 - ty) +
-          (samples[next + i] * (1 - tx) + samples[next + k] * tx) * ty;
-      }
-    }
-  }
-  const tex = new THREE.DataTexture(bytes, size, size);
-  tex.generateMipmaps = true;
-  tex.minFilter = THREE.LinearMipmapLinearFilter;
-  tex.magFilter = THREE.LinearFilter;
-  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
 export const common = /* glsl */ `
-  uniform float uSeconds;
-  uniform vec3 uTouch, uLamp, uMoon;
-  uniform sampler2D uField;
-  float sq(float x) { return x*x; }
-  float sat(float x) { return clamp(x,0.,1.); }
+  ${COUNTRY}
+  uniform vec3 uTouch, uMoon;
   const vec3 lantern = vec3(${handLight.x.toFixed(5)},.963,-${handLight.depth.toFixed(5)});
-  const vec3 farmhouse = vec3(${farm.x.toFixed(3)}, 1.96, -${farm.depth.toFixed(3)});
   float falloff(vec3 p) { return 1. / (1. + dot(p,p)); }
-  vec3 flameLight(vec3 p) {
-    vec3 d = (p-lantern)*vec3(2.8,3.55,2.8);
-    float flicker = .97+.031*sin(uSeconds*3.3)+.021*cos(uSeconds*7.03);
-    return flicker * vec3(1.,.361,.068) * falloff(d) * (1. - smoothstep(1.,7.,length(d)));
+  // The post under the hand lantern keeps its own foot in the dark.
+  float besidePost(vec3 p) {
+    float down = max(lantern.y-p.y,.02), away = length(p.xz-lantern.xz)*.19/down;
+    return p.y < .76 ? smoothstep(.09,.20,away) : 1.;
   }
-  // Dark adaptation in the blue hour. Geometry and lights emit linear radiance.
-  vec3 haze(vec3 rgb, vec3 p) {
-    float mist = (1. - exp(-.012 * max(0., -p.z - 3.))) * exp(-.11 * max(p.y,.0));
-    return mix(rgb,vec3(.028,.087,.139),mist);
-  }
-`;
-// One travelling pressure wave for the rice and the trees. Heights and
-// stiffness determine how each plant follows it, on the scene clock only.
-export const breeze = /* glsl */ `
-  float windPhase(vec2 xz) {
-    return dot(xz,vec2(1.36,.53)) - 1.7*uSeconds;
-  }
-  float gustAt(float phase) {
-    return .36 + .64*sq(.5+.5*sin(phase*.51+.25*uSeconds));
-  }
-`;
-export const output = /* glsl */ `
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
 `;
 export const vertexWorld = /* glsl */ `
   varying vec3 vWorld;
+  varying vec3 vUp;
   varying vec2 vUv;
   void main(){
     vUv = uv;
+    vUp = mat3(modelMatrix) * normal;
     vWorld = (modelMatrix * vec4(position,1.)).xyz;
     gl_Position = projectionMatrix * viewMatrix * vec4(vWorld,1.);
   }
@@ -172,6 +112,15 @@ export const atmosphere = /* glsl */ `
   }
   // Angular coordinates on the dome. The same direction and radiance are
   // queried by the paddy and by the sky, including during a look gesture.
+  // A wide lens draws round things out toward its edges. Undo that for the
+  // moon alone, fading out through the glow around it.
+  vec3 throughLens(vec3 dir) {
+    vec3 ahead = -vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]), off = dir-uMoon;
+    float near = 1.-smoothstep(.04,.17,length(off)), c = dot(ahead,uMoon);
+    if(near<=0. || c<.3) return dir;
+    vec3 outward = unit(ahead-c*uMoon);
+    return unit(dir + outward*dot(off,outward)*(1./c-1.)*near);
+  }
   vec3 sky(vec3 dir) {
     float az = atan(dir.x, -dir.z);
     float el = asin(clamp(dir.y,-1.,1.));

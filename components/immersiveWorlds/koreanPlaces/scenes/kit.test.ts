@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import * as THREE from 'three';
 import { bakeStatic } from './kit';
-import { buildRoof, roofShape } from './koreanRoof';
+import { buildRoof, roofShape } from '../../shared/countryside/koreanRoof';
 import { crest, RIDGES, SUN } from './templeParts';
 
 describe('static baking', () => {

@@ -240,7 +240,7 @@ void main() {
   float beside = 0.5 * (crown(mid(combAt + vec3(0.055, 0.0, 0.0))) + crown(mid(combAt - vec3(0.055, 0.0, 0.0))));
   comb = min(comb, 0.10 + beside);
   // And where two crests stand close the gas between them burns as well: one flame with a fold in it, not two ribbons.
-  float fold = max(min(crown(mid(combAt + vec3(0.075, 0.0, 0.0))), crown(mid(combAt - vec3(0.075, 0.0, 0.0)))), min(crown(mid(combAt + vec3(0.125, 0.0, 0.0))), crown(mid(combAt - vec3(0.125, 0.0, 0.0))))), joined = smoothstep(0.02, 0.20, fold - 0.03 - comb);
+  float fold = max(min(crown(mid(combAt + vec3(0.075, 0.0, 0.0))), crown(mid(combAt - vec3(0.075, 0.0, 0.0)))), 0.96 * min(crown(mid(combAt + vec3(0.135, 0.0, 0.0))), crown(mid(combAt - vec3(0.135, 0.0, 0.0))))), joined = smoothstep(0.02, 0.20, fold - 0.03 - comb);
   comb = max(comb, fold - 0.03);
   float top = reach * (0.08 + 0.47 * swell * crest * crest + 0.65 * comb * comb * mix(comb, 0.85, 0.5) * (0.55 + 0.6 * swell) * mix(0.22, 1.0, smoothstep(0.12, 0.62, reach)) + 0.10 * uResponse);
   top *= mix(0.42, 1.0, smoothstep(0.10, 0.66, reach)) * mix(0.12, 1.0, smoothstep(0.24, 0.84, reach + 0.14 * mid(vec3(x * 1.3 + seed, t * 0.06, 0.77)))) * (1.12 + 0.24 * broad(vec3(seed * 0.2, t * 0.024, 0.15))); // the outermost tongues stay low, never a lone thread
@@ -318,6 +318,9 @@ void main() {
   // Between two threads of fire the gas is cooler: orange, and red where it is thinnest.
   float strand = ridge(mid(vec3(x * 1.7 + seed * 4.1, rise * 0.30 - t * 0.25, seed + 0.91)));
   heat *= mix(1.0, 0.42 + 0.66 * smoothstep(0.26, 1.0, strand), (1.0 - lick) * smoothstep(0.30, 0.60, p.y));
+  // Broad folds of cooler gas climb through the great flames: gold and orange lie beside the pale heart.
+  float drape = mid(vec3(x * 0.95 - seed * 2.7, rise * 0.46 - t * 0.27, 0.37)) + 0.45 * mid(vec3(x * 1.9 + seed * 1.3, rise * 0.70 - t * 0.33, 0.68));
+  heat *= 1.0 - 0.42 * (1.0 - lick) * smoothstep(-0.06, 0.34, drape) * smoothstep(0.22, 0.55, p.y);
   vec3 color = mix(vec3(0.90, 0.062, 0.004), vec3(1.0, 0.170, 0.012), smoothstep(0.05, 0.43, heat));
   color = mix(color, vec3(1.0, 0.365, 0.046), smoothstep(0.40, 0.78, heat));
   color = mix(color, vec3(1.0, 0.600, 0.155), smoothstep(0.70, 1.0, heat));

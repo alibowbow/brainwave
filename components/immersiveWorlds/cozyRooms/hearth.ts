@@ -251,14 +251,14 @@ diffuseColor.rgb *= (0.93 + 0.14 * lwBroad.a) * (0.96 + 0.08 * lwSand.a) * mix(0
   const masonry = relief.material({ key: 'hearth-masonry', relief: 0.80, gain: 'mix(1.0, 1.45, step(2.64, vStWorld.y))', seeded: true, bed: BREAST.front - 0.036, receding: 1.9, worn: 0.50, zoom: 'mix(0.62, 1.20, fract(vStSeed.x * 13.7 + vStSeed.y * 5.3)) * mix(1.0, 0.90, step(2.64, vStWorld.y))', open: `1.0 - smoothstep(0.05, 0.10, ${beyondArch}) + smoothstep(1.82, 1.85, abs(vStWorld.x))`, tint: `// Above the mantel the light is soft and comes from many small bulbs: a little less grit.
 float msUp = smoothstep(2.62, 2.92, vStWorld.y); stTint = mix(stTint, vec3(1.0), 0.12 * msUp) * (1.0 - 0.06 * msUp);
 // The jambs stand in raking firelight that shows every pit by itself: their hollows need no more dirt than that.
-float msJamb = (1.0 - smoothstep(1.05, 1.50, vStWorld.y)) * (1.0 - smoothstep(1.62, 1.86, abs(vStWorld.x)));
+float msJamb = 1.0 - smoothstep(1.35, 1.95, vStWorld.y);
 stTint /= mix(1.0, mix(0.525, 1.0, smoothstep(0.02, 0.50, stDetail.x)), 0.55 * msJamb);
 float msReveal = (1.0 - smoothstep(0.35, 0.85, abs(stFace.z))) * (1.0 - smoothstep(0.03, 0.10, ${beyondArch}));
 // The faces turned to the fire take its light squarely, which flattens them: what falls aslant from the heart of it still finds the near lip of every chip.
 vec3 msSlope = stShare.x * vec3(0.0, stX.y, stX.x) + stShare.y * vec3(stY.x, 0.0, stY.y) + stShare.z * vec3(stZ.xy, 0.0), msFire = normalize(vec3(-0.45 * vStWorld.x, 0.62 - vStWorld.y, -0.34));
 stTint *= mix(1.0, (0.92 - 0.95 * stRough * clamp(dot(msSlope, msFire), -0.75, 0.80)) * mix(mix(0.62, 0.90, msJamb), 1.04, smoothstep(0.06, 0.60, stDetail.x)), msReveal);
 // The piers face the room with their backs to the fire.
-stTint *= 1.0 - 0.22 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.52, 0.95] });
+stTint *= 1.0 - 0.36 * smoothstep(0.6, 0.95, stFace.z) * (1.0 - smoothstep(1.2, 1.9, vStWorld.y));`, torn: [0.52, 0.95] });
   masonry.color.setScalar(0.74);
   const mortar = relief.material({ key: 'hearth-mortar', scale: 0.42, relief: 0.8, roughness: 0.96, tint: `// Where it turns into the opening it lies in the shade of the stones either side.
 float mrOut = ${beyondArch};
@@ -649,7 +649,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     }));
   }
   // Small stones pinned into the gaps the arch leaves beside its keystone and over its right foot.
-  ([[-0.318, 2.480, 0.182, 0.088, '#8f7d66'], [0.290, 2.474, 0.122, 0.084, '#a08a6c'], [1.627, 1.482, 0.056, 0.176, '#8a7a66']] as const).forEach(([x, y, w, h, c], i) =>
+  ([[-0.2575, 2.480, 0.130, 0.096, '#8f7d66'], [0.243, 2.474, 0.092, 0.088, '#a08a6c'], [1.627, 1.450, 0.056, 0.112, '#8a7a66']] as const).forEach(([x, y, w, h, c], i) =>
     stones.push(tint(place(stoneBlock(w, h, 0.2, 1410 + i, 0.68, 0.03, 0.09, 0.016, 0.03), x, y, BREAST.front + 0.004 - 0.1), new THREE.Color(c), sootAt)));
   // Metres from the edge of the opening, on the face of the breast.
   const beyondOpening = (x: number, y: number) => y < OPENING.spring ? Math.abs(x) - OPENING.rx : (Math.hypot(x / OPENING.rx, (y - OPENING.spring) / OPENING.ry) - 1) * OPENING.ry;
@@ -1385,11 +1385,18 @@ totalEmissiveRadiance += cfShare * vec3(1.0, 0.38, 0.11) * (4.6 * exp(-pow(abs(c
     fragmentHeader: `
 // A line narrower than the pixels becomes a soft one of the same weight, never a row of dashes.
 float gildLine(float d, float w) { float px = 1.5 * max(length(vec2(dFdx(d), dFdy(d))), 1e-6); return clamp(1.0 - (abs(d) - max(0.0, 0.5 * (w - px))) / px, 0.0, 1.0) * min(1.0, w / px); }
+// Each side is measured along its own axis, or the lines would swell where they meet.
+float gildRect(vec2 p, vec2 b, float w) {
+  vec2 px = 1.5 * max(vec2(length(vec2(dFdx(p.x), dFdy(p.x))), length(vec2(dFdx(p.y), dFdy(p.y)))), vec2(1e-6)), d = abs(p) - b;
+  vec2 l = clamp(1.0 - (abs(d) - max(vec2(0.0), 0.5 * (w - px))) / px, 0.0, 1.0) * min(vec2(1.0), w / px);
+  l *= 1.0 - smoothstep(vec2(0.0), px.yx + 0.0004, d.yx - 0.5 * w);
+  return max(l.x, l.y);
+}
 float gildFrame(vec2 p, vec2 b) { vec2 q = abs(p) - b; return length(max(q, 0.0)) + min(max(q.x, q.y), 0.0); }`,
     color: `
 vec2 gdP = vSurface.xz - vec2(0.004, 0.0);
 float gdRing = length(gdP + vec2(0.0, 0.03));
-float gdGold = max(max(gildLine(gildFrame(gdP, vec2(0.108, 0.158)), 0.0052), 0.8 * gildLine(gildFrame(gdP, vec2(0.099, 0.149)), 0.0016)), gildLine(gdRing - 0.036, 0.0046));
+float gdGold = max(max(gildRect(gdP, vec2(0.108, 0.158), 0.0060), 0.8 * gildRect(gdP, vec2(0.099, 0.149), 0.0016)), gildLine(gdRing - 0.036, 0.0046));
 gdGold = max(gdGold, gildLine(abs(gdP.x) + abs(gdP.y + 0.03) - 0.008, 0.0170)) * step(0.0445, vSurface.y);
 float gdCloth = bwNoise(vSurface * 420.0) * bwResolve(length(fwidth(vSurface)) * 420.0);
 float gdSeen = bwResolve(length(fwidth(vSurface)) * 330.0) * smoothstep(0.975, 0.998, abs(vSurfaceNormal.y)), gdWeave = sin(vSurface.x * 1700.0 + 0.6 * bwNoise(vSurface * 60.0)) * sin(vSurface.z * 1700.0 + 0.6 * bwNoise(vSurface * 60.0 + 4.0)) * gdSeen;

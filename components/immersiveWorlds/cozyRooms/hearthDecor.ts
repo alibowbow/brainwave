@@ -110,7 +110,7 @@ export function createGarland(random: Random, path: THREE.Curve<THREE.Vector3>, 
 /** Warm-white bulbs at given points: a round bright core inside a small soft halo. */
 export function createBulbs(points: THREE.Vector3[], random: Random, time: { value: number }) {
   const geometry = new THREE.BufferGeometry().setFromPoints(points);
-  geometry.setAttribute('glow', new THREE.Float32BufferAttribute(points.flatMap(() => [0.58 + random() ** 1.4 * 0.72, random() * 6.28]), 2));
+  geometry.setAttribute('glow', new THREE.Float32BufferAttribute(points.flatMap(() => [0.62 + random() ** 1.4 * 0.48, random() * 6.28]), 2));
   const uniforms = { uTime: time, uHeight: { value: 900 } };
   const bulbs = new THREE.Points(geometry, new THREE.ShaderMaterial({
     uniforms, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
@@ -126,9 +126,12 @@ export function createBulbs(points: THREE.Vector3[], random: Random, time: { val
       void main() {
         float r = length(gl_PointCoord - 0.5) * 2.0;
         // A few pixels across: only a soft core still reads as round.
-        float core = exp(-r * r * 44.0);
-        float halo = exp(-r * r * 7.0) * (1.0 - smoothstep(0.7, 1.0, r));
-        gl_FragColor = vec4((vec3(5.6, 3.6, 1.7) * core + vec3(1.25, 0.56, 0.17) * halo) * vGlow, 1.0);
+        float core = exp(-r * r * 60.0);
+        // The glass itself: a small drop with an edge, hanging from its cap.
+        vec2 q = (gl_PointCoord - 0.5) * 2.0; q.x *= 1.0 + 1.1 * smoothstep(0.02, -0.24, q.y); float px = fwidth(r);
+        float glass = 1.0 - smoothstep(0.205 - px, 0.205 + px, length(q * vec2(1.12, 0.86)));
+        float halo = exp(-r * r * 8.0) * (1.0 - smoothstep(0.7, 1.0, r));
+        gl_FragColor = vec4((vec3(4.6, 3.1, 1.6) * core + vec3(1.5, 0.80, 0.27) * glass + vec3(0.86, 0.36, 0.10) * halo) * vGlow, 1.0);
         #include <tonemapping_fragment>
         #include <colorspace_fragment>
       }`,

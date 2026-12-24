@@ -1,14 +1,16 @@
 import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
-import type { CozyWorldId, WorldBuild, WorldFactory } from './contracts';
+import type { CozyWorldId, InParts, WorldBuild, WorldFactory } from './contracts';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
 import { renderScale } from '../shared/render/targets';
+import { compileInParts, drawInParts } from '../shared/render/warmUp';
 
 let serial=0;
 const lifetime={created:0,disposed:0};
 const retired:Array<Record<string,unknown>>=[];
 // The owned QA harness can request the previous direct path for comparisons.
 let directPreferred=false;
+const inParts=<T,>(work:InParts<T>):work is Generator<void,T>=>typeof (work as Generator<void,T>|undefined)?.next==='function';
 export function preferCozyDirectRendering(direct:boolean){directPreferred=direct;}
 export class CozyEngine implements LiveSceneEngine {
   private renderer: THREE.WebGLRenderer;
@@ -57,15 +59,19 @@ export class CozyEngine implements LiveSceneEngine {
   async init(){
     if(this.dead||this.failure)return;
     try{
-      this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();this.world=this.factory();this.phases.factoryEnd=performance.now();
+      this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();
+      const built=this.factory();
+      if(inParts(built)){const world=await this.workThrough(built);if(!world)return;this.world=world;}else this.world=built;
+      this.phases.factoryEnd=performance.now();
       this.gpu.phase='init';this.world.resize(this.aspect);this.rotation.copy(this.world.camera.quaternion);this.world.update(this.time,0);
-      this.gpu.phase='post';this.preparePost(this.world);
+      this.gpu.phase='post';const rest=this.preparePost(this.world);
+      if(rest){await this.workThrough(rest);if(this.dead||this.failure)return;await this.warmPicture(this.world);if(this.dead||this.failure)return;}
       if(this.world.settle){this.gpu.phase='settle';this.applySize();await this.settleFirst(this.world);if(this.dead||this.failure)return;}
       this.gpu.phase='initialized';this.phases.initEnd=performance.now();
     }catch(error){this.fail(error,false);throw error;}
   }
   /** HDR is the quality path; without float targets the direct path remains. Runs once, before the first frame. */
-  private preparePost(world:WorldBuild){
+  private preparePost(world:WorldBuild):Generator<void,void>|null{
     if(!directPreferred){
       try{this.post=HdrPipeline.create(this.renderer,{settings:world.post,volume:world.createVolume?()=>world.createVolume!():null});}
       catch{this.post=null;}
@@ -75,8 +81,9 @@ export class CozyEngine implements LiveSceneEngine {
     // Sizes already applied are forwarded; later sizes go through applySize.
     if(this.post&&this.requestedSize&&!this.sizeDirty)this.post.setSize(this.requestedSize.width,this.requestedSize.height,this.requestedSize.dpr);
     world.setPostActive?.(!!this.post);
-    world.prepare?.(this.renderer);
+    const rest=world.prepare?.(this.renderer);
     this.canvas.dataset.post=this.post?JSON.stringify(this.post.report):'direct';
+    return inParts(rest)?rest:null;
   }
   /** Pixels the scene is rendered at before any thermal step down, which only resamples settled light. */
   private settleStep(world:WorldBuild){
@@ -88,17 +95,44 @@ export class CozyEngine implements LiveSceneEngine {
   private async settleFirst(world:WorldBuild){
     for(let done=false;!done;){
       done=this.settleStep(world);
-      const sync=this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync)throw new Error('Cozy GPU fenceSync returned null');
-      try{
-        this.gl.flush();
-        for(const started=performance.now();;){
-          await new Promise(resolve=>setTimeout(resolve,0));
-          if(this.dead||this.failure)return;
-          const status=this.gl.clientWaitSync(sync,0,0);
-          if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED)break;
-          if(status!==this.gl.TIMEOUT_EXPIRED||performance.now()-started>=120000)throw new Error('Cozy GPU settling did not complete');
-        }
-      }finally{this.gl.deleteSync(sync);}
+      await this.breathe();
+      if(this.dead||this.failure)return;
+    }
+  }
+  /** Gives the page its turn until the GPU has finished what it was handed. */
+  private async breathe(){
+    const sync=this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync)throw new Error('Cozy GPU fenceSync returned null');
+    try{
+      this.gl.flush();
+      for(const started=performance.now();;){
+        await new Promise(resolve=>setTimeout(resolve,0));
+        if(this.dead||this.failure)return;
+        const status=this.gl.clientWaitSync(sync,0,0);
+        if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED)break;
+        if(status!==this.gl.TIMEOUT_EXPIRED||performance.now()-started>=120000)throw new Error('Cozy GPU settling did not complete');
+      }
+    }finally{this.gl.deleteSync(sync);}
+  }
+  /** Works through setup handed over in parts; null when the engine was given up meanwhile. */
+  private async workThrough<T>(work:Generator<void,T>):Promise<T|null>{
+    for(;;){
+      const part=work.next();
+      if(part.done)return part.value;
+      await this.breathe();
+      if(this.dead||this.failure){work.return(undefined as T);return null;}
+    }
+  }
+  /** The first picture, small and unseen, pass by pass: whatever the GPU still has to make ready never halts the page for long. */
+  private async warmPicture(world:WorldBuild){
+    const {renderer,post,time}=this,{scene,camera}=world;
+    if(!post){
+      // Straight to the canvas, which is still small and not shown yet.
+      await this.workThrough(compileInParts(renderer,scene,camera,null));
+      if(!this.dead&&!this.failure)await this.workThrough(drawInParts(renderer,scene,camera,null));
+    }else if(this.requestedSize){
+      const {width,height,dpr}=this.requestedSize;post.setSize(width,height,dpr);
+      await this.workThrough(post.warmUp(scene,camera,time));
+      this.sizeDirty=true;
     }
   }
   setSize(width:number,height:number,dpr:number){
@@ -119,7 +153,7 @@ export class CozyEngine implements LiveSceneEngine {
   }
   private applySize(){
     if(!this.requestedSize||!this.sizeDirty)return;
-    const {width:w,height:h,dpr:ratio}=this.requestedSize;
+    const {width:w,height:h,dpr}=this.requestedSize,ratio=dpr*(this.post?1:this.world?.directScale??1);
     // Three r186 setPixelRatio already calls setSize, and setSize rewrites the
     // backing buffer even for identical values. Keep real resize/DPR changes,
     // but do not reset it again on same-size holder/ResizeObserver callbacks.

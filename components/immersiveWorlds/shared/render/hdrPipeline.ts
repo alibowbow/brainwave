@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FrameBudget, renderPlan } from './frameBudget';
 import { GLSL_COLOR, GLSL_DEPTH } from './glsl';
 import { bloomChain, createTarget, disposeTarget, FullscreenPass, msaaSamples, passMaterial, renderScale } from './targets';
+import { drawInParts } from './warmUp';
 
 /*
  * Shared HDR image pipeline for the immersive worlds. Scenes render linear
@@ -34,6 +35,13 @@ export interface PostSettings {
   /** Colour of the air, first visible distance, half-distance and opacity.
    * This is the broad outdoor/room bounce, separate from local light shafts. */
   air?: [string, number, number, number];
+  /** Extra smoothing of high-contrast edges (0..1). Multisampling resolves in linear
+   * light, so a dark rim against a bright flame still steps; this follows such edges
+   * in display-like tones. Off by default. */
+  smoothEdges?: number;
+  /** Glowing gas drawn over the scene lowers the target's alpha by what it covers; with this on,
+   * the corners of the wall behind are not shaded through it. Off by default. */
+  glowHidesAo?: boolean;
 }
 
 export const DEFAULT_POST: PostSettings = {
@@ -190,6 +198,7 @@ uniform float uAoStrength;
 uniform vec3 uAir;
 uniform vec3 uFalloff;
 uniform float uUseAo;
+uniform float uGlowHidesAo;
 uniform float uUseVolume;
 varying vec2 vUv;
 vec4 volumeTap(vec2 cell, vec2 f, vec2 o, float zc, inout float wsum) {
@@ -200,13 +209,14 @@ vec4 volumeTap(vec2 cell, vec2 f, vec2 o, float zc, inout float wsum) {
   return texture2D(tVolume, uv) * w;
 }
 void main() {
-  vec3 color = texture2D(tScene, vUv).rgb;
+  vec4 scene = texture2D(tScene, vUv); vec3 color = scene.rgb;
   // NaN/Inf from any material (or half-float overflow) would spread through bloom as black blocks.
   if (bwBad(color)) color = vec3(0.0);
   if (uUseAo > 0.5) {
     float ao = texture2D(tAo, vUv).r;
     // Keep direct highlights: occlusion belongs mostly to ambient light.
     float mask = 1.0 - smoothstep(1.2, 6.0, bwLuma(color));
+    if (uGlowHidesAo > 0.5) mask *= clamp(scene.a, 0.0, 1.0);
     color *= mix(1.0, ao, uAoStrength * mask);
   }
   float zc = bwViewPosition(vUv).z;
@@ -307,6 +317,35 @@ vec3 filmic(vec3 c) {
   vec3 b = c * (0.983729 * c + 0.4329510) + 0.238081;
   return clamp(outM * (a / b), 0.0, 1.0);
 }
+uniform float uSmoothEdges;
+uniform sampler2D tDepth;
+/** Outlines and creases of solid bodies. On any plane stored depth runs evenly across the screen, so only a bend or a step leaves a rest. */
+float outline(vec2 uv, vec2 texel) {
+  float c = texture2D(tDepth, uv).r;
+  vec2 rest = abs(vec2(texture2D(tDepth, uv + vec2(texel.x, 0.0)).r + texture2D(tDepth, uv - vec2(texel.x, 0.0)).r, texture2D(tDepth, uv + vec2(0.0, texel.y)).r + texture2D(tDepth, uv - vec2(0.0, texel.y)).r) - 2.0 * c);
+  return smoothstep(0.0007, 0.0018, max(rest.x, rest.y) / max(1.0 - c, 1e-5));
+}
+// Radiance squeezed into 0..1, so an average is not decided by its brightest member.
+vec3 squeezed(vec2 uv) { vec3 c = max(texture2D(tLit, uv).rgb, 0.0) * uExposure; return c / (1.0 + bwLuma(c)); }
+/** Blends along an edge, where neighbours differ enough for its steps to show (after FXAA). */
+vec4 smoothedEdge(vec2 uv, vec2 texel) {
+  float nw = sqrt(bwLuma(squeezed(uv + vec2(-0.5, -0.5) * texel))), ne = sqrt(bwLuma(squeezed(uv + vec2(0.5, -0.5) * texel)));
+  float sw = sqrt(bwLuma(squeezed(uv + vec2(-0.5, 0.5) * texel))), se = sqrt(bwLuma(squeezed(uv + vec2(0.5, 0.5) * texel)));
+  vec3 centre = squeezed(uv);
+  float m = sqrt(bwLuma(centre));
+  float low = min(m, min(min(nw, ne), min(sw, se))), high = max(m, max(max(nw, ne), max(sw, se)));
+  if (high - low < 0.018) return vec4(texture2D(tLit, uv).rgb, 0.0); // even tone: nothing steps here
+  float edge = max(smoothstep(0.085, 0.190, high - low), smoothstep(0.018, 0.060, high - low) * outline(uv, texel)) * uSmoothEdges;
+  if (edge < 0.004) return vec4(texture2D(tLit, uv).rgb, 0.0);
+  vec2 along = vec2(-((nw + ne) - (sw + se)), (nw + sw) - (ne + se));
+  along /= min(abs(along.x), abs(along.y)) + max((nw + ne + sw + se) * 0.03, 0.008);
+  along = clamp(along, -9.0, 9.0) * texel;
+  vec3 near = 0.5 * (squeezed(uv - along / 7.5) + squeezed(uv + along / 7.5));
+  vec3 far = 0.5 * near + 0.25 * (squeezed(uv - along * 0.5) + squeezed(uv + along * 0.5));
+  float y = sqrt(bwLuma(far));
+  vec3 c = mix(centre, y < low || y > high ? near : far, edge);
+  return vec4(c / max(1.0 - bwLuma(c), 1e-4) / uExposure, edge);
+}
 void main() {
   vec3 hdr = texture2D(tLit, vUv).rgb;
   vec3 bloom = texture2D(tBloom, vUv).rgb / uBloomLevels;
@@ -322,7 +361,9 @@ void main() {
     + texture2D(tLit, vUv - vec2(0, d.y)).rgb);
   float y = max(0., bwLuma(hdr));
   float detail = (y - bwLuma(nearColor)) / (.035 + y + bwLuma(nearColor));
-  hdr *= 1.0 + uDetail * detail * (1.0 - smoothstep(.12, .55, abs(detail)));
+  float sharpen = uDetail;
+  if (uSmoothEdges > 0.0) { vec4 soft = smoothedEdge(vUv, d); hdr = soft.rgb; sharpen *= 1.0 - soft.a; }
+  hdr *= 1.0 + sharpen * detail * (1.0 - smoothstep(.12, .55, abs(detail)));
   // Warm halation is restricted to sources well above the local exposure.
   vec3 veil = mix(bloom, bloom * vec3(1.07, .97, .91), smoothstep(.35, 2.0, bwLuma(bloom)));
   hdr = mix(hdr, veil, uBloomStrength);
@@ -424,7 +465,7 @@ export class HdrPipeline {
   private readonly combine = passMaterial(COMBINE, {
     ...this.cameraUniforms, tScene: { value: null }, tAo: { value: null }, tVolume: { value: null },
     uAir: { value: new THREE.Color() }, uFalloff: { value: new THREE.Vector3() },
-    uVolumeSize: { value: new THREE.Vector2(1, 1) }, uAoStrength: { value: 0 }, uUseAo: { value: 0 }, uUseVolume: { value: 0 },
+    uVolumeSize: { value: new THREE.Vector2(1, 1) }, uAoStrength: { value: 0 }, uUseAo: { value: 0 }, uGlowHidesAo: { value: 0 }, uUseVolume: { value: 0 },
   });
   private readonly downsample = passMaterial(DOWNSAMPLE, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() }, uFirst: { value: 0 }, uThreshold: { value: 0 } });
   private readonly upsample = passMaterial(UPSAMPLE, { tSource: { value: null }, uTexel: { value: new THREE.Vector2() } }, { blending: THREE.AdditiveBlending, transparent: true });
@@ -432,7 +473,7 @@ export class HdrPipeline {
     uDetail: { value: .48 }, tLit: { value: null }, tBloom: { value: null }, uBloomStrength: { value: 0 }, uBloomLevels: { value: 1 },
     uExposure: { value: 1 }, uSaturation: { value: 1 }, uContrast: { value: 1 },
     uShadowTint: { value: new THREE.Vector3(1, 1, 1) }, uHighlightTint: { value: new THREE.Vector3(1, 1, 1) },
-    uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
+    uSmoothEdges: { value: 0 }, tDepth: this.cameraUniforms.tDepth, uVignette: { value: 0 }, uGrain: { value: 0 }, uTime: { value: 0 }, uResolution: { value: new THREE.Vector2(1, 1) },
   });
 
   /** Returns null when HDR targets are unavailable; callers keep direct rendering.
@@ -514,6 +555,21 @@ export class HdrPipeline {
       this.setSize(width, height, pixelRatio);
       if (this.renderer.domElement?.dataset) this.renderer.domElement.dataset.post = JSON.stringify(this.report);
     }
+    const passes = this.passes(scene, camera, time);
+    while (!passes.next().done); // all in one go
+  }
+
+  /** A first frame, small and unseen, in parts: afterwards nothing is left that could hold up a real one. The caller sets the size again. */
+  *warmUp(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): Generator<void, void> {
+    const { width, height, pixelRatio } = this.viewport;
+    this.setSize(96, Math.max(16, Math.round(96 * height / Math.max(1, width))), pixelRatio);
+    if (this.sceneTarget) yield* drawInParts(this.renderer, scene, camera, this.sceneTarget);
+    yield* this.passes(scene, camera, time);
+  }
+
+  /** One frame, pass by pass, for a caller that wants to pause between them. */
+  *passes(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): Generator<void, void> {
+    if (this.disposed || !this.sceneTarget) return;
     const renderer = this.renderer;
     const autoClear = renderer.autoClear;
     const autoReset = renderer.info.autoReset;
@@ -523,6 +579,8 @@ export class HdrPipeline {
       renderer.autoClear = true;
       renderer.setRenderTarget(this.sceneTarget);
       renderer.render(scene, camera);
+      yield;
+      if (this.disposed || !this.sceneTarget) return;
       renderer.autoClear = false;
       this.frame++;
       const s = this.settings;
@@ -540,6 +598,7 @@ export class HdrPipeline {
         this.aoBlur.uniforms.tAo.value = this.aoTarget.texture;
         this.aoBlur.uniforms.uTexel.value.set(1 / this.aoTarget.width, 1 / this.aoTarget.height);
         this.pass.render(renderer, this.aoBlur, this.aoBlurTarget);
+        yield;
       }
       if (this.volume && this.volumeTarget) {
         const material = this.volume.material;
@@ -565,6 +624,7 @@ export class HdrPipeline {
           blur.uStep.value.set(0, 1 / this.volumeTarget.height);
           this.pass.render(renderer, this.volumeBlur, this.volumeTarget);
         }
+        yield;
       }
       let lit = this.sceneTarget.texture;
       if (this.litTarget) {
@@ -573,11 +633,13 @@ export class HdrPipeline {
         u.tAo.value = this.aoBlurTarget?.texture ?? null;
         u.uUseAo.value = this.aoBlurTarget && s.aoStrength > 0 ? 1 : 0;
         u.uAoStrength.value = s.aoStrength;
+        u.uGlowHidesAo.value = s.glowHidesAo ? 1 : 0;
         u.tVolume.value = this.volumeTarget?.texture ?? null;
         u.uUseVolume.value = this.volumeTarget ? 1 : 0;
         if (this.volumeTarget) u.uVolumeSize.value.set(this.volumeTarget.width, this.volumeTarget.height);
         this.pass.render(renderer, this.combine, this.litTarget);
         lit = this.litTarget.texture;
+        yield;
       }
 
       // Bloom pyramid.
@@ -595,6 +657,8 @@ export class HdrPipeline {
         this.upsample.uniforms.uTexel.value.set(1 / lower.width, 1 / lower.height);
         this.pass.render(renderer, this.upsample, this.mips[index]);
       }
+      yield;
+      if (this.disposed || !this.sceneTarget) return;
 
       const u = this.composite.uniforms;
       u.tLit.value = lit;
@@ -607,6 +671,7 @@ export class HdrPipeline {
       u.uShadowTint.value.set(...s.shadowTint);
       u.uHighlightTint.value.set(...s.highlightTint);
       u.uVignette.value = s.vignette;
+      u.uSmoothEdges.value = s.smoothEdges ?? 0;
       u.uGrain.value = s.grain;
       u.uTime.value = time;
       u.uResolution.value.set(this.width, this.height);

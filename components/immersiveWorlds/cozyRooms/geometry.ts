@@ -12,10 +12,11 @@ import { fbm3, noise3, ridged3 } from '../shared/render/noise';
  * A dressed stone block of exact extents (w, h, d) centred on the origin:
  * rounded arrises, a slightly pillowed face, chisel relief and chipped edges.
  * `rough` 0 gives sawn ashlar, 1 gives rough rubble. `step` is the vertex
- * spacing: keep it small for stone, larger for smooth joinery.
+ * spacing: keep it small for stone, larger for smooth joinery; `along` is the
+ * spacing in depth, where a block is only seen by its flanks.
  */
-export function stoneBlock(w: number, h: number, d: number, seed: number, rough = 0.5, bevel = 0.025, outline = 0, step = 0.035) {
-  const base = new THREE.BoxGeometry(w, h, d, Math.max(2, Math.ceil(w / step)), Math.max(2, Math.ceil(h / step)), Math.max(2, Math.ceil(d / step)));
+export function stoneBlock(w: number, h: number, d: number, seed: number, rough = 0.5, bevel = 0.025, outline = 0, step = 0.035, along = step) {
+  const base = new THREE.BoxGeometry(w, h, d, Math.max(2, Math.ceil(w / step)), Math.max(2, Math.ceil(h / step)), Math.max(2, Math.ceil(d / along)));
   base.deleteAttribute('normal'); base.deleteAttribute('uv');
   const geometry = mergeVertices(base); base.dispose();
   const p = geometry.attributes.position as THREE.BufferAttribute;
@@ -188,4 +189,18 @@ export function batchStatic(root: THREE.Object3D, minimum = 2) {
     objects.forEach(object => { object.removeFromParent(); object.geometry.dispose(); });
     root.add(combined);
   });
+}
+
+/** Drops the triangles of a still, opaque mesh that turn their back to every one of the given points (world space). */
+export function keepFacing(mesh: THREE.Mesh, from: readonly THREE.Vector3[]) {
+  mesh.updateWorldMatrix(true, false);
+  const g = mesh.geometry, p = g.attributes.position, eyes = from.map(eye => mesh.worldToLocal(eye.clone()));
+  const count = g.index?.count ?? p.count, vertex = (i: number) => g.index ? g.index.getX(i) : i, kept: number[] = [];
+  const a = new THREE.Vector3(), b = new THREE.Vector3(), c = new THREE.Vector3(), n = new THREE.Vector3(), to = new THREE.Vector3();
+  for (let i = 0; i < count; i += 3) {
+    a.fromBufferAttribute(p, vertex(i)); b.fromBufferAttribute(p, vertex(i + 1)); c.fromBufferAttribute(p, vertex(i + 2));
+    n.subVectors(b, a).cross(to.subVectors(c, a)).normalize();
+    if (eyes.some(eye => n.dot(to.subVectors(eye, a).normalize()) > -0.02)) kept.push(vertex(i), vertex(i + 1), vertex(i + 2));
+  }
+  g.setIndex(kept);
 }

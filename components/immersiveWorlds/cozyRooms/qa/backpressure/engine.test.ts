@@ -337,6 +337,28 @@ describe('CozyEngine one-batch completion backpressure (protocol doubles only)',
     expect(callbacks.size).toBe(0);
   });
 
+  it('works through a world handed over in parts, pausing between them, and stops when given up meanwhile',async()=>{
+    const build=(giveUp:boolean)=>{
+      const parts=makeWorld(),canvas=new CanvasDouble(),onLost=vi.fn(),steps:string[]=[];
+      let engine!:CozyEngine;
+      const factory=function*(){steps.push('floor');yield;steps.push('walls');if(giveUp)engine.dispose();yield;steps.push('fire');return parts.world;};
+      engine=new CozyEngine(canvas as unknown as HTMLCanvasElement,factory,onLost);engines.push(engine);
+      const {gl}=renderers.items.at(-1)!;
+      gl.fenceSync.mockImplementation(()=>({batch:{id:0,complete:true},status:gl.ALREADY_SIGNALED,deleted:false}));
+      engine.setSize(960,700,1);return {...parts,engine,steps,onLost,gl};
+    };
+    const whole=build(false),ready=whole.engine.init();
+    expect(whole.steps).toEqual(['floor']); // the page has its turn before the next part
+    await vi.runAllTimersAsync();await ready;
+    expect(whole.steps).toEqual(['floor','walls','fire']);expect(whole.update).toHaveBeenCalledTimes(1);
+    expect(whole.gl.fenceSync).toHaveBeenCalledTimes(2);expect(whole.gl.deleteSync).toHaveBeenCalledTimes(2);
+
+    const left=build(true),given=left.engine.init();
+    await vi.runAllTimersAsync();await given;
+    expect(left.steps).toEqual(['floor','walls']);expect(left.update).not.toHaveBeenCalled();
+    expect(left.onLost).not.toHaveBeenCalled();expect(left.gl.deleteSync).toHaveBeenCalledTimes(left.gl.fenceSync.mock.calls.length);
+  });
+
   it('handles a context-loss callback even while a stopped outstanding batch has no pending request',async()=>{
     const f=await fixture();f.engine.renderFrame(0);f.engine.stop();
     const updates=f.update.mock.calls.length;f.gl.lost=true;

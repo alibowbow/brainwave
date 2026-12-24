@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { GLSL_NOISE } from '../shared/render/glsl';
 import { VOLUME_PRELUDE, type VolumeEffect } from '../shared/render/hdrPipeline';
 import { FULLSCREEN_VERTEX } from '../shared/render/targets';
+import { compileInParts, drawInParts } from '../shared/render/warmUp';
 
 /*
  * Light transport helpers for the cozy rooms:
@@ -14,15 +15,59 @@ import { FULLSCREEN_VERTEX } from '../shared/render/targets';
  */
 
 /** Captures the room's own radiance into a PMREM and uses it as the environment. */
-export function captureRoomProbe(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, intensity: number, options: { size?: number; sigma?: number; far?: number; hide?: THREE.Object3D[]; /** Draw the capture with the very programs the room uses afterwards, so none is compiled twice. */ primed?: boolean } = {}) {
+export function captureRoomProbe(renderer: THREE.WebGLRenderer, scene: THREE.Scene, position: THREE.Vector3, intensity: number, options: ProbeOptions = {}) {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  const blank = options.primed ? pmrem.fromScene(new THREE.Scene(), 0, 0.05, 60, { size: options.size ?? 128 }) : null;
-  if (blank) { scene.environment = blank.texture; scene.environmentIntensity = 0; }
+  const target = capture(pmrem, scene, position, intensity, options);
+  pmrem.dispose();
+  return target;
+}
+
+/**
+ * The same capture for a room with many materials, in parts. Whatever the room is drawn with is made
+ * ready first, a little at a time, and by the very programs that draw it afterwards: none is compiled twice.
+ * `plain` is for a room drawn straight to the canvas, whose programs differ from the capture's anyway:
+ * simple stand-ins of the same colours are captured then, and half the work is saved.
+ */
+export function* captureRoomProbeInParts(renderer: THREE.WebGLRenderer, scene: THREE.Scene, camera: THREE.Camera, position: THREE.Vector3, intensity: number, options: ProbeOptions = {}): Generator<void, THREE.WebGLRenderTarget> {
+  const pmrem = new THREE.PMREMGenerator(renderer);
+  const blank = capture(pmrem, new THREE.Scene(), position, 0, options);
+  const small = new THREE.WebGLRenderTarget(4, 4, { type: THREE.HalfFloatType });
+  const restore = options.plain ? standIn(scene) : null;
+  try {
+    scene.environment = blank.texture; scene.environmentIntensity = 0;
+    yield;
+    yield* compileInParts(renderer, scene, camera, small);
+    // Seen from far below nothing is in view: this draws the shadows alone, for the bodies to be made ready with them.
+    const away = new THREE.PerspectiveCamera(10, 1, 0.1, 1); away.position.y = -1000; away.updateMatrixWorld();
+    renderer.setRenderTarget(small); renderer.render(scene, away); renderer.setRenderTarget(null);
+    yield;
+    yield* drawInParts(renderer, scene, camera, small);
+    const target = capture(pmrem, scene, position, intensity, options);
+    yield;
+    return target;
+  } finally { restore?.(); pmrem.dispose(); blank.dispose(); small.dispose(); }
+}
+
+interface ProbeOptions { size?: number; sigma?: number; far?: number; hide?: THREE.Object3D[]; plain?: boolean }
+
+/** Dresses every lit body in a plain material of its colour; the returned function gives them their own back. */
+function standIn(scene: THREE.Scene) {
+  const own = new Map<THREE.Mesh, THREE.Material | THREE.Material[]>(), plain = new Map<THREE.Material, THREE.Material>();
+  scene.traverse(object => {
+    const mesh = object as THREE.Mesh, material = [mesh.material].flat()[0] as THREE.MeshStandardMaterial | undefined;
+    if (!material?.isMeshStandardMaterial) return;
+    const { color, map, emissive, emissiveIntensity, side, transparent, opacity, vertexColors, alphaTest } = material;
+    if (!plain.has(material)) plain.set(material, new THREE.MeshLambertMaterial({ color, map, emissive, emissiveIntensity, side, transparent, opacity, vertexColors, alphaTest }));
+    own.set(mesh, mesh.material); mesh.material = plain.get(material)!;
+  });
+  return () => { own.forEach((material, mesh) => { mesh.material = material; }); plain.forEach(material => material.dispose()); };
+}
+
+function capture(pmrem: THREE.PMREMGenerator, scene: THREE.Scene, position: THREE.Vector3, intensity: number, options: ProbeOptions) {
   const hidden = (options.hide ?? []).filter(object => object.visible);
   hidden.forEach(object => { object.visible = false; });
   const target = pmrem.fromScene(scene, options.sigma ?? 0.035, 0.05, options.far ?? 60, { size: options.size ?? 128, position });
   hidden.forEach(object => { object.visible = true; });
-  pmrem.dispose(); blank?.dispose();
   scene.environment = target.texture;
   scene.environmentIntensity = intensity;
   return target;

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { FrameBudget, renderPlan } from './frameBudget';
 import { GLSL_COLOR, GLSL_DEPTH } from './glsl';
 import { bloomChain, createTarget, disposeTarget, FullscreenPass, msaaSamples, passMaterial, renderScale } from './targets';
+import { drawInParts } from './warmUp';
 
 /*
  * Shared HDR image pipeline for the immersive worlds. Scenes render linear
@@ -554,6 +555,21 @@ export class HdrPipeline {
       this.setSize(width, height, pixelRatio);
       if (this.renderer.domElement?.dataset) this.renderer.domElement.dataset.post = JSON.stringify(this.report);
     }
+    const passes = this.passes(scene, camera, time);
+    while (!passes.next().done); // all in one go
+  }
+
+  /** A first frame, small and unseen, in parts: afterwards nothing is left that could hold up a real one. The caller sets the size again. */
+  *warmUp(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): Generator<void, void> {
+    const { width, height, pixelRatio } = this.viewport;
+    this.setSize(96, Math.max(16, Math.round(96 * height / Math.max(1, width))), pixelRatio);
+    if (this.sceneTarget) yield* drawInParts(this.renderer, scene, camera, this.sceneTarget);
+    yield* this.passes(scene, camera, time);
+  }
+
+  /** One frame, pass by pass, for a caller that wants to pause between them. */
+  *passes(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): Generator<void, void> {
+    if (this.disposed || !this.sceneTarget) return;
     const renderer = this.renderer;
     const autoClear = renderer.autoClear;
     const autoReset = renderer.info.autoReset;
@@ -563,6 +579,8 @@ export class HdrPipeline {
       renderer.autoClear = true;
       renderer.setRenderTarget(this.sceneTarget);
       renderer.render(scene, camera);
+      yield;
+      if (this.disposed || !this.sceneTarget) return;
       renderer.autoClear = false;
       this.frame++;
       const s = this.settings;
@@ -580,6 +598,7 @@ export class HdrPipeline {
         this.aoBlur.uniforms.tAo.value = this.aoTarget.texture;
         this.aoBlur.uniforms.uTexel.value.set(1 / this.aoTarget.width, 1 / this.aoTarget.height);
         this.pass.render(renderer, this.aoBlur, this.aoBlurTarget);
+        yield;
       }
       if (this.volume && this.volumeTarget) {
         const material = this.volume.material;
@@ -605,6 +624,7 @@ export class HdrPipeline {
           blur.uStep.value.set(0, 1 / this.volumeTarget.height);
           this.pass.render(renderer, this.volumeBlur, this.volumeTarget);
         }
+        yield;
       }
       let lit = this.sceneTarget.texture;
       if (this.litTarget) {
@@ -619,6 +639,7 @@ export class HdrPipeline {
         if (this.volumeTarget) u.uVolumeSize.value.set(this.volumeTarget.width, this.volumeTarget.height);
         this.pass.render(renderer, this.combine, this.litTarget);
         lit = this.litTarget.texture;
+        yield;
       }
 
       // Bloom pyramid.
@@ -636,6 +657,8 @@ export class HdrPipeline {
         this.upsample.uniforms.uTexel.value.set(1 / lower.width, 1 / lower.height);
         this.pass.render(renderer, this.upsample, this.mips[index]);
       }
+      yield;
+      if (this.disposed || !this.sceneTarget) return;
 
       const u = this.composite.uniforms;
       u.tLit.value = lit;

@@ -14,6 +14,8 @@ export interface CozyWorldProps {
   static3D?: boolean;
   className?: string;
 }
+/** Work that may be handed over in parts: at every yield the page and the GPU get to breathe. */
+export type InParts<T> = T | Generator<void, T>;
 export interface WorldBuild {
   scene: THREE.Scene;
   camera: THREE.PerspectiveCamera;
@@ -29,10 +31,13 @@ export interface WorldBuild {
   post?: Partial<PostSettings>;
   /** Optional participating medium (dust in window light, hearth haze). Owned by the pipeline once created. */
   createVolume?(): VolumeEffect;
-  /** GPU-dependent setup (radiance probes) that needs the live renderer; runs once after the world exists. */
-  prepare?(renderer: THREE.WebGLRenderer): void;
+  /** GPU-dependent setup (radiance probes) that needs the live renderer; runs once after the world exists.
+   * Given in parts, the first picture is worked out in parts too. */
+  prepare?(renderer: THREE.WebGLRenderer): InParts<void>;
   /** Told whether the HDR pipeline runs, so a world can keep simpler fallbacks for the direct path. */
   setPostActive?(active: boolean): void;
+  /** Share of the resolution drawn on the direct path, which mostly a processor alone has to draw. Default 1. */
+  directScale?: number;
   /**
    * Light worked out once for a view of `width` by `height` rendered pixels.
    * Each call does a little and returns true when nothing is left. The first
@@ -41,4 +46,4 @@ export interface WorldBuild {
    */
   settle?(renderer: THREE.WebGLRenderer, width: number, height: number): boolean;
 }
-export type WorldFactory = () => WorldBuild;
+export type WorldFactory = () => InParts<WorldBuild>;

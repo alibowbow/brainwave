@@ -30,8 +30,6 @@ These are unedited real browser PNGs, not posters or generated images.
 
 | View | Original | Final |
 | --- | --- | --- |
-| Hearth desktop | [Before](../evidence/relax-desktop.png) | [After](evidence/final/relax-desktop.png) |
-| Hearth portrait | [Before](../evidence/relax-portrait.png) | [After](evidence/final/relax-portrait.png) |
 | Terrace desktop | [Before](../evidence/power_nap-desktop.png) | [After](evidence/final/power_nap-desktop.png) |
 | Terrace portrait | [Before](../evidence/power_nap-portrait.png) | [After](evidence/final/power_nap-portrait.png) |
 | Terrace Fold-inner viewport | [Before](../evidence/power_nap-fold-inner-viewport.png) | [After](evidence/final/power_nap-fold-inner-viewport.png) |

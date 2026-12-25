@@ -11,7 +11,7 @@ Evidence date: 2026-10-04. Tested implementation: `30851e8667c822bf7f400974f469d
 
 | World | Desktop 1280×850 | Portrait 412×915 | Additional viewport |
 | --- | --- | --- | --- |
-| 불멍 힐링 | [PNG](evidence/relax-desktop.png) | [PNG](evidence/relax-portrait.png) | [Visible chrome, 960×700](evidence/relax-chrome-visible.png) |
+| 불멍 힐링 | — | — | 옛 방의 사진은 지웠습니다. 지금 모습은 `public/immersive-worlds/hearth/` |
 | 수면 준비 | [PNG](evidence/sleep_prep-desktop.png) | [PNG](evidence/sleep_prep-portrait.png) | — |
 | 파워 냅 | [PNG](evidence/power_nap-desktop.png) | [PNG](evidence/power_nap-portrait.png) | [Fold-inner viewport, 673×841](evidence/power_nap-fold-inner-viewport.png) |
 | 겨울 산장 | [PNG](evidence/nature-winter_lodge-desktop.png) | [PNG](evidence/nature-winter_lodge-portrait.png) | [Landscape viewport, 915×412](evidence/nature-winter_lodge-landscape-viewport.png) |

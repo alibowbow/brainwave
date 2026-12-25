@@ -90,7 +90,8 @@ async function sceneControlInput(page, name, { record = () => {}, action, waitFo
         break;
       }
       if (i < 45) {
-        await bounded(() => page.keyboard.press('Tab'), remaining(), 'Native Tab acknowledgement');
+        // Down and up are both sent at once, in order, so that a slow page answers them in one frame instead of two.
+        await bounded(() => Promise.all([page.keyboard.down('Tab'), page.keyboard.up('Tab')]), remaining(), 'Native Tab acknowledgement');
         remaining();
       }
     }

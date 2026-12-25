@@ -120,7 +120,7 @@ const createPage = async (surface) => {
   await context.addInitScript(installNativeStartupAudioProbe);
   await context.addInitScript(installColdInputProbe);
   const page = await context.newPage();
-  provenance.attach(page, surface);
+  await provenance.attach(page, surface);
   currentPage = page;
   page.setDefaultTimeout(120_000);
   coldObservers.set(page, await createColdObserver(page, async observation => {

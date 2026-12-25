@@ -77,8 +77,8 @@ const check = async (name, run) => {
   return evidence;
 };
 
-const watch = (page, surface) => {
-  provenance.attach(page, surface);
+const watch = async (page, surface) => {
+  await provenance.attach(page, surface);
   page.setDefaultTimeout(120_000);
   page.on('pageerror', (error) => report.errors.push({ surface, kind: 'runtime', message: error.message }));
   page.on('console', (message) => {
@@ -284,7 +284,7 @@ try {
   const harnessContext = await browser.newContext({ viewport: { width: viewports[0].width, height: viewports[0].height }, serviceWorkers: 'block' });
   const harness = await harnessContext.newPage();
   currentPage = harness;
-  watch(harness, 'standalone harness');
+  await watch(harness, 'standalone harness');
   await check('standalone harness initializes the real forest and advances frames', async () => {
     await harness.goto(HARNESS);
     await ready(harness);
@@ -355,7 +355,7 @@ try {
   const appContext = await browser.newContext({ viewport: { width: viewports[0].width, height: viewports[0].height }, serviceWorkers: 'block' });
   const app = await appContext.newPage();
   currentPage = app;
-  watch(app, 'application');
+  await watch(app, 'application');
   await check('morning-forest application link loads the pilot and starts with policy-safe playback', async () => {
     await app.goto(`${BASE}#/play/amb/morning_forest`);
     await app.waitForSelector('h1:has-text("아침 숲")');

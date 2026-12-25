@@ -6,8 +6,8 @@ import { createHearthRoom, viewOf } from './hearthRoom';
 import { FLAMES, SEATS, TURN, seatFor, type SeatName } from './hearthSeats';
 
 const seats = Object.keys(SEATS) as SeatName[], layers = ['great', 'lick'] as const;
-const pictures = ['room', 'parts', 'great', 'great-moves', 'lick', 'lick-moves'];
-const file = (seat: string, picture: string) => new URL(`../../../public/immersive-worlds/hearth/v1/${seat}-${picture}.webp`, import.meta.url);
+const first = ['room', 'parts', 'great-first', 'lick-first'], later = ['great', 'great-moves', 'lick', 'lick-moves'], pictures = [...first, ...later];
+const file = (seat: string, picture: string) => new URL(`../../../public/immersive-worlds/hearth/v2/${seat}-${picture}.webp`, import.meta.url);
 const settled = () => new Promise(resolve => setTimeout(resolve, 0));
 
 /** Just enough of a renderer for pictures to be handed over. */
@@ -22,13 +22,12 @@ afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 describe('the pictures of the hearth room', () => {
   it.each(seats)('%s: every file is there, light enough to fetch and small enough for any GPU', seat => {
-    let bytes = 0;
-    for (const picture of pictures) { expect(existsSync(file(seat, picture)), picture).toBe(true); bytes += statSync(file(seat, picture)).size; }
-    expect(bytes).toBeLessThan(3_000_000);
+    const weigh = (names: string[]) => names.reduce((sum, picture) => { expect(existsSync(file(seat, picture)), picture).toBe(true); return sum + statSync(file(seat, picture)).size; }, 0);
+    expect(weigh(first)).toBeLessThan(1_600_000); expect(weigh(pictures)).toBeLessThan(2_400_000);
     expect(2 * SEATS[seat].x * SEATS[seat].density).toBeLessThanOrEqual(4096);
     for (const layer of layers) {
       const { tile, columns, rows, frames, seconds, rect } = film[seat][layer];
-      expect(tile[0] * columns).toBeLessThanOrEqual(4096); expect(tile[1] * rows * 2).toBeLessThanOrEqual(4096);
+      expect(tile[0] * columns).toBeLessThanOrEqual(4096); expect(tile[1] * rows).toBeLessThanOrEqual(4096);
       expect(columns * rows).toBeGreaterThanOrEqual(frames);
       expect({ frames, seconds }).toEqual({ frames: FLAMES[layer].frames, seconds: FLAMES[layer].seconds });
       expect(rect[0]).toBeGreaterThan(-SEATS[seat].x); expect(rect[2]).toBeLessThan(SEATS[seat].x); expect(rect[1]).toBeGreaterThan(-SEATS[seat].y); expect(rect[3]).toBeLessThan(SEATS[seat].y);
@@ -67,27 +66,41 @@ describe('the hearth room in the app', () => {
   it('answers a touch on the logs and calms down again', () => {
     const world = createHearthRoom(); world.resize(1.7);
     expect(world.interact('nothing')).toBeNull(); expect(world.interact('log')).toEqual({ type: 'ember', intensity: 0.2 });
-    const fire = world.scene.getObjectByName('cozy-fire-flames') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, { uResponse, uGreat, uLick } = fire.material.uniforms;
-    world.update(1, 0.1); expect(uResponse.value).toBeGreaterThan(0.9);
-    for (let t = 1; t < 40; t += 0.25) {
-      world.update(t, 0.25);
-      for (const [sheet, layer] of [[uGreat.value, 'great'], [uLick.value, 'lick']] as const) { expect(sheet.frame).toBeGreaterThanOrEqual(0); expect(sheet.frame).toBeLessThan(FLAMES[layer].frames); }
-    }
+    const fire = world.scene.getObjectByName('cozy-fire-flames') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>, { uResponse, uLively } = fire.material.uniforms;
+    world.update(1, 0.1); expect(uResponse.value).toBeGreaterThan(0.9); const roused = uLively.value;
+    for (let t = 1; t < 40; t += 0.25) { world.update(t, 0.25); expect(uLively.value).toBeGreaterThan(0.85); expect(uLively.value).toBeLessThan(1.2); }
+    world.update(1, 0.1); expect(uLively.value).toBeLessThan(roused);
     expect(uResponse.value).toBe(0);
     // The logs are where the eye finds them: a ray through the middle of the fire meets them.
     world.scene.updateMatrixWorld(true); const [x0, y0, x1] = film.wide.lick.rect, ray = new THREE.Raycaster(new THREE.Vector3(), new THREE.Vector3((x0 + x1) / 2, y0 + 0.05, -1).normalize());
     expect(ray.intersectObjects(world.scene.children, true)[0]?.object.userData.cozyAction).toBe('log'); world.dispose!();
   });
 
-  it('fetches only the seat it needs, one upload at a time, and changes seats when the phone is turned', async () => {
+  it('shows the room before the moving fire is fetched, one upload at a time, and changes seats when the phone is turned', async () => {
     const close = online(good), world = createHearthRoom(), gpu = renderer(); world.resize(0.5);
     expect(world.settle!(gpu, 10, 10)).toBe(false); await settled(); await settled();
-    expect(vi.mocked(fetch).mock.calls.map(([url]) => String(url).split('/').pop())).toEqual(pictures.map(picture => `narrow-${picture}.webp`));
+    const asked = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url).split('/').pop()), names = (seat: string, list: string[]) => list.map(picture => `${seat}-${picture}.webp`);
+    const sheet = () => (world.scene.getObjectByName('cozy-fire-flames') as THREE.Mesh<THREE.BufferGeometry, THREE.ShaderMaterial>).material.uniforms.uGreat.value;
+    expect(asked()).toEqual(names('narrow', first));
     let steps = 0; while (!world.settle!(gpu, 10, 10)) { steps++; expect(vi.mocked(gpu.initTexture).mock.calls.length).toBeLessThanOrEqual(steps); }
-    expect(vi.mocked(gpu.initTexture)).toHaveBeenCalledTimes(6); expect(close).toHaveBeenCalledTimes(6);
+    // The room is on the screen with one still moment of its fire; only now is the rest asked for.
+    expect(vi.mocked(gpu.initTexture)).toHaveBeenCalledTimes(4); expect(asked()).toEqual(names('narrow', pictures)); expect(sheet().grid.z).toBe(1);
+    world.update(20, 0.1); expect(sheet().frame).toBe(0); await settled(); await settled();
+    for (let i = 5; i <= 8; i++) { expect(world.settle!(gpu, 10, 10)).toBe(true); expect(vi.mocked(gpu.initTexture)).toHaveBeenCalledTimes(i); }
+    expect(close).toHaveBeenCalledTimes(8); expect(sheet().grid.z).toBe(FLAMES.great.frames);
+    // The loop sets out from that same moment.
+    world.update(20, 0); expect(Math.min(sheet().frame, FLAMES.great.frames - sheet().frame)).toBeLessThan(0.001); world.update(20.5, 0.5); expect(sheet().frame).toBeGreaterThan(1);
     world.resize(2); expect(world.settle!(gpu, 10, 10)).toBe(false); await settled(); await settled();
-    for (let i = 0; i < 5; i++) expect(world.settle!(gpu, 10, 10)).toBe(false);
-    expect(world.settle!(gpu, 10, 10)).toBe(true); expect(vi.mocked(fetch)).toHaveBeenCalledTimes(12); world.dispose!();
+    for (let i = 0; i < 3; i++) expect(world.settle!(gpu, 10, 10)).toBe(false);
+    expect(world.settle!(gpu, 10, 10)).toBe(true); expect(asked().slice(8)).toEqual(names('wide', pictures)); world.dispose!();
+  });
+
+  it('keeps the still fire when the moving one cannot be fetched', async () => {
+    vi.useFakeTimers(); const world = createHearthRoom(), gpu = renderer(); world.resize(0.5);
+    online(good); vi.mocked(fetch).mockImplementation((async (url: string) => { if (/-(great|lick)(-moves)?\.webp/.test(url)) throw new Error('offline'); return good(); }) as never);
+    world.settle!(gpu, 10, 10); await vi.advanceTimersByTimeAsync(10); while (!world.settle!(gpu, 10, 10));
+    await vi.advanceTimersByTimeAsync(3000); for (let i = 0; i < 6; i++) expect(world.settle!(gpu, 10, 10)).toBe(true);
+    expect(vi.mocked(gpu.initTexture)).toHaveBeenCalledTimes(4); world.dispose!();
   });
 
   it('reports a room that cannot be fetched, but keeps the one it has', async () => {

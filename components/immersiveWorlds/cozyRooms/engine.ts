@@ -99,7 +99,7 @@ export class CozyEngine implements LiveSceneEngine {
       try{
         this.gl.flush();
         for(const started=performance.now();;){
-          await new Promise(resolve=>setTimeout(resolve,0));
+          await new Promise(resolve=>setTimeout(resolve,this.factory.flat?12:0)); // a flat world mostly waits for the network here
           if(this.dead||this.failure)return;
           const status=this.gl.clientWaitSync(sync,0,0);
           if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED)break;

@@ -20,15 +20,21 @@ pip install numpy pillow opencv-python-headless
 python3 scripts/bake-hearth.py $OUT
 ```
 
-About ten minutes a seat without a GPU. The result is `public/immersive-worlds/hearth/v1/*.webp` and
+About ten minutes a seat without a GPU. The result is `public/immersive-worlds/hearth/v2/*.webp` and
 `../hearthFilm.json`. Installed apps keep these files for good, so give the folder a new version
-(`v2`, in `bake-hearth.py` and `hearthRoom.ts`) whenever pictures that were already released change.
+(`v3`, in `bake-hearth.py` and `hearthRoom.ts`) whenever pictures that were already released change.
+
+The pictures come out finished: `bake-hearth.py` holds the same colour grading as
+`shared/render/grade.ts` with `hearthLook.ts`, so a change there has to be made in both.
 
 What each file holds, per seat (`narrow` phones, `square`, `wide`):
 
 | file | content |
 | --- | --- |
-| `room` | the still room in linear light, packed as `(x / (x + 0.45)) ^ (1 / 2.2)`, glow included |
+| `room` | the still room as it appears on the screen, glow and vignette included |
 | `parts` | three grey pictures, one under the other: share of the light that comes from the fire, share that comes from the embers, where window glass is seen |
-| `great`, `lick` | a closed loop of the flames behind and in front of the logs: light above, cover below |
+| `great-first`, `lick-first` | one still moment of the flames behind and in front of the logs |
+| `great`, `lick` | a closed loop of them, starting from that moment: what the fire adds to the room; the brightest channel is also how much of the room it hides |
 | `*-moves` | how every frame moves into the next, so that ten pictures a second become sixty |
+
+The app fetches the first four and shows the room at once; the loops follow while it is already on the screen.

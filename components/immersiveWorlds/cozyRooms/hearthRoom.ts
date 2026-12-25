@@ -1,34 +1,29 @@
 import * as THREE from 'three';
 import { createNoiseVolume } from '../shared/render/fireFlame';
-import { GLSL_COLOR } from '../shared/render/glsl';
-import { GLSL_GRADE } from '../shared/render/grade';
 import { lights } from '../shared/render/lanterns';
 import { seeded } from '../shared/render/noise';
 import type { WorldBuild } from './contracts';
 import { fireFlicker } from './fireDetail';
 import { createCandleFlame, createSparks, createSteam } from './hearthDecor';
 import film from './hearthFilm.json';
-import { HEARTH_LOOK } from './hearthLook';
 import { TURN, seatFor, type FlameLayer, type SeatName } from './hearthSeats';
 
 /*
  * 불멍 힐링 as the app shows it. The room never moves and the viewer never leaves the seat, so all of
  * it but the fire was drawn ahead of time (scripts/bake-hearth.mjs), with far more care than a phone
- * has time for in every frame. Here one picture is laid out in front of the eye in linear light, and
- * only what lives is worked out: the flames, their light on the room, the embers' breath, sparks,
- * candles, steam and snow. A pixel costs a few texture reads, so it runs at the screen's own resolution.
+ * has time for in every frame, down to the last colour. Here one picture is laid out in front of the
+ * eye, and only what lives is worked out: the flames, their light on the room, the embers' breath,
+ * sparks, candles, steam and snow. A pixel of the room costs two texture reads and a multiplication.
  *
  * Everything hangs in front of the camera in the seat's own axes; one unit ahead of the eye the
  * picture spans ±x, ±y of the film. Turning the head turns the camera, and the picture stays exact.
  */
 
-const HOME = `${import.meta.env.BASE_URL}immersive-worlds/hearth/v1/`;
+const HOME = `${import.meta.env.BASE_URL}immersive-worlds/hearth/v2/`;
 type Seat = (typeof film)[SeatName];
-type Loop = Seat[FlameLayer];
 
-// Must match `pack` in scripts/bake-hearth.py. The pictures are read from their top left corner.
+// The pictures are read from their top left corner. `parts` holds three grey ones, one under the other.
 const GLSL_FILM = /* glsl */ `
-vec3 unpack(vec3 c) { c = pow(c, vec3(2.2)); return 0.45 * c / (1.004 - c); }
 float part(sampler2D parts, vec2 uv, float which) { return textureLod(parts, vec2(uv.x, (clamp(uv.y, 0.002, 0.998) + which) / 3.0), 0.0).r; }
 `;
 
@@ -38,56 +33,48 @@ void main() { vAt = position.xy; gl_Position = projectionMatrix * modelViewMatri
 `;
 
 const ROOM = /* glsl */ `
-${GLSL_COLOR}
-${GLSL_GRADE}
 ${GLSL_FILM}
 varying vec2 vAt;
 uniform sampler2D tRoom, tParts;
 uniform vec2 uSpan;
-uniform float uFlicker, uHeat;
-/** The still room, in the light the fire gives at this moment. */
-vec3 still(vec2 at) {
-  vec2 uv = vec2(0.5, 0.5) + vec2(0.5, -0.5) * at / uSpan;
-  vec3 c = unpack(texture2D(tRoom, uv, -0.6).rgb);
-  c *= 1.0 + part(tParts, uv, 0.0) * (uFlicker - 1.0);
-#ifdef FIRE
-  // Embers brighten and dim a handful at a time.
-  vec2 p = at * 58.0;
-  float wander = sin(p.x * 1.3 + uTime * 0.41 + 1.7 * sin(p.y * 1.1 - uTime * 0.23)) * sin(p.y * 1.7 - uTime * 0.33 + 1.3 * sin(p.x * 0.9 + uTime * 0.19));
-  c *= max(1.0 + 8.0 * part(tParts, uv, 1.0) * (uHeat + 0.050 * wander), 0.2);
-#endif
-  return c;
-}
+uniform float uGlow;
+/** The still room, a little brighter or darker where the fire lights it. */
+vec3 still(vec2 uv) { return texture2D(tRoom, uv, -0.6).rgb * (1.0 + uGlow * part(tParts, uv, 0.0)); }
 #ifdef FIRE
 struct Sheet { vec4 rect; vec4 grid; vec2 tile; float frame; };
 uniform sampler2D tGreat, tGreatMoves, tLick, tLickMoves;
 uniform Sheet uGreat, uLick;
-uniform float uResponse;
-/** Fire between two frames of its loop: each is carried along the way the flames move, then they are blended. rgb: light, a: how much it hides. */
-vec4 burning(sampler2D frames, sampler2D moves, Sheet s, vec2 at) {
+uniform float uTime, uHeat, uResponse, uLively;
+/** Fire between two frames of its loop: each is carried along the way the flames move, then they are blended. The brightest channel is also how much of the room it hides. */
+vec3 burning(sampler2D frames, sampler2D moves, Sheet s, vec2 at) {
   vec2 p = (at - s.rect.xy) / (s.rect.zw - s.rect.xy); p.y = 1.0 - p.y;
-  if (min(p.x, p.y) < 0.0 || max(p.x, p.y) > 1.0) return vec4(0.0);
+  if (min(p.x, p.y) < 0.0 || max(p.x, p.y) > 1.0) return vec3(0.0);
   float first = floor(s.frame), k = s.frame - first, second = first + 1.0 < s.grid.z ? first + 1.0 : 0.0;
   vec2 a = vec2(mod(first, s.grid.x), floor(first / s.grid.x)), b = vec2(mod(second, s.grid.x), floor(second / s.grid.x));
   vec2 edge = 0.5 / s.tile, coarse = min(edge * 8.0, 0.25);
   vec2 move = (textureLod(moves, (a + clamp(p, coarse, 1.0 - coarse)) / s.grid.xy, 0.0).rg * 255.0 - 128.0) / 5.0 / s.tile;
-  vec4 c = mix(textureLod(frames, (a + clamp(p - k * move, edge, 1.0 - edge)) / s.grid.xy, 0.0),
-    textureLod(frames, (b + clamp(p + (1.0 - k) * move, edge, 1.0 - edge)) / s.grid.xy, 0.0), k);
-  return vec4(unpack(c.rgb), c.a);
+  return mix(textureLod(frames, (a + clamp(p - k * move, edge, 1.0 - edge)) / s.grid.xy, 0.0).rgb,
+    textureLod(frames, (b + clamp(p + (1.0 - k) * move, edge, 1.0 - edge)) / s.grid.xy, 0.0).rgb, k);
 }
+vec3 over(vec3 c, vec3 fire) { return c * (1.0 - min(max(fire.r, max(fire.g, fire.b)), 1.0)) + fire; }
 #endif
 void main() {
-  vec3 c = still(vAt);
+  vec2 uv = vec2(0.5) + vec2(0.5, -0.5) * vAt / uSpan;
+  vec3 c = still(uv);
 #ifdef FIRE
+  // Embers brighten and dim a handful at a time.
+  vec2 q = vAt * 58.0;
+  float wander = sin(q.x * 1.3 + uTime * 0.41 + 1.7 * sin(q.y * 1.1 - uTime * 0.23)) * sin(q.y * 1.7 - uTime * 0.33 + 1.3 * sin(q.x * 0.9 + uTime * 0.19));
+  c *= max(1.0 + 4.4 * part(tParts, uv, 1.0) * (uHeat + 0.050 * wander), 0.4);
   // A stirred fire stretches from its roots, and the air bends it a little, never twice the same way.
   vec2 at = vAt; float up = max(at.y - uGreat.rect.y - 0.055, 0.0);
   at.y -= up * 0.09 * uResponse; at.x += up * (0.020 * sin(uTime * 0.31) + 0.016 * sin(uTime * 0.83 + at.y * 21.0));
-  vec4 great = burning(tGreat, tGreatMoves, uGreat, at), lick = burning(tLick, tLickMoves, uLick, vAt);
-  float lively = 1.0 + 0.8 * (uFlicker - 1.0) + 0.16 * uResponse;
-  c = c * (1.0 - great.a) + great.rgb * lively;
-  c = c * (1.0 - lick.a) + lick.rgb * lively;
+  c = over(c, burning(tGreat, tGreatMoves, uGreat, at) * uLively);
+  c = over(c, burning(tLick, tLickMoves, uLick, vAt) * uLively);
 #endif
-  gl_FragColor = vec4(graded(c, gl_FragCoord.xy / uResolution), 1.0);
+  // Half a step of noise, so that dim walls never show bands.
+  c += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0;
+  gl_FragColor = vec4(c, 1.0);
 }
 `;
 
@@ -127,25 +114,16 @@ const TWINKLE = {
     void main() { float r = length(gl_PointCoord - 0.5) * 2.0; gl_FragColor = vec4(vec3(1.0, 0.66, 0.30) * vGlow * (exp(-r * r * 9.0) + 0.35 * exp(-r * 3.0)) * smoothstep(1.0, 0.6, r), 1.0); }`,
 };
 
-/** Joins the two halves of a sheet of flames, light above and cover below, into one texture. */
-function joinSheet(renderer: THREE.WebGLRenderer, source: THREE.Texture) {
-  const { width, height } = source.image as { width: number; height: number };
-  const target = new THREE.WebGLRenderTarget(width, height / 2, { depthBuffer: false, generateMipmaps: false });
-  const material = new THREE.ShaderMaterial({
-    uniforms: { tSheet: { value: source } }, depthTest: false, depthWrite: false, blending: THREE.NoBlending,
-    vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(position.xy * 2.0, 0.0, 1.0); }',
-    fragmentShader: 'uniform sampler2D tSheet; varying vec2 vUv; void main() { vec2 at = vec2(vUv.x, vUv.y * 0.5); gl_FragColor = vec4(texture2D(tSheet, at).rgb, texture2D(tSheet, at + vec2(0.0, 0.5)).g); }',
-  });
-  const quad = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), material), held = renderer.getRenderTarget(); quad.frustumCulled = false;
-  renderer.setRenderTarget(target); renderer.render(quad, new THREE.Camera()); renderer.setRenderTarget(held);
-  quad.geometry.dispose(); material.dispose(); source.dispose();
-  return target;
+/** The first release's pictures, 2 to 3 MB that a phone may still keep; the app never asks for them again. */
+async function forgetOldPictures() {
+  const cache = await globalThis.caches?.open('immersive-worlds-v1');
+  for (const kept of await cache?.keys() ?? []) if (kept.url.includes('/hearth/v1/')) await cache!.delete(kept);
 }
 
-async function fetchPicture(name: string, signal: AbortSignal) {
+async function fetchPicture(name: string, signal: AbortSignal, priority: RequestPriority) {
   for (let attempt = 0; ; attempt++) {
     try {
-      const answer = await fetch(`${HOME}${name}.webp`, { signal });
+      const answer = await fetch(`${HOME}${name}.webp`, { signal, priority });
       if (!answer.ok) throw new Error(`Hearth picture ${name}: ${answer.status}`);
       return await createImageBitmap(await answer.blob(), { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
     } catch (error) {
@@ -155,38 +133,41 @@ async function fetchPicture(name: string, signal: AbortSignal) {
   }
 }
 
-const PICTURES = ['room', 'parts', 'great', 'great-moves', 'lick', 'lick-moves'] as const;
-type Pictures = Record<(typeof PICTURES)[number], THREE.Texture>;
+/** What the first picture needs: the room, and one still moment of the fire. */
+const FIRST = ['room', 'parts', 'great-first', 'lick-first'] as const;
+/** The moving fire follows while that is already on the screen. */
+const LATER = ['great', 'great-moves', 'lick', 'lick-moves'] as const;
+type Picture = (typeof FIRST)[number] | (typeof LATER)[number];
 
-/** The pictures of one seat, fetched together and handed to the GPU one at a time. */
+/** The pictures of one seat, handed to the GPU one at a time. */
 class SeatFilm {
-  pictures: Partial<Pictures> = {};
+  pictures: Partial<Record<Picture, THREE.Texture>> = {};
   error: unknown = null;
-  private waiting: Array<[keyof Pictures, ImageBitmap]> = [];
-  private targets: THREE.WebGLRenderTarget[] = [];
+  private waiting: Array<[Picture, ImageBitmap]> = [];
   private stop = new AbortController();
-  constructor(readonly name: SeatName) {
-    for (const picture of PICTURES) fetchPicture(`${name}-${picture}`, this.stop.signal).then(
+  constructor(readonly name: SeatName) { this.fetch(FIRST); }
+  private fetch(pictures: readonly Picture[]) {
+    const first = pictures === FIRST;
+    return Promise.all(pictures.map(picture => fetchPicture(`${this.name}-${picture}`, this.stop.signal, first ? 'high' : 'low').then(
       image => { if (this.stop.signal.aborted) image.close(); else this.waiting.push([picture, image]); },
-      error => { this.error ??= error; });
+      // Without the moving fire the still one stays; the room is not given up for it.
+      error => { if (first) this.error ??= error; })));
   }
-  /** Uploads what has arrived, one picture a call. True once all are there. */
+  /** Uploads what has arrived, one picture a call; says which. */
   step(renderer: THREE.WebGLRenderer) {
-    const next = this.waiting.shift();
-    if (next) {
-      const [picture, image] = next, texture = new THREE.Texture(image as unknown as HTMLImageElement);
-      texture.flipY = false; texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping; texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.generateMipmaps = false;
-      if (picture === 'room') { texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipmapLinearFilter; }
-      texture.needsUpdate = true; renderer.initTexture(texture);
-      if (picture === 'great' || picture === 'lick') { const target = joinSheet(renderer, texture); this.targets.push(target); this.pictures[picture] = target.texture; }
-      else this.pictures[picture] = texture;
-      image.close();
-    }
-    return PICTURES.every(picture => this.pictures[picture]);
+    const next = this.waiting.shift(); if (!next) return null;
+    const [picture, image] = next, texture = new THREE.Texture(image as unknown as HTMLImageElement);
+    texture.flipY = false; texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping; texture.minFilter = texture.magFilter = THREE.LinearFilter; texture.generateMipmaps = false;
+    if (picture === 'parts') texture.format = THREE.RedFormat; // grey, so a quarter of the memory
+    if (picture === 'room') { texture.generateMipmaps = true; texture.minFilter = THREE.LinearMipmapLinearFilter; }
+    texture.needsUpdate = true; renderer.initTexture(texture); image.close(); this.pictures[picture] = texture;
+    if (this.has(FIRST) && (FIRST as readonly string[]).includes(picture)) void this.fetch(LATER).then(forgetOldPictures).catch(() => {});
+    return picture;
   }
+  has(pictures: readonly Picture[]) { return pictures.every(picture => this.pictures[picture]); }
   dispose() {
     this.stop.abort(); this.waiting.forEach(([, image]) => image.close()); this.waiting = [];
-    Object.values(this.pictures).forEach(texture => texture.dispose()); this.targets.forEach(target => target.dispose()); this.pictures = {};
+    Object.values(this.pictures).forEach(texture => texture.dispose()); this.pictures = {};
   }
 }
 
@@ -204,25 +185,23 @@ export function viewOf(seat: { x: number; y: number; fov: number }, aspect: numb
 
 export function createHearthRoom(): WorldBuild {
   const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(50, 1, 0.05, 40);
-  const time = { value: 8 }, tone = HEARTH_LOOK, random = seeded(5);
+  const time = { value: 8 }, random = seeded(5);
   /** The room's metres, seen from the seat: the camera itself stays at the origin and only turns. */
   const stage = new THREE.Group(); stage.matrixAutoUpdate = false; scene.add(stage);
 
   const uniforms: Record<string, THREE.IUniform> = {
     tRoom: { value: null }, tParts: { value: null }, tGreat: { value: null }, tGreatMoves: { value: null }, tLick: { value: null }, tLickMoves: { value: null },
-    uSpan: { value: new THREE.Vector2(1, 1) }, uFlicker: { value: 1 }, uHeat: { value: 0 }, uResponse: { value: 0 }, uTime: time,
+    uSpan: { value: new THREE.Vector2(1, 1) }, uGlow: { value: 0 }, uLively: { value: 1 }, uHeat: { value: 0 }, uResponse: { value: 0 }, uTime: time,
     uGreat: { value: { rect: new THREE.Vector4(), grid: new THREE.Vector4(), tile: new THREE.Vector2(), frame: 0 } },
     uLick: { value: { rect: new THREE.Vector4(), grid: new THREE.Vector4(), tile: new THREE.Vector2(), frame: 0 } },
-    uExposure: { value: tone.exposure }, uSaturation: { value: tone.saturation }, uContrast: { value: tone.contrast },
-    uShadowTint: { value: new THREE.Vector3(...tone.shadowTint) }, uHighlightTint: { value: new THREE.Vector3(...tone.highlightTint) },
-    uVignette: { value: tone.vignette }, uGrain: { value: tone.grain }, uResolution: { value: new THREE.Vector2(1, 1) },
   };
   const laidOut = (name: string, order: number, fire: boolean) => {
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(1, 1), new THREE.ShaderMaterial({ uniforms, vertexShader: LAID_OUT, fragmentShader: ROOM, defines: fire ? { FIRE: '' } : {}, depthTest: false, depthWrite: false, blending: THREE.NoBlending }));
     mesh.name = name; mesh.renderOrder = order; mesh.frustumCulled = false; mesh.raycast = () => {}; scene.add(mesh); return mesh;
   };
   const room = laidOut('hearth-room', -2, false), flames = laidOut('cozy-fire-flames', -1, true);
-  room.onBeforeRender = renderer => { renderer.getDrawingBufferSize(uniforms.uResolution.value); };
+  const buffer = new THREE.Vector2(1, 1), standing = new THREE.DataTexture(new Uint8Array([128, 128, 128, 255]), 1, 1); standing.needsUpdate = true;
+  room.onBeforeRender = renderer => { renderer.getDrawingBufferSize(buffer); };
 
   const add = <T extends THREE.Object3D>(object: T, name: string) => { object.name = name; object.frustumCulled = false; object.raycast = () => {}; stage.add(object); return object; };
   const quiet = { transparent: true, depthTest: false, depthWrite: false, blending: THREE.AdditiveBlending };
@@ -237,21 +216,27 @@ export function createHearthRoom(): WorldBuild {
   const bulbCount = film.wide.places.bulbs.length, bulbAt = new THREE.BufferAttribute(new Float32Array(bulbCount * 3), 3), bulbHeight = { value: 900 };
   const bulbs = add(new THREE.Points(new THREE.BufferGeometry().setAttribute('position', bulbAt).setAttribute('phase', new THREE.Float32BufferAttribute(Array.from({ length: bulbCount }, () => random()), 1)),
     new THREE.ShaderMaterial({ ...quiet, uniforms: { uTime: time, uHeight: bulbHeight }, ...TWINKLE })), 'hearth-fairy-lights');
-  bulbs.onBeforeRender = () => { bulbHeight.value = 0.5 * uniforms.uResolution.value.y; };
+  bulbs.onBeforeRender = () => { bulbHeight.value = 0.5 * buffer.y; };
   [snow, bulbs, dust, sparks, ...candles, steam].forEach((object, i) => { object.renderOrder = i; });
   // What a finger can reach: the burning logs.
   const logs = new THREE.Mesh(new THREE.BoxGeometry(1.35, 1.2, 0.5), new THREE.MeshBasicMaterial({ visible: false }));
   logs.position.set(0, 0.7, -3.4); logs.userData.cozyAction = 'log'; logs.name = 'hearth-logs'; stage.add(logs);
 
   let wanted: SeatName = 'wide', shown: SeatFilm | null = null, coming: SeatFilm | null = null, aspect = 1, response = 0;
+  /** Seconds the loops are shifted by, so that each sets out from the still moment already shown. */
+  const lead = { great: 0, lick: 0 }, moving = { great: false, lick: false };
+
+  // The two loops differ in length and neither keeps strict time, so the fire hardly ever comes round to the same picture.
+  const drift = {
+    great: (now: number) => 0.55 * Math.sin(now * 0.29) + 0.30 * Math.sin(now * 0.47 + 1),
+    lick: (now: number) => 0.40 * Math.sin(now * 0.37 + 2) + 0.25 * Math.sin(now * 0.61),
+  };
 
   const place = (name: SeatName) => {
     const seat = film[name], { places } = seat;
     uniforms.uSpan.value.set(seat.x, seat.y); room.scale.set(1, 1, 1);
     const lay = (mesh: THREE.Mesh, x0: number, x1: number, y0: number, y1: number) => { (mesh.geometry.getAttribute('position') as THREE.BufferAttribute).copyArray([x0, y1, -1, x1, y1, -1, x0, y0, -1, x1, y0, -1]).needsUpdate = true; };
     lay(room, -seat.x, seat.x, -seat.y, seat.y);
-    const thread = (into: { rect: THREE.Vector4; grid: THREE.Vector4; tile: THREE.Vector2 }, loop: Loop) => { into.rect.fromArray(loop.rect); into.grid.set(loop.columns, loop.rows, loop.frames, 0); into.tile.fromArray(loop.tile); };
-    thread(uniforms.uGreat.value, seat.great); thread(uniforms.uLick.value, seat.lick);
     const [a, b] = [seat.great.rect, seat.lick.rect];
     lay(flames, Math.min(a[0], b[0]) - 0.004, Math.max(a[2], b[2]) + 0.004, Math.min(a[1], b[1]), Math.max(a[3], b[3]) + 0.012);
     stage.matrix.compose(new THREE.Vector3().fromArray(places.eye), new THREE.Quaternion().fromArray(places.turn), new THREE.Vector3(1, 1, 1)).invert();
@@ -263,41 +248,54 @@ export function createHearthRoom(): WorldBuild {
     const view = viewOf(film[shown?.name ?? wanted], aspect);
     camera.aspect = aspect; camera.fov = THREE.MathUtils.radToDeg(2 * Math.atan(view.y)); camera.quaternion.identity(); camera.updateProjectionMatrix();
   };
+  /** Puts a sheet of flames in: its one still moment, or the whole loop. */
+  const thread = (layer: FlameLayer, loop: boolean) => {
+    const { pictures, name } = shown!, about = film[name][layer], key = layer === 'great' ? 'Great' : 'Lick', into = uniforms[`u${key}`].value;
+    uniforms[`t${key}`].value = pictures[loop ? layer : `${layer}-first`]; uniforms[`t${key}Moves`].value = loop ? pictures[`${layer}-moves`] : standing;
+    into.rect.fromArray(about.rect); into.tile.fromArray(about.tile); into.grid.set(loop ? about.columns : 1, loop ? about.rows : 1, loop ? about.frames : 1, 0);
+    moving[layer] = loop; into.frame = 0; lead[layer] = -(time.value + drift[layer](time.value));
+  };
   const show = (next: SeatFilm) => {
     const old = shown; shown = next; coming = null; old?.dispose();
-    const { room: tRoom, parts, great, lick, 'great-moves': greatMoves, 'lick-moves': lickMoves } = next.pictures as Pictures;
-    Object.entries({ tRoom, tParts: parts, tGreat: great, tGreatMoves: greatMoves, tLick: lick, tLickMoves: lickMoves }).forEach(([key, texture]) => { uniforms[key].value = texture; });
+    uniforms.tRoom.value = next.pictures.room; uniforms.tParts.value = next.pictures.parts;
+    (['great', 'lick'] as const).forEach(layer => thread(layer, false));
     place(next.name); frameUp();
   };
   place(wanted);
 
   return {
     scene, camera, turn: TURN,
-    post: { exposure: tone.exposure },
     resize(next) { aspect = next; wanted = seatFor(aspect); if (!shown) place(wanted); frameUp(); },
     /** Fetches the seat this screen looks from; until it is here, the one already shown stays. */
     settle(renderer) {
-      if (shown?.name === wanted) { coming?.dispose(); coming = null; return true; }
+      if (shown?.name === wanted) {
+        coming?.dispose(); coming = null;
+        const arrived = shown.step(renderer);
+        if (arrived) for (const layer of ['great', 'lick'] as const) if (!moving[layer] && shown.has([layer, `${layer}-moves`])) thread(layer, true);
+        return true;
+      }
       if (coming?.name !== wanted) { coming?.dispose(); coming = new SeatFilm(wanted); }
       if (coming.error) {
         const { error } = coming; coming.dispose(); coming = null;
         if (!shown) throw error;
         wanted = shown.name; return true; // offline after a turn of the phone: the other seat will do
       }
-      if (coming.step(renderer)) show(coming);
+      if (coming.step(renderer) && coming.has(FIRST)) show(coming);
       return shown?.name === wanted;
     },
     update(now, dt) {
       time.value = now; response = Math.max(0, response - dt * 0.28);
-      const flicker = fireFlicker(now) + response * 0.05, { great, lick } = film[shown?.name ?? wanted];
-      uniforms.uFlicker.value = flicker; uniforms.uHeat.value = (flicker - 1) * 0.5 + response * 0.12; uniforms.uResponse.value = response;
-      // The two loops differ in length and neither keeps strict time, so the fire hardly ever comes round to the same picture.
-      const frame = (loop: Loop, drift: number) => THREE.MathUtils.euclideanModulo((now + drift) / loop.seconds * loop.frames, loop.frames);
-      uniforms.uGreat.value.frame = frame(great, 0.55 * Math.sin(now * 0.29) + 0.30 * Math.sin(now * 0.47 + 1));
-      uniforms.uLick.value.frame = frame(lick, 0.40 * Math.sin(now * 0.37 + 2) + 0.25 * Math.sin(now * 0.61));
+      const flicker = fireFlicker(now) + response * 0.05;
+      // The pictures are finished ones: light half again as strong looks about a quarter brighter there.
+      uniforms.uGlow.value = 0.55 * (flicker - 1); uniforms.uLively.value = 1 + 0.40 * (flicker - 1) + 0.07 * response;
+      uniforms.uHeat.value = (flicker - 1) * 0.5 + response * 0.12; uniforms.uResponse.value = response;
+      for (const [layer, sheet] of [['great', uniforms.uGreat.value], ['lick', uniforms.uLick.value]] as const) {
+        const { seconds, frames } = film[shown?.name ?? wanted][layer];
+        sheet.frame = moving[layer] ? THREE.MathUtils.euclideanModulo((now + drift[layer](now) + lead[layer]) / seconds * frames, frames) : 0;
+      }
     },
     interact(action) { if (action !== 'log') return null; response = 1; return { type: 'ember', intensity: 0.2 }; },
-    dispose() { shown?.dispose(); coming?.dispose(); shown = coming = null; },
+    dispose() { shown?.dispose(); coming?.dispose(); standing.dispose(); shown = coming = null; },
   };
 }
 createHearthRoom.flat = true;

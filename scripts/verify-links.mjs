@@ -76,7 +76,7 @@ await context.addInitScript(() => {
 });
 await context.addInitScript(installColdInputProbe);
 const page = await context.newPage();
-provenance.attach(page, 'application');
+await provenance.attach(page, 'application');
 page.setDefaultTimeout(60_000);
 cold = await createColdObserver(page, async observation => {
   report.coldObservations.push({ at: new Date().toISOString(), step: currentStep, ...observation });

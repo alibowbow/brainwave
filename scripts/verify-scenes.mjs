@@ -185,7 +185,7 @@ async function verifyLiveNature() {
     };
   });
   const page = await context.newPage();
-  provenance.attach(page, 'application');
+  await provenance.attach(page, 'application');
   page.setDefaultTimeout(120_000);
   page.on('pageerror', e => report.errors.push({ phase: 'live Nature', message: e.message }));
   const snapshot = () => page.evaluate(() => {
@@ -456,7 +456,7 @@ async function verifyLiveNature() {
 async function verifyLegacyFallback() {
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   const page = await context.newPage();
-  provenance.attach(page, 'application');
+  await provenance.attach(page, 'application');
   page.setDefaultTimeout(120_000);
   const blocked = [];
   // This is a separate, explicitly failing-network fixture, never evidence that

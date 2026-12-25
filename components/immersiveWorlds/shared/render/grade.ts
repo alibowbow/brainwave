@@ -1,6 +1,7 @@
 /**
  * From linear light to the picture on the screen: exposure, filmic curve, colour grade, vignette
- * and dither. Needs GLSL_COLOR. The HDR pipeline ends with it, and so do scenes that need no pipeline.
+ * and dither. Needs GLSL_COLOR. The HDR pipeline ends with it; scripts/bake-hearth.py holds a copy for
+ * the pictures of the hearth room.
  */
 export const GLSL_GRADE = /* glsl */ `
 uniform float uExposure;

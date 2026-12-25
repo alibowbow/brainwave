@@ -25,7 +25,7 @@ The group stopped on relax. Each remaining, previously unrun world was then run 
 
 | World | Actual result and first failure | Reconciled records |
 | --- | --- | ---: |
-| [relax](evidence/original/relax/verification.json) | FAIL: `verify.mjs:72` calls `freeze()` at line 25; `paused RAF does not advance`, `8 !== 7` | 11 / 11 |
+| relax (record removed) | FAIL: `verify.mjs:72` calls `freeze()` at line 25; `paused RAF does not advance`, `8 !== 7` | 11 / 11 |
 | [sleep_prep](evidence/original/sleep_prep/verification.json) | FAIL: `verify.mjs:63:78` calls the same `freeze()`; `7 !== 6` | 7 / 7 |
 | [power_nap](evidence/original/power_nap/verification.json) | PASS: all 26 reported checks, including delayed disposal and recreation | 22 / 22 |
 | [nature:winter_lodge](evidence/original/nature-winter_lodge/verification.json) | PASS: all 26 reported checks, including delayed disposal and recreation | 25 / 25 |

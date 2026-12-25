@@ -44,7 +44,7 @@ process.once('SIGINT', () => interrupted('SIGINT'));
 
 const browser = await bounded(() => chromium.connect(browserServer.wsEndpoint()), 10_000, 'owned browser connect');
 const page = await browser.newPage({ viewport: { width: 1024, height: 700 }, serviceWorkers: 'block' });
-provenance.attach(page, 'application');
+await provenance.attach(page, 'application');
 // Software WebGL is slow on shared runners; give every step room.
 page.setDefaultTimeout(120_000);
 const errors = report.errors;

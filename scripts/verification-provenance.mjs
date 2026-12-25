@@ -39,6 +39,28 @@ async function bounded(run, ms, label) {
   try { return await Promise.race([run(), new Promise((_, reject) => { timer = setTimeout(() => reject(new Error(`${label} exceeded ${ms}ms`)), ms); })]); }
   finally { clearTimeout(timer); }
 }
+/**
+ * Copies the bytes of documents, scripts and stylesheets on their way to the page. The browser process holds each
+ * response until its copy is taken. Asking the page for them afterwards means waiting for whatever it is drawing,
+ * and with a software GPU that alone can outlast the read's time limit.
+ */
+async function copyOnArrival(page) {
+  const copies = new Map(), cdp = await page.context().newCDPSession(page);
+  cdp.on('Fetch.requestPaused', async ({ requestId, request, responseStatusCode }) => {
+    try {
+      if (responseStatusCode === 200) {
+        const { body, base64Encoded } = await cdp.send('Fetch.getResponseBody', { requestId });
+        const url = request.url.split('#')[0];
+        copies.set(url, [...copies.get(url) ?? [], Buffer.from(body, base64Encoded ? 'base64' : 'utf8')]);
+      }
+    } catch { /* Without a copy the page is asked, under the same limit as ever. */ }
+    // The page may be gone by now.
+    await cdp.send('Fetch.continueRequest', { requestId }).catch(() => {});
+  });
+  await cdp.send('Fetch.enable', { patterns: ['Document', 'Script', 'Stylesheet'].map(resourceType => ({ resourceType, requestStage: 'Response' })) });
+  /** The copy of the oldest response from this address that has not been recorded yet. */
+  return url => copies.get(url.split('#')[0])?.shift();
+}
 export async function beginVerificationProvenance({ repoRoot = process.cwd(), baseUrl, outputDirs = [] }) {
   const snapshotOptions = { excludeDirs: [...outputDirs, 'components/immersiveWorlds/forest/qa/ci-output'] };
   const data = { before: await sourceSnapshot(repoRoot, snapshotOptions), served: [], errors: [],
@@ -46,25 +68,29 @@ export async function beginVerificationProvenance({ repoRoot = process.cwd(), ba
     buildCausality: 'Matching source/dist hashes bind the observed files. The CI build step or separately retained build log must establish that these source bytes built this dist.',
     standaloneScope: 'Public owner bundles are hashed as their own served surface. Development-harness transforms are recorded without claiming byte equality to production dist.' };
   const origin = new URL(baseUrl).origin, pending = new Set();
-  const attach = (page, surface, routedScripts) => {
+  /** Await it before the page is sent anywhere, so that nothing arrives unseen. */
+  const attach = async (page, surface, routedScripts) => {
+    // A routed fixture hands its bytes over itself.
+    const arrived = routedScripts ? () => undefined : await copyOnArrival(page);
     page.on('response', response => {
       const resourceType = response.request().resourceType();
       if (!['document', 'script', 'stylesheet'].includes(resourceType) || response.status() !== 200) return;
       const url = new URL(response.url());
       if (!['http:', 'https:'].includes(url.protocol)) return;
+      const copy = arrived(response.url());
       const task = bounded(async () => {
         // In a routed fixture the exact script bytes can already be available
         // from the response passed to fulfill. Still require the browser's
         // matching request and 200 response before binding them to dist.
         const routed = routedScripts?.get(response.request());
-        const body = routed ?? await response.body();
+        const body = routed ?? copy ?? await response.body();
         routedScripts?.delete(response.request());
         const file = decodeURIComponent(url.pathname).replace(/^\//, '') || 'index.html';
         const distFile = file.endsWith('/') ? file + 'index.html' : file;
         const sameOrigin = url.origin === origin;
         const expectedSha256 = sameOrigin ? data.before.distFiles[distFile] ?? null : null;
         data.served.push({ surface, url: response.url(), resourceType, bytes: body.length, sha256: sha(body),
-          ...(routed ? { capture: 'fulfilled-response-body' } : {}),
+          ...(routed ? { capture: 'fulfilled-response-body' } : copy ? { capture: 'copied-on-arrival' } : {}),
           distFile: sameOrigin ? distFile : null, expectedSha256,
           matchesDist: expectedSha256 ? sha(body) === expectedSha256 : null,
           binding: expectedSha256 ? 'exact-dist-bytes' : 'served-bytes-only; no source-transform equivalence claimed' });

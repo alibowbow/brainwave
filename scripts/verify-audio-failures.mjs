@@ -128,7 +128,7 @@ const newCase = async (name) => {
   // payload on that path, before synchronous shader compilation can block
   // a second CDP body read. Do not substitute files from the local build.
   const routedScripts = new WeakMap();
-  provenance.attach(page, 'application', routedScripts);
+  await provenance.attach(page, 'application', routedScripts);
   await page.route(`${BASE}assets/*.js`, async route => {
     try {
       const response = await route.fetch({ timeout: 10_000, maxRedirects: 0 });

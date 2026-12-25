@@ -4,9 +4,10 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { WorldBuild } from './contracts';
 import { createHearthFire } from './hearthFire';
-import { createBulbs, createEveningPane, createGarland, createSteam, createPouf, CURTAIN_DEPTH, CURTAIN_PLEATS, CURTAIN_TIE, curtainSurface } from './hearthDecor';
+import { createBulbs, createEveningPane, createGarland, createSteam, createPouf, CURTAIN_DEPTH, CURTAIN_PLEATS, CURTAIN_TIE, curtainSurface, createCandleFlame } from './hearthDecor';
+import { HEARTH_LOOK } from './hearthLook';
 import { batchStatic, clothSheet, keepFacing, stoneBlock, withLocalFrame } from './geometry';
-import { captureRoomProbeInParts, createRoomVolume } from './lighting';
+import { captureRoomProbe, createRoomVolume } from './lighting';
 import { LIMESTONE_PALETTE, rubbleFace, stonePalette, tintStone } from './masonry';
 import { createGrainWood, createWoodGrain, GRAIN_TAP } from './woodGrain';
 import { createStoneRelief, dressStone, layBricks } from './stoneRelief';
@@ -47,14 +48,11 @@ function archHalfWidth(y: number) {
 /** Where the viewer sits, by the shape of the screen. */
 const SEATS = { narrow: new THREE.Vector3(0.08, 1.18, 2.20), square: new THREE.Vector3(0.10, 1.24, 2.60), wide: new THREE.Vector3(0.31, 1.23, 2.70) };
 
-/** The whole room at once. */
-export function createHearthWorld(): WorldBuild {
-  const parts = buildHearthWorld();
-  for (;;) { const part = parts.next(); if (part.done) return part.value; }
-}
-
-/** The room in parts, with a pause between them. */
-export function* buildHearthWorld(): Generator<void, WorldBuild> {
+/**
+ * The room as it is built and lit. Far too much to draw on a phone for every frame, and nothing in it moves
+ * but the fire: `scripts/bake-hearth.mjs` photographs it from every seat, and hearthRoom.ts shows that.
+ */
+export function createHearthWorld() {
   const scene = new THREE.Scene();
   scene.background = new THREE.Color('#030303');
   const camera = new THREE.PerspectiveCamera(48, 1, 0.06, 35);
@@ -549,7 +547,6 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   const dried = new THREE.MeshStandardMaterial({ color: '#c3a26d', roughness: 0.95 });
   const soot = new THREE.MeshStandardMaterial({ color: '#0b0a09', roughness: 1 });
 
-  yield;
   // --- Room shell ----------------------------------------------------------------
   const floorMesh = add(place(new THREE.PlaneGeometry(8.4, 9.2), 0, 0, 0.3, -Math.PI / 2), floor, false);
   floorMesh.name = 'hearth-floor';
@@ -574,7 +571,6 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     add(place(new THREE.BoxGeometry(w, 0.13, 0.025), x, 0.065, z, 0, ry), ry ? oakAlongZ : oak);
   }
 
-  yield;
   // --- Chimney breast: coursed rubble around a stone arch --------------------------
   const stones: THREE.BufferGeometry[] = [];
   const tint = tintStone;
@@ -815,7 +811,6 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     add(place(bracket, x + 0.075, 2.546, BREAST.front - 0.03, 0, -Math.PI / 2), bracketOak);
   }
 
-  yield;
   // --- Fire --------------------------------------------------------------------
   const fire = createHearthFire({ intensity: 8.5, inner: 2.2 });
   scene.add(fire.group);
@@ -877,7 +872,6 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   kettle.forEach(g => g.dispose());
   contact(0.25, -1.45, 0.139, -2.66); // above the highest grain of the slab
 
-  yield;
   // --- Mantel still life ---------------------------------------------------------
   const mantelLeft = new THREE.Group(), mantelRight = new THREE.Group();
   mantelLeft.userData.dynamic = mantelRight.userData.dynamic = true; scene.add(mantelLeft, mantelRight);
@@ -903,22 +897,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   mantelLeft.add(add(mergeGeometries(grass.map(g => { g.deleteAttribute('uv'); return g.index ? g.toNonIndexed() : g; }), false)!, dried, false));
   // Brass candlesticks with lit candles.
   const candleFlames: THREE.Mesh[] = [];
-  const flameMaterial = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 } },
-    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
-    fragmentShader: `uniform float uTime; varying vec2 vUv;
-      void main(){ vec2 p = vUv - vec2(0.5, 0.0); float h = vUv.y; float w = 0.16 * sin(h * 3.14159) * (1.0 - h * 0.45) + 0.015;
-        float sway = sin(uTime * 1.1 + h * 2.0) * 0.012 * h;
-        float d = abs(p.x - sway) / w; float core = exp(-d * d * 2.2) * smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.75, 1.0, h));
-        vec3 c = mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.66, 0.26), smoothstep(0.12, 0.80, core) * (1.0 - 0.75 * smoothstep(0.52, 0.92, h)));
-        c *= core * mix(1.1, 4.6, smoothstep(0.06, 0.34, h));
-        c += vec3(0.1, 0.2, 0.9) * exp(-d * d * 1.5) * (1.0 - smoothstep(0.0, 0.18, h)) * 0.8;
-        gl_FragColor = vec4(c, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  });
+  const candleFlame = createCandleFlame({ value: 0 }), flameMaterial = candleFlame.material;
   const halo = new THREE.Mesh(new THREE.PlaneGeometry(1.25, 0.95), new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, depthTest: false, blending: THREE.AdditiveBlending, uniforms: { uTime: flameMaterial.uniforms.uTime },
     vertexShader: 'varying vec2 vAt; void main(){ vAt = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
@@ -945,7 +924,7 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
     sticks.push(place(stick, x, 2.78, -3.14));
     candles.push(place(new THREE.CylinderGeometry(0.019, 0.02, height, 20), x, 3.041 + height / 2, -3.14));
     wicks.push(place(new THREE.CylinderGeometry(0.0013, 0.0016, 0.016, 6), x, 3.046 + height, -3.139));
-    const f = new THREE.Mesh(new THREE.PlaneGeometry(0.062, 0.098), flameMaterial);
+    const f = new THREE.Mesh(candleFlame.geometry, flameMaterial);
     f.position.set(x, 3.041 + height + 0.045, -3.14); f.userData.dynamic = true; f.renderOrder = 4;
     mantelRight.add(f); candleFlames.push(f);
   }
@@ -1040,7 +1019,6 @@ material.diffuseColor *= scShade; material.diffuseContribution *= scShade; mater
   // A glazed jug on the bookcase.
   add(place(thrown([[0, 0], [0.08, 0.004], [0.1, 0.06], [0.1, 0.16], [0.07, 0.24], [0.06, 0.28], [0.07, 0.3], [0.055, 0.3], [0.05, 0.27], [0.09, 0.17], [0.09, 0.06], [0, 0.05]], 96), caseX + 0.35, 1.12, caseZ), blueGlaze);
 
-  yield;
   // --- Log store at the left of the breast --------------------------------------
   // Split and round billets: rings centred on each pith, bark on the round outside.
   const splitWood = patchSurface(new THREE.MeshStandardMaterial({ color: '#ffffff', roughness: 0.92, vertexColors: true }), {
@@ -1258,7 +1236,6 @@ diffuseColor.rgb = mix(vec3(0.62, 0.41, 0.17) * (0.8 + 0.5 * ptBrush), ptC * (0.
   };
   add(moulding(0.058, 0.022, 0.026, 0.011), oak); add(moulding(0.016, 0.004, 0.018, 0.006), oak);
 
-  yield;
   // --- Window onto the blue evening, left of the breast ----------------------------
   const win = { x: -3.34, y: 2.06, w: 1.02, h: 1.4 };
   const pane = createEveningPane(win.w, win.h, detailTime);
@@ -1344,7 +1321,6 @@ fbBase *= 1.0 + 0.17 * bwSeen(vec3(fbUv.x * 7.0, fbUv.y * 92.0, 2.0), bwResolve(
   // Skylight reaches a little way in: a cool edge on the sill, curtains and log store.
   const dusk = new THREE.PointLight('#a9b8dd', 0.84, 0, 2); dusk.position.set(win.x, win.y - 0.05, -3.42); scene.add(dusk);
 
-  yield;
   // --- Foreground: rug, pouf and side table ----------------------------------------
   const rugGeometry = clothSheet(90, 90, (u, v, target) => {
     const x = -1.85 + u * 3.6, z = 1.55 - v * 3.98; // its far edge lies under the hearth stone
@@ -1509,7 +1485,6 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   cover.castShadow = leaves.castShadow = true; cover.receiveShadow = leaves.receiveShadow = true;
   tableBook.add(cover, leaves);
 
-  yield;
   // --- Lights ----------------------------------------------------------------------
   // The fire light lives in the fire group. Warm floor bounce off hearth and rug;
   // a faint cool ambient so the deepest shadows keep their form.
@@ -1531,7 +1506,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   batchStatic(scene);
 
   let response = 0;
-  let probe: THREE.WebGLRenderTarget | null = null, plain = false;
+  let probe: THREE.WebGLRenderTarget | null = null;
   const fireOpening = { centre: new THREE.Vector3(0, 1.0, BREAST.front + 0.02), right: new THREE.Vector3(OPENING.rx, 0, 0), up: new THREE.Vector3(0, 1.0, 0) };
   // Evergreen along the mantel, spilling a little over both ends, with lights woven in.
   const swag = new THREE.CatmullRomCurve3([[-2.00, 2.43, -2.84], [-1.995, 2.7, -2.86], [-1.86, 2.8, -2.95], [-1.2, 2.775, -2.93], [-0.5, 2.8, -2.95], [0.25, 2.775, -2.93], [0.95, 2.8, -2.95], [1.6, 2.775, -2.93], [1.93, 2.8, -2.95], [2.07, 2.71, -2.93], [2.10, 2.47, -2.96]].map(p => new THREE.Vector3(...p)));
@@ -1552,7 +1527,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
   const cord = new THREE.TubeGeometry(new THREE.CatmullRomCurve3(cordPoints), 420, 0.0030, 5, false).toNonIndexed(); cord.deleteAttribute('uv');
   const cordMesh = new THREE.Mesh(colorize(cord, new THREE.Color('#2b2a1b')), cones.material); cordMesh.receiveShadow = true; cordMesh.name = 'hearth-cord'; scene.add(cordMesh);
   // Dust turning slowly in the firelight.
-  lights(scene, detailTime, 119, { center: [0, 1.05, -2.75], spread: [0.72, 0.62, 0.35], count: 12, radius: .02, color: '#ffac6a', drift: .18, power: .20 });
+  const dust = lights(scene, detailTime, 119, { center: [0, 1.05, -2.75], spread: [0.72, 0.62, 0.35], count: 12, radius: .02, color: '#ffac6a', drift: .18, power: .20 });
 
   steadyNormals(scene);
 
@@ -1573,8 +1548,7 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
     scene, camera,
     post: {
       air: ['#3d3236', 4, 5, .06],
-      exposure: 1.33, bloomStrength: 0.13, bloomThreshold: 0, smoothEdges: 1, glowHidesAo: true, aoStrength: 0.8, aoRadius: 0.24,
-      saturation: 1.04, contrast: 1.1, shadowTint: [0.86, 0.94, 1.1], highlightTint: [1.07, 1.0, 0.9], vignette: 0.27, grain: 0.008,
+      ...HEARTH_LOOK, bloomThreshold: 0, smoothEdges: 1, glowHidesAo: true, aoStrength: 0.8, aoRadius: 0.24,
     },
     createVolume() {
       return createRoomVolume({
@@ -1583,15 +1557,13 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
         ambient: new THREE.Color(0.004, 0.0035, 0.003),
       });
     },
-    directScale: 0.64,
-    setPostActive(active) { plain = !active; },
-    *prepare(renderer) {
-      grain.prepare(renderer); yield;
-      relief.prepare(renderer, scene); yield;
+    prepare(renderer) {
+      grain.prepare(renderer);
+      relief.prepare(renderer, scene);
       // The room lights itself: capture its radiance once for reflections and bounce.
       // Without the table: its glazes would mirror the lamp straight into the capture,
       // and one overflowing pixel is enough to spoil the light of the whole room.
-      probe = yield* captureRoomProbeInParts(renderer, scene, camera, new THREE.Vector3(0.2, 1.4, 0.2), 0.9, { hide: [...candleFlames, table], plain });
+      probe = captureRoomProbe(renderer, scene, new THREE.Vector3(0.2, 1.4, 0.2), 0.9, { hide: [...candleFlames, table], primed: true });
     },
     resize(aspect) {
       camera.aspect = aspect;
@@ -1635,5 +1607,13 @@ diffuseColor.rgb = mix(mix(diffuseColor.rgb, vec3(0.200, 0.285, 0.330), 0.42 * g
       return { type: 'ember', intensity: 0.2 };
     },
     dispose() { probe?.dispose(); probe = null; relief.dispose(); grain.dispose(); },
-  };
+    /** What the bake takes hold of. */
+    studio: {
+      fire, lamp: readingLamp, pane, steam, dust, candles: candleFlames,
+      setFire(flicker: number, heat: number) {
+        fire.set(flicker, heat); floorBounce.intensity = 2.9 * flicker;
+        relief.uniforms.uStoneFire.value.setRGB(1.0, 0.50, 0.22).multiplyScalar(1.15 * flicker);
+      },
+    },
+  } satisfies WorldBuild & { studio: unknown };
 }

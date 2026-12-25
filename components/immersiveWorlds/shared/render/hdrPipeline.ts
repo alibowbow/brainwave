@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { FrameBudget, renderPlan } from './frameBudget';
 import { GLSL_COLOR, GLSL_DEPTH } from './glsl';
+import { GLSL_GRADE } from './grade';
 import { bloomChain, createTarget, disposeTarget, FullscreenPass, msaaSamples, passMaterial, renderScale } from './targets';
-import { drawInParts } from './warmUp';
 
 /*
  * Shared HDR image pipeline for the immersive worlds. Scenes render linear
@@ -42,6 +42,8 @@ export interface PostSettings {
   /** Glowing gas drawn over the scene lowers the target's alpha by what it covers; with this on,
    * the corners of the wall behind are not shaded through it. Off by default. */
   glowHidesAo?: boolean;
+  /** Most pixels drawn internally; for pictures made ahead of time. Default: RENDER_PIXEL_BUDGET. */
+  pixelBudget?: number;
 }
 
 export const DEFAULT_POST: PostSettings = {
@@ -298,25 +300,8 @@ uniform float uDetail;
 uniform sampler2D tBloom;
 uniform float uBloomStrength;
 uniform float uBloomLevels;
-uniform float uExposure;
-uniform float uSaturation;
-uniform float uContrast;
-uniform vec3 uShadowTint;
-uniform vec3 uHighlightTint;
-uniform float uVignette;
-uniform float uGrain;
-uniform float uTime;
-uniform vec2 uResolution;
 varying vec2 vUv;
-vec3 filmic(vec3 c) {
-  // Fitted ACES RRT+ODT (sRGB primaries), as used by three.js ACESFilmicToneMapping.
-  const mat3 inM = mat3(0.59719, 0.07600, 0.02840, 0.35458, 0.90834, 0.13383, 0.04823, 0.01566, 0.83777);
-  const mat3 outM = mat3(1.60475, -0.10208, -0.00327, -0.53108, 1.10813, -0.07276, -0.07367, -0.00605, 1.07602);
-  c = inM * c;
-  vec3 a = c * (c + 0.0245786) - 0.000090537;
-  vec3 b = c * (0.983729 * c + 0.4329510) + 0.238081;
-  return clamp(outM * (a / b), 0.0, 1.0);
-}
+${GLSL_GRADE}
 uniform float uSmoothEdges;
 uniform sampler2D tDepth;
 /** Outlines and creases of solid bodies. On any plane stored depth runs evenly across the screen, so only a bend or a step leaves a rest. */
@@ -367,26 +352,7 @@ void main() {
   // Warm halation is restricted to sources well above the local exposure.
   vec3 veil = mix(bloom, bloom * vec3(1.07, .97, .91), smoothstep(.35, 2.0, bwLuma(bloom)));
   hdr = mix(hdr, veil, uBloomStrength);
-  vec3 c = filmic(hdr * uExposure / 0.6);
-  // Keep saturated emerald, cyan and flame colours near the ACES shoulder.
-  vec3 hue = hdr * (bwLuma(c) / max(.001, bwLuma(hdr)));
-  c = mix(c, clamp(hue, 0., 1.), .2 * smoothstep(.18, .88, bwLuma(c)));
-  vec3 s = bwLinearToSrgb(c);
-  float lum = bwLuma(s);
-  s = mix(vec3(lum), s, uSaturation);
-  // Taper contrast near black to retain colour in moonlit shadows.
-  s += (s - .46) * (uContrast - 1.) * smoothstep(.0, .3, lum);
-  s += vec3(.008, .012, .02) * (1. - smoothstep(.02, .32, lum));
-  s *= mix(uShadowTint, uHighlightTint, smoothstep(0.05, 0.75, lum));
-  vec2 centred = (vUv - 0.5) * vec2(min(1.45, uResolution.x / uResolution.y), 1.0);
-  float vignette = pow(clamp(1.0 - dot(centred, centred) * 0.55, 0.0, 1.0), 1.8);
-  s *= mix(1.0, vignette, uVignette);
-  // Grain weighted toward the shadows, then triangular dither against banding.
-  vec2 pixel = gl_FragCoord.xy;
-  float grain = bwIgn(pixel + floor(uTime * 6.0)) - 0.5;
-  s += grain * uGrain * .38 * (1.0 - 0.6 * lum);
-  s += (bwIgn(pixel + uTime * 61.0) + bwIgn(pixel.yx + 17.0) - 1.0) / 255.0;
-  gl_FragColor = vec4(clamp(s, 0.0, 1.0), 1.0);
+  gl_FragColor = vec4(graded(hdr, vUv), 1.0);
 }
 `;
 
@@ -526,7 +492,7 @@ export class HdrPipeline {
       this.viewport = { width, height, pixelRatio };
     }
     const nativeW = Math.max(1, Math.round(width * pixelRatio)), nativeH = Math.max(1, Math.round(height * pixelRatio));
-    const nativeScale = renderScale(nativeW, nativeH);
+    const nativeScale = renderScale(nativeW, nativeH, this.settings.pixelBudget);
     const tier = this.budget.tier;
     const plan = renderPlan(tier, nativeW * nativeH * nativeScale ** 2);
     const scale = nativeScale * plan.scale;
@@ -555,21 +521,6 @@ export class HdrPipeline {
       this.setSize(width, height, pixelRatio);
       if (this.renderer.domElement?.dataset) this.renderer.domElement.dataset.post = JSON.stringify(this.report);
     }
-    const passes = this.passes(scene, camera, time);
-    while (!passes.next().done); // all in one go
-  }
-
-  /** A first frame, small and unseen, in parts: afterwards nothing is left that could hold up a real one. The caller sets the size again. */
-  *warmUp(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): Generator<void, void> {
-    const { width, height, pixelRatio } = this.viewport;
-    this.setSize(96, Math.max(16, Math.round(96 * height / Math.max(1, width))), pixelRatio);
-    if (this.sceneTarget) yield* drawInParts(this.renderer, scene, camera, this.sceneTarget);
-    yield* this.passes(scene, camera, time);
-  }
-
-  /** One frame, pass by pass, for a caller that wants to pause between them. */
-  *passes(scene: THREE.Scene, camera: THREE.PerspectiveCamera, time: number): Generator<void, void> {
-    if (this.disposed || !this.sceneTarget) return;
     const renderer = this.renderer;
     const autoClear = renderer.autoClear;
     const autoReset = renderer.info.autoReset;
@@ -579,8 +530,6 @@ export class HdrPipeline {
       renderer.autoClear = true;
       renderer.setRenderTarget(this.sceneTarget);
       renderer.render(scene, camera);
-      yield;
-      if (this.disposed || !this.sceneTarget) return;
       renderer.autoClear = false;
       this.frame++;
       const s = this.settings;
@@ -598,7 +547,6 @@ export class HdrPipeline {
         this.aoBlur.uniforms.tAo.value = this.aoTarget.texture;
         this.aoBlur.uniforms.uTexel.value.set(1 / this.aoTarget.width, 1 / this.aoTarget.height);
         this.pass.render(renderer, this.aoBlur, this.aoBlurTarget);
-        yield;
       }
       if (this.volume && this.volumeTarget) {
         const material = this.volume.material;
@@ -624,7 +572,6 @@ export class HdrPipeline {
           blur.uStep.value.set(0, 1 / this.volumeTarget.height);
           this.pass.render(renderer, this.volumeBlur, this.volumeTarget);
         }
-        yield;
       }
       let lit = this.sceneTarget.texture;
       if (this.litTarget) {
@@ -639,7 +586,6 @@ export class HdrPipeline {
         if (this.volumeTarget) u.uVolumeSize.value.set(this.volumeTarget.width, this.volumeTarget.height);
         this.pass.render(renderer, this.combine, this.litTarget);
         lit = this.litTarget.texture;
-        yield;
       }
 
       // Bloom pyramid.
@@ -657,8 +603,6 @@ export class HdrPipeline {
         this.upsample.uniforms.uTexel.value.set(1 / lower.width, 1 / lower.height);
         this.pass.render(renderer, this.upsample, this.mips[index]);
       }
-      yield;
-      if (this.disposed || !this.sceneTarget) return;
 
       const u = this.composite.uniforms;
       u.tLit.value = lit;

@@ -10,6 +10,7 @@ import type { WorldBuild } from './contracts';
 // World construction runs without a GPU: these are CPU contracts (geometry,
 // targets, bounded interactions, post settings), not evidence of rendered quality.
 const worlds: Array<[string, () => WorldBuild, string[]]> = [
+  // The app shows 불멍 힐링 as pictures of this room (hearthRoom.ts); here it is as the bake photographs it.
   ['relax', createHearthWorld, ['log']],
   ['sleep_prep', createSleepRoomWorld, ['lamp', 'curtain']],
   ['power_nap', createNapTerraceWorld, ['canopy']],

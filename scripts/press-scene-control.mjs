@@ -6,6 +6,11 @@ import assert from 'node:assert/strict';
 export const pressSceneControl = (page, name, options) => sceneControlInput(page, name, { ...options, action: 'click' });
 export const hoverSceneControl = (page, name, options) => sceneControlInput(page, name, { ...options, action: 'hover' });
 
+// How long one question to the page may take. It is answered between two frames, and a software GPU can spend many
+// seconds on a single one, so a short limit here failed presses that had already gone through. What a press has to
+// prove and its 120 s budget do not depend on it; the slowest answer is kept in the evidence.
+const OBSERVATION_LIMIT = 30_000;
+
 async function sceneControlInput(page, name, { record = () => {}, action, waitForPanel }) {
   const started = Date.now(), deadline = started + 120_000; // Original action budget, never reset.
   const evidence = { name, action, input: `native Tab focus then native mouse ${action === 'hover' ? 'move only' : 'click'}`, focusTrace: [], status: 'running', actionBudgetMs: 120_000 };
@@ -25,8 +30,10 @@ async function sceneControlInput(page, name, { record = () => {}, action, waitFo
     } finally { clearTimeout(timer); }
   };
   const read = async (expression, cleanup = false) => {
+    const asked = Date.now();
     const result = await bounded(() => cdp.send('Runtime.evaluate', { expression, returnByValue: true, userGesture: false }),
-      cleanup ? 5000 : Math.min(5000, remaining()), 'Scene-control observation');
+      cleanup ? OBSERVATION_LIMIT : Math.min(OBSERVATION_LIMIT, remaining()), 'Scene-control observation');
+    evidence.slowestObservationMs = Math.max(evidence.slowestObservationMs ?? 0, Date.now() - asked);
     if (!cleanup) remaining(); // A late acknowledgement is never counted as timely success.
     assert.ok(!result.exceptionDetails, JSON.stringify(result.exceptionDetails));
     return result.result.value;
@@ -63,7 +70,7 @@ async function sceneControlInput(page, name, { record = () => {}, action, waitFo
       candidates: items, active: {tag: e?.tagName, label: e?.getAttribute('aria-label'), text: e?.textContent?.trim().slice(0,60)} };
   })()`;
   try {
-    cdp = await bounded(() => page.context().newCDPSession(page), Math.min(5000, remaining()), 'Scene-control observer attach');
+    cdp = await bounded(() => page.context().newCDPSession(page), Math.min(OBSERVATION_LIMIT, remaining()), 'Scene-control observer attach');
     remaining();
     let target;
     for (let i = 0; i <= 45 && Date.now() < deadline; i++) {
@@ -139,9 +146,8 @@ async function sceneControlInput(page, name, { record = () => {}, action, waitFo
     try {
       if (cdp) await read(`(() => {const p=window.__qaSceneControlClick;if(p){for(const t of p.types) document.removeEventListener(t,p.listener,true);delete window.__qaSceneControlClick;}return true;})()`, true);
     } catch (error) { cleanupError = error; evidence.observerCleanupError = String(error); }
-    // The same bound as the cleanup read above: detaching waits out the frame a
-    // software GPU is drawing, which alone can pass a second.
-    if (cdp) await bounded(() => cdp.detach(), 5000, 'Scene-control observer detach')
+    // Detaching waits out the frame being drawn as well.
+    if (cdp) await bounded(() => cdp.detach(), OBSERVATION_LIMIT, 'Scene-control observer detach')
       .catch(error => { cleanupError ??= error; evidence.detachError = String(error); });
     if (cleanupError) {
       evidence.status = 'failed';

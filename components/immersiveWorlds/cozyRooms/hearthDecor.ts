@@ -146,14 +146,14 @@ export function createBulbs(points: THREE.Vector3[], random: Random, time: { val
 /** The blue hour behind glass: sky, a few stars and pine ridges sinking into mist, with real parallax. */
 export function createEveningPane(width: number, height: number, time: { value: number }) {
   return new THREE.Mesh(new THREE.PlaneGeometry(width, height), new THREE.ShaderMaterial({
-    uniforms: { uTime: time },
+    uniforms: { uTime: time, uFlakes: { value: 1 } },
     vertexShader: `varying vec3 vRay; varying vec2 vPane;
       void main() {
         vec4 world = modelMatrix * vec4(position, 1.0);
         vRay = world.xyz - cameraPosition; vPane = uv;
         gl_Position = projectionMatrix * viewMatrix * world;
       }`,
-    fragmentShader: `uniform float uTime; varying vec3 vRay; varying vec2 vPane;
+    fragmentShader: `uniform float uTime, uFlakes; varying vec3 vRay; varying vec2 vPane;
       float h1(float n) { return fract(sin(n * 127.1) * 43758.5453); }
       float h2(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
       float n1(float x) { float i = floor(x), f = fract(x); f = f * f * (3.0 - 2.0 * f); return mix(h1(i), h1(i + 1.0), f); }
@@ -266,7 +266,7 @@ export function createEveningPane(width: number, height: number, time: { value: 
           vec2 at = (vec2(h2(c + 1.7), h2(c + 9.2)) - 0.5) * 0.7;
           at.x += 0.12 * sin(uTime * 0.6 + lot * 40.0);
           float size = mix(0.034, 0.088, grain * grain), soft = mix(0.32, 0.0, h2(c + 2.9));
-          color += vec3(0.30, 0.37, 0.48) * smoothstep(size, size * soft, length(s - at)) * step(0.60, lot) * mix(0.34, 0.62, far) * (0.45 + 0.75 * h2(c + 8.8)) * (0.5 + 0.5 * soft + 0.4 * (1.0 - grain));
+          color += uFlakes * vec3(0.30, 0.37, 0.48) * smoothstep(size, size * soft, length(s - at)) * step(0.60, lot) * mix(0.34, 0.62, far) * (0.45 + 0.75 * h2(c + 8.8)) * (0.5 + 0.5 * soft + 0.4 * (1.0 - grain));
         }
         // Frost grown in from the lower corners of every pane.
         vec2 q = fract(vPane * vec2(2.0, 3.0)), corner = vec2(min(q.x, 1.0 - q.x) * ${(width / 2).toFixed(3)}, q.y * ${(height / 3 * 1.2).toFixed(3)});
@@ -371,4 +371,62 @@ export function createPouf(radius: number, height: number) {
   const piping = mergeGeometries(seams, false)!; seams.forEach(g => g.dispose());
   piping.deleteAttribute('uv');
   return { hide, piping, buttonY: height / 2 - tuft };
+}
+
+/** Sparks: a few, slow, never a burst. */
+export function createSparks(time: { value: number }, random: Random) {
+  const count = 26, seeds = new Float32Array(count * 4);
+  for (let i = 0; i < count; i++) seeds.set([(random() - 0.5) * 0.9, (random() - 0.5) * 0.3, random(), 0.5 + random() * 0.5], i * 4);
+  const sparkGeometry = new THREE.BufferGeometry();
+  sparkGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
+  sparkGeometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
+  const sparkMaterial = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false,
+    // Only their light is added. The target's alpha says how much of the wall shows: a spark that wrote its whole square there would print the shade between the bricks onto the fire.
+    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uTime: time, uPixel: { value: 1 } },
+    vertexShader: `uniform float uTime, uPixel; attribute vec4 seed; varying float vGlow, vSize; varying vec2 vLean;
+      void main() {
+        float clock = uTime * 0.40 * seed.w + fract(seed.z * 5.31 + seed.x * 3.7), life = fract(clock);
+        vec3 p = vec3(seed.x * (1.0 - 0.45 * life), 0.34 + (1.25 * life + 0.45 * life * (1.0 - life)) * (0.75 + 0.5 * fract(seed.z * 17.3)), -3.49 + seed.y);
+        p.x += sin(uTime * 1.7 * seed.w + seed.z * 40.0) * 0.10 * life + sin(life * (9.0 + 5.0 * seed.w) + seed.z * 61.0) * 0.055 * life + sin(seed.z * 91.0) * 0.22 * life;
+        p.z += cos(uTime * 0.53 + seed.z * 23.0) * 0.04 * life;
+        float alight = step(0.74, fract(seed.z * 7.13 + floor(clock) * 0.618));
+        vGlow = alight * smoothstep(0.36, 0.60, life) * 2.0 * pow(max(1.0 - life, 0.0), 1.4);
+        vec4 mv = modelViewMatrix * vec4(p, 1.0);
+        vSize = 14.0; float lean = 0.75 * sin(uTime * 1.3 * seed.w + seed.z * 51.0); vLean = vec2(sin(lean), cos(lean));
+        vGlow *= 0.55 + 0.75 * fract(seed.z * 31.7);
+        gl_PointSize = vSize * uPixel;
+        gl_Position = projectionMatrix * mv;
+      }`,
+    fragmentShader: `varying float vGlow, vSize; varying vec2 vLean; void main() {
+      // A hot fleck drawn out along its path, in a small red halo.
+      vec2 q = (gl_PointCoord - 0.5) * vSize; q = vec2(q.x * vLean.y + q.y * vLean.x, q.y * vLean.y - q.x * vLean.x);
+      float hot = exp(-0.5 * (q.x * q.x / 0.42 + q.y * q.y / 2.6)), halo = exp(-0.5 * dot(q, q) / 4.8);
+      gl_FragColor = vec4((vec3(5.6, 1.75, 0.32) * hot + vec3(3.0, 0.50, 0.05) * 0.16 * halo) * vGlow * 0.80 * (1.0 - smoothstep(0.36, 0.5, length(gl_PointCoord - 0.5))), 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+  });
+  return new THREE.Points(sparkGeometry, sparkMaterial);
+}
+
+/** The flame of a candle on an upright card. */
+export function createCandleFlame(time: { value: number }) {
+  const material = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: time },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `uniform float uTime; varying vec2 vUv;
+      void main(){ vec2 p = vUv - vec2(0.5, 0.0); float h = vUv.y; float w = 0.16 * sin(h * 3.14159) * (1.0 - h * 0.45) + 0.015;
+        float sway = sin(uTime * 1.1 + h * 2.0) * 0.012 * h;
+        float d = abs(p.x - sway) / w; float core = exp(-d * d * 2.2) * smoothstep(0.0, 0.12, h) * (1.0 - smoothstep(0.75, 1.0, h));
+        vec3 c = mix(vec3(1.0, 0.24, 0.03), vec3(1.0, 0.66, 0.26), smoothstep(0.12, 0.80, core) * (1.0 - 0.75 * smoothstep(0.52, 0.92, h)));
+        c *= core * mix(1.1, 4.6, smoothstep(0.06, 0.34, h));
+        c += vec3(0.1, 0.2, 0.9) * exp(-d * d * 1.5) * (1.0 - smoothstep(0.0, 0.18, h)) * 0.8;
+        gl_FragColor = vec4(c, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
+  return { geometry: new THREE.PlaneGeometry(0.062, 0.098), material };
 }

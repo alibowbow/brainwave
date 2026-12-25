@@ -4,6 +4,7 @@ import { createNoiseVolume } from '../shared/render/fireFlame';
 import { patchSurface } from '../shared/render/interiorSurface';
 import { fbm3, noise3, seeded } from '../shared/render/noise';
 import { fireFlicker } from './fireDetail';
+import { createSparks } from './hearthDecor';
 
 /*
  * The fire of 불멍 힐링, made to be looked at for a long time:
@@ -750,39 +751,7 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
   group.add(flames);
 
   // --- Sparks: a few, slow, never a burst. ----------------------------------------------
-  const count = 26, seeds = new Float32Array(count * 4);
-  for (let i = 0; i < count; i++) seeds.set([(random() - 0.5) * 0.9, (random() - 0.5) * 0.3, random(), 0.5 + random() * 0.5], i * 4);
-  const sparkGeometry = new THREE.BufferGeometry();
-  sparkGeometry.setAttribute('position', new THREE.BufferAttribute(new Float32Array(count * 3), 3));
-  sparkGeometry.setAttribute('seed', new THREE.BufferAttribute(seeds, 4));
-  const sparkMaterial = new THREE.ShaderMaterial({
-    transparent: true, depthWrite: false,
-    // Only their light is added. The target's alpha says how much of the wall shows: a spark that wrote its whole square there would print the shade between the bricks onto the fire.
-    blending: THREE.CustomBlending, blendSrc: THREE.SrcAlphaFactor, blendDst: THREE.OneFactor, blendSrcAlpha: THREE.ZeroFactor, blendDstAlpha: THREE.OneFactor, uniforms: { uTime: time, uPixel: { value: 1 } },
-    vertexShader: `uniform float uTime, uPixel; attribute vec4 seed; varying float vGlow, vSize; varying vec2 vLean;
-      void main() {
-        float clock = uTime * 0.40 * seed.w + fract(seed.z * 5.31 + seed.x * 3.7), life = fract(clock);
-        vec3 p = vec3(seed.x * (1.0 - 0.45 * life), 0.34 + (1.25 * life + 0.45 * life * (1.0 - life)) * (0.75 + 0.5 * fract(seed.z * 17.3)), ${BED.z.toFixed(2)} + seed.y);
-        p.x += sin(uTime * 1.7 * seed.w + seed.z * 40.0) * 0.10 * life + sin(life * (9.0 + 5.0 * seed.w) + seed.z * 61.0) * 0.055 * life + sin(seed.z * 91.0) * 0.22 * life;
-        p.z += cos(uTime * 0.53 + seed.z * 23.0) * 0.04 * life;
-        float alight = step(0.74, fract(seed.z * 7.13 + floor(clock) * 0.618));
-        vGlow = alight * smoothstep(0.36, 0.60, life) * 2.0 * pow(max(1.0 - life, 0.0), 1.4);
-        vec4 mv = modelViewMatrix * vec4(p, 1.0);
-        vSize = 14.0; float lean = 0.75 * sin(uTime * 1.3 * seed.w + seed.z * 51.0); vLean = vec2(sin(lean), cos(lean));
-        vGlow *= 0.55 + 0.75 * fract(seed.z * 31.7);
-        gl_PointSize = vSize * uPixel;
-        gl_Position = projectionMatrix * mv;
-      }`,
-    fragmentShader: `varying float vGlow, vSize; varying vec2 vLean; void main() {
-      // A hot fleck drawn out along its path, in a small red halo.
-      vec2 q = (gl_PointCoord - 0.5) * vSize; q = vec2(q.x * vLean.y + q.y * vLean.x, q.y * vLean.y - q.x * vLean.x);
-      float hot = exp(-0.5 * (q.x * q.x / 0.42 + q.y * q.y / 2.6)), halo = exp(-0.5 * dot(q, q) / 4.8);
-      gl_FragColor = vec4((vec3(5.6, 1.75, 0.32) * hot + vec3(3.0, 0.50, 0.05) * 0.16 * halo) * vGlow * 0.80 * (1.0 - smoothstep(0.36, 0.5, length(gl_PointCoord - 0.5))), 1.0);
-      #include <tonemapping_fragment>
-      #include <colorspace_fragment>
-    }`,
-  });
-  const sparks = new THREE.Points(sparkGeometry, sparkMaterial);
+  const sparks = createSparks(time, random), sparkMaterial = sparks.material;
   sparks.frustumCulled = false; sparks.renderOrder = 3; sparks.name = 'cozy-fire-sparks';
   group.add(sparks);
 
@@ -814,6 +783,8 @@ clHeat *= mix(0.64, 1.05, smoothstep(-0.30, 0.34, bwNoise(clP * 23.0 + 17.0) + 0
       inner.intensity = light.inner * (1 + (flicker - 1) * 1.4);
       return flicker;
     },
+    /** Holds the light still at a given strength. */
+    set(strength: number, glow: number) { flicker = strength; heat.value = glow; key.intensity = light.intensity * strength; inner.intensity = light.inner * (1 + (strength - 1) * 1.4); },
     setPixelRatio(ratio: number) { sparkMaterial.uniforms.uPixel.value = ratio; },
   };
 }

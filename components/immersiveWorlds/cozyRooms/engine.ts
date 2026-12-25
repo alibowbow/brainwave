@@ -1,16 +1,18 @@
 import * as THREE from 'three';
 import { LiveSceneHost, type LiveSceneEngine, type LiveSceneHolder } from '../../liveScene/liveSceneHost';
-import type { CozyWorldId, InParts, WorldBuild, WorldFactory } from './contracts';
+import type { CozyWorldId, WorldBuild, WorldFactory } from './contracts';
 import { HdrPipeline } from '../shared/render/hdrPipeline';
 import { renderScale } from '../shared/render/targets';
-import { compileInParts, drawInParts } from '../shared/render/warmUp';
 
+/** Most pixels a flat world draws: a phone at three pixels a point, or a 1440p monitor. */
+const FLAT_PIXELS=3_700_000;
+/** Share of a flat world's own resolution it steps down to when the GPU cannot follow; its pictures still read as crisp at two thirds. */
+const FLAT_STEPS=[1,.8,.64,.5];
 let serial=0;
 const lifetime={created:0,disposed:0};
 const retired:Array<Record<string,unknown>>=[];
 // The owned QA harness can request the previous direct path for comparisons.
 let directPreferred=false;
-const inParts=<T,>(work:InParts<T>):work is Generator<void,T>=>typeof (work as Generator<void,T>|undefined)?.next==='function';
 export function preferCozyDirectRendering(direct:boolean){directPreferred=direct;}
 export class CozyEngine implements LiveSceneEngine {
   private renderer: THREE.WebGLRenderer;
@@ -25,6 +27,9 @@ export class CozyEngine implements LiveSceneEngine {
   private gl:WebGL2RenderingContext;
   private sync:WebGLSync|null=null;
   private syncRevision=0;
+  /** A flat world hands over its next picture while the GPU still draws the last one: waiting for it would drop every other frame. */
+  private earlier:{sync:WebGLSync;revision:number}|null=null;
+  private flatStep=0;private strain=-30;
   private image={requestedRevision:0,submittedRevision:0,completedRevision:0,requestedAt:0,submittedAt:0,completedAt:0};
   private pendingDt:number|null=null;
   private requestedSize:{width:number;height:number;dpr:number}|null=null;
@@ -42,7 +47,7 @@ export class CozyEngine implements LiveSceneEngine {
   private ray=new THREE.Raycaster();
   readonly instance=++serial;
   constructor(private canvas:HTMLCanvasElement, private factory:WorldFactory, private onLost:()=>void) {
-    this.renderer=new THREE.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
+    this.renderer=new THREE.WebGLRenderer({canvas,antialias:!factory.flat,alpha:false,powerPreference:'high-performance'});
     this.gl=this.renderer.getContext() as WebGL2RenderingContext;
     this.renderer.outputColorSpace=THREE.SRGBColorSpace;
     this.renderer.toneMapping=THREE.ACESFilmicToneMapping;
@@ -59,20 +64,16 @@ export class CozyEngine implements LiveSceneEngine {
   async init(){
     if(this.dead||this.failure)return;
     try{
-      this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();
-      const built=this.factory();
-      if(inParts(built)){const world=await this.workThrough(built);if(!world)return;this.world=world;}else this.world=built;
-      this.phases.factoryEnd=performance.now();
+      this.gpu.phase='factory';this.phases.factoryStart=performance.now();this.requestImage();this.world=this.factory();this.phases.factoryEnd=performance.now();
       this.gpu.phase='init';this.world.resize(this.aspect);this.rotation.copy(this.world.camera.quaternion);this.world.update(this.time,0);
-      this.gpu.phase='post';const rest=this.preparePost(this.world);
-      if(rest){await this.workThrough(rest);if(this.dead||this.failure)return;await this.warmPicture(this.world);if(this.dead||this.failure)return;}
+      this.gpu.phase='post';this.preparePost(this.world);
       if(this.world.settle){this.gpu.phase='settle';this.applySize();await this.settleFirst(this.world);if(this.dead||this.failure)return;}
       this.gpu.phase='initialized';this.phases.initEnd=performance.now();
     }catch(error){this.fail(error,false);throw error;}
   }
   /** HDR is the quality path; without float targets the direct path remains. Runs once, before the first frame. */
-  private preparePost(world:WorldBuild):Generator<void,void>|null{
-    if(!directPreferred){
+  private preparePost(world:WorldBuild){
+    if(!directPreferred&&!this.factory.flat){
       try{this.post=HdrPipeline.create(this.renderer,{settings:world.post,volume:world.createVolume?()=>world.createVolume!():null});}
       catch{this.post=null;}
     }
@@ -81,9 +82,8 @@ export class CozyEngine implements LiveSceneEngine {
     // Sizes already applied are forwarded; later sizes go through applySize.
     if(this.post&&this.requestedSize&&!this.sizeDirty)this.post.setSize(this.requestedSize.width,this.requestedSize.height,this.requestedSize.dpr);
     world.setPostActive?.(!!this.post);
-    const rest=world.prepare?.(this.renderer);
-    this.canvas.dataset.post=this.post?JSON.stringify(this.post.report):'direct';
-    return inParts(rest)?rest:null;
+    world.prepare?.(this.renderer);
+    this.canvas.dataset.post=this.post?JSON.stringify(this.post.report):this.factory.flat?'flat':'direct';
   }
   /** Pixels the scene is rendered at before any thermal step down, which only resamples settled light. */
   private settleStep(world:WorldBuild){
@@ -95,49 +95,22 @@ export class CozyEngine implements LiveSceneEngine {
   private async settleFirst(world:WorldBuild){
     for(let done=false;!done;){
       done=this.settleStep(world);
-      await this.breathe();
-      if(this.dead||this.failure)return;
-    }
-  }
-  /** Gives the page its turn until the GPU has finished what it was handed. */
-  private async breathe(){
-    const sync=this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync)throw new Error('Cozy GPU fenceSync returned null');
-    try{
-      this.gl.flush();
-      for(const started=performance.now();;){
-        await new Promise(resolve=>setTimeout(resolve,0));
-        if(this.dead||this.failure)return;
-        const status=this.gl.clientWaitSync(sync,0,0);
-        if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED)break;
-        if(status!==this.gl.TIMEOUT_EXPIRED||performance.now()-started>=120000)throw new Error('Cozy GPU settling did not complete');
-      }
-    }finally{this.gl.deleteSync(sync);}
-  }
-  /** Works through setup handed over in parts; null when the engine was given up meanwhile. */
-  private async workThrough<T>(work:Generator<void,T>):Promise<T|null>{
-    for(;;){
-      const part=work.next();
-      if(part.done)return part.value;
-      await this.breathe();
-      if(this.dead||this.failure){work.return(undefined as T);return null;}
-    }
-  }
-  /** The first picture, small and unseen, pass by pass: whatever the GPU still has to make ready never halts the page for long. */
-  private async warmPicture(world:WorldBuild){
-    const {renderer,post,time}=this,{scene,camera}=world;
-    if(!post){
-      // Straight to the canvas, which is still small and not shown yet.
-      await this.workThrough(compileInParts(renderer,scene,camera,null));
-      if(!this.dead&&!this.failure)await this.workThrough(drawInParts(renderer,scene,camera,null));
-    }else if(this.requestedSize){
-      const {width,height,dpr}=this.requestedSize;post.setSize(width,height,dpr);
-      await this.workThrough(post.warmUp(scene,camera,time));
-      this.sizeDirty=true;
+      const sync=this.gl.fenceSync(this.gl.SYNC_GPU_COMMANDS_COMPLETE,0);if(!sync)throw new Error('Cozy GPU fenceSync returned null');
+      try{
+        this.gl.flush();
+        for(const started=performance.now();;){
+          await new Promise(resolve=>setTimeout(resolve,0));
+          if(this.dead||this.failure)return;
+          const status=this.gl.clientWaitSync(sync,0,0);
+          if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED)break;
+          if(status!==this.gl.TIMEOUT_EXPIRED||performance.now()-started>=120000)throw new Error('Cozy GPU settling did not complete');
+        }
+      }finally{this.gl.deleteSync(sync);}
     }
   }
   setSize(width:number,height:number,dpr:number){
     if(this.dead||this.failure)return;
-    const w=Math.max(1,width),h=Math.max(1,height),ratio=Math.min(2,Math.max(1,dpr));
+    const w=Math.max(1,width),h=Math.max(1,height),ratio=Math.min(this.factory.flat?3:2,Math.max(1,dpr));
     this.aspect=w/h;
     const previous=this.requestedSize;
     if(!previous||previous.width!==w||previous.height!==h||previous.dpr!==ratio){
@@ -153,7 +126,10 @@ export class CozyEngine implements LiveSceneEngine {
   }
   private applySize(){
     if(!this.requestedSize||!this.sizeDirty)return;
-    const {width:w,height:h,dpr}=this.requestedSize,ratio=dpr*(this.post?1:this.world?.directScale??1);
+    const {width:w,height:h,dpr}=this.requestedSize;
+    // A flat world is cheap enough for every pixel of a phone; only very large screens are held back.
+    const full=Math.min(dpr,Math.max(1,Math.sqrt(FLAT_PIXELS/(w*h))));
+    const ratio=this.factory.flat?Math.max(Math.min(full,.6),full*FLAT_STEPS[this.flatStep]):dpr;
     // Three r186 setPixelRatio already calls setSize, and setSize rewrites the
     // backing buffer even for identical values. Keep real resize/DPR changes,
     // but do not reset it again on same-size holder/ResizeObserver callbacks.
@@ -187,18 +163,33 @@ export class CozyEngine implements LiveSceneEngine {
   }
   private visible(){return this.canvas.isConnected!==false&&(typeof document==='undefined'||!document.hidden);}
   private clearPoll(){if(this.poll!==null){clearTimeout(this.poll);this.poll=null;}}
-  private deleteFence(){const sync=this.sync;this.sync=null;this.syncRevision=0;if(sync)this.gl.deleteSync(sync);}
+  private deleteFence(){
+    const sync=this.sync,earlier=this.earlier;this.sync=null;this.syncRevision=0;this.earlier=null;
+    if(earlier)this.gl.deleteSync(earlier.sync);if(sync)this.gl.deleteSync(sync);
+  }
   private assertUsable(){if(this.dead||this.failure||this.gl.isContextLost())throw new Error(this.failure??'Cozy WebGL context lost or engine disposed');}
+  /** Room for another batch: nothing unfinished, or for a flat world in motion one at most. */
   private batchComplete(){
     this.assertUsable();
+    if(this.earlier){
+      if(!this.finished(this.earlier.sync))return false;
+      const {sync,revision}=this.earlier;this.earlier=null;this.gl.deleteSync(sync);this.complete(revision);
+    }
     if(!this.sync)return true;
-    const status=this.gl.clientWaitSync(this.sync,0,0);this.gpu.polls++;
+    if(this.finished(this.sync)){const revision=this.syncRevision;this.deleteFence();this.complete(revision);return true;}
+    if(!this.factory.flat||!this.animating||this.sizeDirty)return false;
+    this.earlier={sync:this.sync,revision:this.syncRevision};this.sync=null;this.syncRevision=0;
+    return true;
+  }
+  private complete(revision:number){
+    this.assertUsable();this.gpu.completed++;this.gpu.lastComplete=performance.now();
+    if(revision>this.image.completedRevision){this.image.completedRevision=revision;this.image.completedAt=this.gpu.lastComplete;}
+  }
+  private finished(sync:WebGLSync){
+    const status=this.gl.clientWaitSync(sync,0,0);this.gpu.polls++;
     this.assertUsable();
     if(status===this.gl.ALREADY_SIGNALED||status===this.gl.CONDITION_SATISFIED){
       this.gpu.lastWait=status===this.gl.ALREADY_SIGNALED?'ALREADY_SIGNALED':'CONDITION_SATISFIED';
-      const revision=this.syncRevision;
-      this.deleteFence();this.assertUsable();this.gpu.completed++;this.gpu.lastComplete=performance.now();
-      if(revision>this.image.completedRevision){this.image.completedRevision=revision;this.image.completedAt=this.gpu.lastComplete;}
       return true;
     }
     if(status===this.gl.TIMEOUT_EXPIRED){
@@ -209,8 +200,18 @@ export class CozyEngine implements LiveSceneEngine {
     this.gpu.lastWait=status===this.gl.WAIT_FAILED?'WAIT_FAILED':`unexpected ${status}`;
     throw new Error(`Cozy GPU fence ${this.gpu.lastWait}`);
   }
+  /**
+   * Fewer pixels once the GPU has kept a flat world waiting again and again. Only blocked frames count, so a
+   * screen that simply refreshes slowly (30 Hz while saving power) keeps its sharp picture.
+   */
+  private watchPace(blocked:boolean){
+    if(!this.factory.flat||this.flatStep>=FLAT_STEPS.length-1)return;
+    this.strain=this.strain<0?this.strain+1:Math.max(0,this.strain+(blocked?1:-.25));
+    if(this.strain<20)return;
+    this.flatStep++;this.strain=-30;this.sizeDirty=true;this.requestImage();
+  }
   private schedulePoll(){
-    if(this.poll!==null||this.animating||this.dead||this.failure||(this.pendingDt===null&&!this.sync)||!this.visible())return;
+    if(this.poll!==null||this.animating||this.dead||this.failure||(this.pendingDt===null&&!this.sync&&!this.earlier)||!this.visible())return;
     this.poll=setTimeout(()=>{
       this.poll=null;
       if(this.dead||this.failure||!this.visible())return;
@@ -278,6 +279,7 @@ export class CozyEngine implements LiveSceneEngine {
       const before=this.frames;
       try{this.renderFrame((now-this.last)/1000);}catch{return;}
       if(this.frames!==before)this.last=now;
+      this.watchPace(this.frames===before);
       this.scheduleAnimation();
     });
   }
@@ -290,7 +292,7 @@ export class CozyEngine implements LiveSceneEngine {
     else if(this.pendingDt!==0)this.pendingDt=null;
     this.schedulePoll();
   }
-  drag(dx:number,dy:number){if(!this.dead&&!this.failure)this.aim.set(THREE.MathUtils.clamp(-dx*.22,-.18,.18),THREE.MathUtils.clamp(-dy*.17,-.11,.11));}
+  drag(dx:number,dy:number){if(!this.dead&&!this.failure){const {yaw,pitch}=this.world?.turn??{yaw:.18,pitch:.11};this.aim.set(THREE.MathUtils.clamp(-dx*.22,-yaw,yaw),THREE.MathUtils.clamp(-dy*.17,-pitch,pitch));}}
   releaseDrag(){
     if(this.dead||this.failure)return;
     this.aim.set(0,0);this.requestImage(!this.animating);
@@ -308,7 +310,7 @@ export class CozyEngine implements LiveSceneEngine {
   }
   diagnostics(){const targets:Array<{action:string;x:number;y:number;z:number}>=[];if(this.world){this.world.scene.updateMatrixWorld(true);this.world.scene.traverse(o=>{if(o.userData.cozyAction){const p=o.getWorldPosition(new THREE.Vector3()).project(this.world!.camera);targets.push({action:o.userData.cozyAction,x:(p.x+1)/2,y:(1-p.y)/2,z:p.z});}});}return {instance:this.instance,taps:this.taps,lastHit:this.lastHit,frames:this.frames,time:this.time,running:!!this.raf,post:this.post?.report??null,image:this.imageSnapshot(),gpu:this.gpuSnapshot(),phases:{...this.phases},targets,drawCalls:this.renderer.info.render.calls,triangles:this.renderer.info.render.triangles,memory:{...this.renderer.info.memory},lifetime:{...lifetime}};}
   private imageSnapshot(){return {...this.image,dirty:this.image.requestedRevision>this.image.submittedRevision,awaitingCompletion:this.image.submittedRevision>this.image.completedRevision,sizeDirty:this.sizeDirty};}
-  private gpuSnapshot(){return {...this.gpu,inFlight:this.sync?1:0,unconfirmed:this.gpu.submitted-this.gpu.completed,pending:this.pendingDt,pollScheduled:this.poll!==null,failure:this.failure,cleanupErrors:[...this.cleanupErrors]};}
+  private gpuSnapshot(){return {...this.gpu,inFlight:(this.sync?1:0)+(this.earlier?1:0),unconfirmed:this.gpu.submitted-this.gpu.completed,pending:this.pendingDt,pollScheduled:this.poll!==null,failure:this.failure,cleanupErrors:[...this.cleanupErrors]};}
   dispose(){
     if(this.dead)return;
     this.phases.disposeStart=performance.now();this.dead=true;

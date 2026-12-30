@@ -1,5 +1,7 @@
 # PR #60: bounded campfire and water material refinement
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 This follow-up starts from remote PR head `813b4ef7f468366e330893f13c27962249f1c3b5`. The approved DeepNight portrait correction is preserved. Tested material source: `6623c083888e2baece9da11436fe35694a7fcebf`. The later evidence commit contains only documentation and original browser captures.
 
 ## Scope and visual decisions
@@ -18,12 +20,12 @@ All images below are original PNGs from Chromium's actual WebGL canvas, at devic
 
 | World / viewport | Before, remote head `813b4ef` | After, source `6623c08` |
 | --- | --- | --- |
-| Mountain desktop 1440×900 | [PNG](qa/evidence/material-refinement/before/mountain-desktop.png) | [PNG](qa/evidence/material-refinement/mountain-desktop.png) |
-| Mountain portrait 390×844 | [PNG](qa/evidence/material-refinement/before/mountain-portrait.png) | [PNG](qa/evidence/material-refinement/mountain-portrait-initial.png) |
-| Lakeside desktop 1440×900 | [PNG](qa/evidence/material-refinement/before/lakeside-desktop.png) | [PNG](qa/evidence/material-refinement/lakeside-desktop.png) |
-| Lakeside portrait 390×844 | [PNG](qa/evidence/material-refinement/before/lakeside-portrait.png) | [PNG](qa/evidence/material-refinement/lakeside-portrait-initial.png) |
-| DeepNight desktop control | [PNG](qa/evidence/material-refinement/before/deep-desktop.png) | [PNG](qa/evidence/material-refinement/deep-desktop.png) |
-| DeepNight portrait control | [PNG](qa/evidence/material-refinement/before/deep-portrait.png) | [PNG](qa/evidence/material-refinement/deep-portrait-initial.png) |
+| Mountain desktop 1440×900 | PNG | PNG |
+| Mountain portrait 390×844 | PNG | PNG |
+| Lakeside desktop 1440×900 | PNG | PNG |
+| Lakeside portrait 390×844 | PNG | PNG |
+| DeepNight desktop control | PNG | PNG |
+| DeepNight portrait control | PNG | PNG |
 
 The final DeepNight time-zero desktop and portrait are byte-identical to the approved baseline captures. The bench viewpoint, overlapping ridges, distant house lights and entire lantern are therefore preserved at both exact sampled views, in addition to unchanged scene source. Later post-interaction images can differ because the test has deliberately advanced time and changed lamp brightness.
 

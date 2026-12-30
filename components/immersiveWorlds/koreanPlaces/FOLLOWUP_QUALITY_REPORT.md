@@ -1,5 +1,7 @@
 # KoreanPlaces — bounded quality follow-up
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Original PR: [#57](https://github.com/alibowbow/brainwave/pull/57), final [handoff](https://github.com/alibowbow/brainwave/pull/57#issuecomment-5983982007). Original branch `codex/korean-places-three-worlds` was verified at the required `0e09a28a175b0aab8a52443c14a506f54b6998ee` before work. The new branch is `codex/korean-places-quality-followup-20261004`, based on that exact commit, targeting the original branch rather than main. No original PR edits, merge, force push or manual deployment were performed.
 
 **Final locally tested source: `bbc321dcf9fcaa107154c9802e6ef49e7021699c`. Published equivalent source: [`b72ed33ec990b7bf0e1414a381fb80437bb5d855`](https://github.com/alibowbow/brainwave/commit/b72ed33ec990b7bf0e1414a381fb80437bb5d855).** Both have the identical full Git tree `110123abdea8a90a481b3f886ced081a540cb375`. Local Git had no push credential, so the existing GitHub connection published the same blobs/tree with new commit metadata; no new token was obtained. The following evidence commit adds only reports, images and verification artifacts. Raw run records and comparison labels preserve the local tested commit IDs. See the [publication mapping](qa/evidence/final/publication-map.json). Implementation was frozen locally at `33dd03a383a77311f4aaf4d828f537301222fae9`; later local source commits refine only the isolated verifier. Shared input/runtime files are byte-identical to the original branch.
@@ -28,9 +30,9 @@ Initial paused real Three.js captures; chrome PNGs explicitly show **initial vis
 
 | Scene | Desktop 1365×900 | Portrait 390×844 | Fold viewport 960×700 | Chrome 1365×900 | Before / after |
 | --- | --- | --- | --- | --- | --- |
-| 시골 여름밤 | [PNG](qa/evidence/final/rural-desktop.png) | [PNG](qa/evidence/final/rural-portrait.png) | [PNG](qa/evidence/final/rural-fold.png) | [PNG](qa/evidence/final/rural-chrome.png) | [desktop](qa/evidence/final/comparisons/rural-desktop-before-after.png) · [portrait](qa/evidence/final/comparisons/rural-portrait-before-after.png) |
-| 산사의 아침 | [PNG](qa/evidence/final/temple-desktop.png) | [PNG](qa/evidence/final/temple-portrait.png) | [PNG](qa/evidence/final/temple-fold.png) | [PNG](qa/evidence/final/temple-chrome.png) | [desktop](qa/evidence/final/comparisons/temple-desktop-before-after.png) · [portrait](qa/evidence/final/comparisons/temple-portrait-before-after.png) |
-| 소쩍새 밤 | [PNG](qa/evidence/final/scops-desktop.png) | [PNG](qa/evidence/final/scops-portrait.png) | [PNG](qa/evidence/final/scops-fold.png) | [PNG](qa/evidence/final/scops-chrome.png) | [desktop](qa/evidence/final/comparisons/scops-desktop-before-after.png) · [portrait](qa/evidence/final/comparisons/scops-portrait-before-after.png) |
+| 시골 여름밤 | PNG | PNG | PNG | PNG | desktop · portrait |
+| 산사의 아침 | PNG | PNG | PNG | PNG | desktop · portrait |
+| 소쩍새 밤 | PNG | PNG | PNG | PNG | desktop · portrait |
 
 Baseline source: `42cc8bd67e24d9bd029095c5278c01bae57edf37`, baseline evidence head: `0e09a28a175b0aab8a52443c14a506f54b6998ee`. Final art was directly reviewed in all six desktop/portrait images. [Comparison manifest](qa/evidence/final/comparisons/comparison-manifest.json) records baseline/final/comparison hashes, dimensions and exact pasted pixel bounds.
 

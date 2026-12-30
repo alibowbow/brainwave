@@ -1,5 +1,7 @@
 # Cozy Rooms — rendered evidence and handoff
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Evidence date: 2026-10-04. Tested implementation: `30851e8667c822bf7f400974f469dfa454524454`.
 
 - Production source SHA-256: `86c8383a3720ffa60cecbfd022d5234945af17bf88ad8edb14741202b3ee645c`
@@ -12,9 +14,9 @@ Evidence date: 2026-10-04. Tested implementation: `30851e8667c822bf7f400974f469d
 | World | Desktop 1280×850 | Portrait 412×915 | Additional viewport |
 | --- | --- | --- | --- |
 | 불멍 힐링 | — | — | 옛 방의 사진은 지웠습니다. 지금 모습은 `public/immersive-worlds/hearth/` |
-| 수면 준비 | [PNG](evidence/sleep_prep-desktop.png) | [PNG](evidence/sleep_prep-portrait.png) | — |
-| 파워 냅 | [PNG](evidence/power_nap-desktop.png) | [PNG](evidence/power_nap-portrait.png) | [Fold-inner viewport, 673×841](evidence/power_nap-fold-inner-viewport.png) |
-| 겨울 산장 | [PNG](evidence/nature-winter_lodge-desktop.png) | [PNG](evidence/nature-winter_lodge-portrait.png) | [Landscape viewport, 915×412](evidence/nature-winter_lodge-landscape-viewport.png) |
+| 수면 준비 | PNG | PNG | — |
+| 파워 냅 | PNG | PNG | Fold-inner viewport, 673×841 |
+| 겨울 산장 | PNG | PNG | Landscape viewport, 915×412 |
 
 All 11 final PNGs were visually inspected, with an independent second review. Each space has its own geometry, camera, lighting, materials and spatial composition. Corrections include nonperiodic hearth masonry and darker coal, curved sleep-room foliage and softer curtains, rooted terrace vegetation and transmitted canopy light, and continuously spiraling evergreen limbs with supported tapered snow and smooth mountain slopes in the winter view. No repeated background or placeholder image is used.
 

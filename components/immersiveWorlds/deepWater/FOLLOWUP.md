@@ -1,5 +1,7 @@
 # DeepWater bounded follow-up
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Original PR56 / branch `codex/deep-water-worlds` is pinned to expected head **33aff89945cb6911279073e4156eca24ab4842b8**. The original remote head was read before work and again when the user changed the publishing instruction; both matched. This isolated branch is **codex/deep-water-followup-33aff899**. It targets the original branch through a separate draft follow-up PR, without overwriting it, force-pushing, merging, or editing main. Publication requires another exact original-head check.
 
 Baseline main **14940149cc5c0fccb778b58d4d755a04aea55e53**, including protected seaside PR51, is an ancestor. No AGENTS.md or .agents/skills were present in this checkout or checked workspace parents. README/package validation instructions were followed.
@@ -45,13 +47,13 @@ Physical Fold/device performance, thermal behavior, native OS fullscreen integra
 
 | Normal clean scene | Desktop | Portrait | Fold inner | Landscape |
 | --- | --- | --- | --- | --- |
-| Waterfall | [PNG](qa/evidence/followup/waterfall-desktop.png) | [PNG](qa/evidence/followup/waterfall-portrait.png) | [PNG](qa/evidence/followup/waterfall-fold-inner.png) | [PNG](qa/evidence/followup/waterfall-landscape.png) |
-| Cave | [PNG](qa/evidence/followup/cave-desktop.png) | [PNG](qa/evidence/followup/cave-portrait.png) | [PNG](qa/evidence/followup/cave-fold-inner.png) | [PNG](qa/evidence/followup/cave-landscape.png) |
-| Sea | [PNG](qa/evidence/followup/sea-desktop.png) | [PNG](qa/evidence/followup/sea-portrait.png) | [PNG](qa/evidence/followup/sea-fold-inner.png) | [PNG](qa/evidence/followup/sea-landscape.png) |
+| Waterfall | PNG | PNG | PNG | PNG |
+| Cave | PNG | PNG | PNG | PNG |
+| Sea | PNG | PNG | PNG | PNG |
 
 | Forced byte reflection | Desktop | Portrait | Fold inner |
 | --- | --- | --- | --- |
-| Waterfall | [PNG](qa/evidence/followup/waterfall-byte-desktop.png) | [PNG](qa/evidence/followup/waterfall-byte-portrait.png) | [PNG](qa/evidence/followup/waterfall-byte-fold-inner.png) |
-| Cave | [PNG](qa/evidence/followup/cave-byte-desktop.png) | [PNG](qa/evidence/followup/cave-byte-portrait.png) | [PNG](qa/evidence/followup/cave-byte-fold-inner.png) |
+| Waterfall | PNG | PNG | PNG |
+| Cave | PNG | PNG | PNG |
 
-Visible-chrome fixture evidence: [waterfall](qa/evidence/followup/waterfall-chrome-visible.png), [cave](qa/evidence/followup/cave-chrome-visible.png), [sea](qa/evidence/followup/sea-chrome-visible.png).
+Visible-chrome fixture evidence: waterfall, cave, sea.

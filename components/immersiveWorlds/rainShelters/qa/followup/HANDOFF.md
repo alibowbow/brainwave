@@ -1,5 +1,7 @@
 # RainShelters follow-up handoff
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Bounded visual and render-target correction is complete at validated source `1897ea5295fa1a88777e3aae8f969d888df607d4`. Local typecheck, 164 tests in 24 files (17 new compatibility-policy cases), production build and bundle gates passed. Eight fresh baseline and sixteen normal/byte after captures passed. Thirty-two separate compatibility/input/motion/lifecycle browser segments passed (168 labeled checks). These are segmented tests, not a single uninterrupted full-app run. Remote publication and exact-head CI are recorded in the PR after publication.
 
 ## Branch and scope
@@ -20,10 +22,10 @@ SummerStorm preserves its seated shelter/camera/awning/props and calm motion. It
 
 | Focus | Before | After normal | After byte |
 | --- | --- | --- | --- |
-| Garden desktop | [PNG](evidence/before-window-normal-desktop.png) | [PNG](evidence/after-window-normal-desktop.png) | [PNG](evidence/after-window-byte-desktop.png) |
-| Garden portrait | [PNG](evidence/before-window-normal-portrait.png) | [PNG](evidence/after-window-normal-portrait.png) | [PNG](evidence/after-window-byte-portrait.png) |
-| Storm desktop | [PNG](evidence/before-storm-normal-desktop.png) | [PNG](evidence/after-storm-normal-desktop.png) | [PNG](evidence/after-storm-byte-desktop.png) |
-| Storm portrait | [PNG](evidence/before-storm-normal-portrait.png) | [PNG](evidence/after-storm-normal-portrait.png) | [PNG](evidence/after-storm-byte-portrait.png) |
+| Garden desktop | PNG | PNG | PNG |
+| Garden portrait | PNG | PNG | PNG |
+| Storm desktop | PNG | PNG | PNG |
+| Storm portrait | PNG | PNG | PNG |
 
 ## Compatibility result
 

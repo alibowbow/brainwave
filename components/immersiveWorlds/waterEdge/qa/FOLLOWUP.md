@@ -1,5 +1,7 @@
 # WaterEdge bounded material/compatibility follow-up
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 **Historical c6 checkpoint report.** The findings, failed lifecycle gates and raw evidence below remain unchanged. The separately authorized PR64 disposal/submission continuation is documented in [LIFECYCLE.md](LIFECYCLE.md); its new source-bound results do not relabel these earlier failures.
 
 This continuation starts from original draft PR #58 at exact head `299a18911b2b7818149e4997dc2101b9c760bef5`. The original remote branch was verified before the isolated checkout. It is not written, merged or force-pushed. The follow-up branch is `codex/water-edge-material-compat`; its PR targets `codex/water-edge-three-worlds` to show only this correction.
@@ -42,12 +44,12 @@ These are lossless native full-viewport Chromium PNGs of real HTML + WebGL. A fe
 
 | World/view | Original before | Normal after | Forced-byte after |
 | --- | --- | --- | --- |
-| Shore desktop | [PNG](pebble-shore-desktop.png) | [PNG](followup-evidence/pebble-shore-normal-desktop-visual-initial.png) | [PNG](followup-evidence/pebble-shore-byte-desktop-visual-initial.png) |
-| Shore portrait | [PNG](pebble-shore-portrait.png) | [PNG](followup-evidence/pebble-shore-normal-portrait-visual-initial.png) | [PNG](followup-evidence/pebble-shore-byte-portrait-visual-initial.png) |
-| Valley desktop | [PNG](summer-valley-desktop.png) | [PNG](followup-evidence/summer-valley-normal-desktop-visual-initial.png) | [PNG](followup-evidence/summer-valley-byte-desktop-visual-initial.png) |
-| Valley portrait | [PNG](summer-valley-portrait.png) | [PNG](followup-evidence/summer-valley-normal-portrait-visual-initial.png) | [PNG](followup-evidence/summer-valley-byte-portrait-visual-initial.png) |
-| Pond desktop | [PNG](night-pond-desktop.png) | [PNG](followup-evidence/night-pond-normal-desktop-visual-initial.png) | N/A: no owned float colour target |
-| Pond portrait | [PNG](night-pond-portrait.png) | [PNG](followup-evidence/night-pond-normal-portrait-visual-initial.png) | N/A |
+| Shore desktop | PNG | PNG | PNG |
+| Shore portrait | PNG | PNG | PNG |
+| Valley desktop | PNG | PNG | PNG |
+| Valley portrait | PNG | PNG | PNG |
+| Pond desktop | PNG | PNG | N/A: no owned float colour target |
+| Pond portrait | PNG | PNG | N/A |
 
 Primary and independent reviewers inspected all ten originals and all ten final still images. The finite material correction passes: repeated scratches/metallic dry crowns are gone, restrained mineral grain and contact lighting remain, and geometry/composition is preserved. Normal valley and pond desktop/portrait RGB pixels are **identical to the original committed PNGs**. Shore mean absolute 8-bit channel change is 6.34333 desktop / 4.75507 portrait; this is a comparison statistic, not a quality score. Its top 20% sky region remains pixel-identical.
 
@@ -69,9 +71,9 @@ Behavior uses trusted browser mouse input and Playwright touchscreen/CDP touch c
 
 | Native post-input view | Normal | Forced byte |
 | --- | --- | --- |
-| Shore | [PNG](followup-evidence/pebble-shore-normal-desktop-behavior-post-native-input.png) | [PNG](followup-evidence/pebble-shore-byte-desktop-behavior-post-native-input.png) |
-| Valley | [PNG](followup-evidence/summer-valley-normal-desktop-behavior-post-native-input.png) | [PNG](followup-evidence/summer-valley-byte-desktop-behavior-post-native-input.png) |
-| Pond | [PNG](followup-evidence/night-pond-normal-desktop-behavior-post-native-input.png) | N/A |
+| Shore | PNG | PNG |
+| Valley | PNG | PNG |
+| Pond | PNG | N/A |
 
 All twenty native PNGs were directly inspected by the primary reviewer; the independent reviewer additionally checked all ten final stills against all ten original images and rehashed them. The first three normal behavior reports store pause-window before/after fields under `postInteractionRendered`; the actual burst interval is `trustedTouchTapPaused.after` to `postInteractionRendered.before`, supported by the asserted frame increment and render telemetry. The later two byte reports also record an explicit `beforeBurst`. Do not confuse pause-window equality with an absence of motion.
 

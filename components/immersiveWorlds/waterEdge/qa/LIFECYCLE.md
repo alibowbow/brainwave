@@ -1,5 +1,7 @@
 # PR64 disposal and submission follow-up
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 This report continues PR64 after the independently approved `c6cad439abbaae54884292c6cc6ea60c76587e32` material/compatibility checkpoint. No further material, geometry, lighting, water shader, camera, target-size or texture changes were made. The production correction is confined to the owned `runtime.ts` and new `gpuSubmission.ts`. All other new files are owned QA, instrumentation or handoff documentation. Shared core, wrappers, other scenes, dependencies, main and original PR58 are untouched.
 
 The original PR58 guard remains `299a18911b2b7818149e4997dc2101b9c760bef5`. Publication updates only `codex/water-edge-material-compat` / draft PR64, without force or merge. Preserve main `14940149cc5c0fccb778b58d4d755a04aea55e53`, the entire sea PR51 and all later owner changes during integration.
@@ -80,11 +82,11 @@ All ten final still PNGs are **SHA-256 file-identical and RGBA pixel-identical**
 
 | Scene/mode | Final desktop | Final portrait |
 | --- | --- | --- |
-| Pond normal | [PNG](submission-evidence/final-night-pond-normal-desktop-visual-initial.png) | [PNG](submission-evidence/final-night-pond-normal-portrait-visual-initial.png) |
-| Valley normal | [PNG](submission-evidence/final-summer-valley-normal-desktop-visual-initial.png) | [PNG](submission-evidence/final-summer-valley-normal-portrait-visual-initial.png) |
-| Valley byte | [PNG](submission-evidence/final-summer-valley-byte-desktop-visual-initial.png) | [PNG](submission-evidence/final-summer-valley-byte-portrait-visual-initial.png) |
-| Shore normal | [PNG](submission-evidence/final-pebble-shore-normal-desktop-visual-initial.png) | [PNG](submission-evidence/final-pebble-shore-normal-portrait-visual-initial.png) |
-| Shore byte | [PNG](submission-evidence/final-pebble-shore-byte-desktop-visual-initial.png) | [PNG](submission-evidence/final-pebble-shore-byte-portrait-visual-initial.png) |
+| Pond normal | PNG | PNG |
+| Valley normal | PNG | PNG |
+| Valley byte | PNG | PNG |
+| Shore normal | PNG | PNG |
+| Shore byte | PNG | PNG |
 
 Exact source SHA-256: `27794d8a365d0c32d3396f06849aa8b557908963f7a093495943c42dbd10b9da`; harness: `5a8c9e998bb6332fa0691d89c369de40c468bfff41f8db8893bc8c8a39371f42`; built harness tree: `789f1cf31ce3840e71a9a50a283f1d811dc4f2f888124ebd10d5768e7eb4d91b`; verifier: `93af8cef0201bf870f2546d20165ef2be12ff8f93305f207514213c9a4e9d963`. [lifecycle-manifest.json](lifecycle-manifest.json) retains every report/image hash, actual draw count, disposal phase, completion/readback timing and before/after pixel comparison. Its SHA-256 is `23ab398c71283330eecd9437369becb39c67f9acc682fe2974b4f800a3224f83`.
 

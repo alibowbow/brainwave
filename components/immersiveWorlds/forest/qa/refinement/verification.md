@@ -1,5 +1,7 @@
 # Morning Forest bounded follow-up
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Captured local runtime source: `7dd22c762fc8af1477257377c349344b2dbd0c37`.
 Published equivalent runtime source: [`f231cc77c24d3e20cbb534412d4eafa9c47b5553`](https://github.com/alibowbow/brainwave/commit/f231cc77c24d3e20cbb534412d4eafa9c47b5553).
 Both complete Git trees are exactly `ac7baf26c1d2eaba79629bc824a6c3050fbb56fa`: every file byte is identical; only commit metadata differs.
@@ -58,13 +60,13 @@ Each image has its own hash, exact dimensions, capture method and observed state
 
 | View | Normal | Forced byte |
 | --- | --- | --- |
-| Desktop, intact harness DOM, 1280×800 | [PNG](normal-desktop-paused-first.png) | [PNG](byte-desktop-paused-first.png) |
-| Portrait, intact harness DOM, 344×800 | [PNG](normal-portrait-paused.png) | [PNG](byte-portrait-paused.png) |
-| Desktop scene-only native PNG | [PNG](normal-desktop-scene.png) | [PNG](byte-desktop-scene.png) |
-| Portrait scene-only native PNG | [PNG](normal-portrait-scene.png) | [PNG](byte-portrait-scene.png) |
+| Desktop, intact harness DOM, 1280×800 | PNG | PNG |
+| Portrait, intact harness DOM, 344×800 | PNG | PNG |
+| Desktop scene-only native PNG | PNG | PNG |
+| Portrait scene-only native PNG | PNG | PNG |
 
-[Motion/real-pointer drag then pause](normal-motion-drag-paused.png) and
-[repeated paused resize/holder restoration](normal-paused-holder-restored.png)
+Motion/real-pointer drag then pause and
+repeated paused resize/holder restoration
 use the native 882×344 layout. These are browser compositor captures of real
 geometry, not pasted/stitched imagery. Scene-only readback is explicitly
 supplemental and does not prove DOM composition. All listed final pixels were
@@ -137,7 +139,7 @@ and audio integration remain the shared owner's responsibility.
 The local production visit failed with `ERR_EMPTY_RESPONSE`, preserved in
 [that attempt](production-baseline-report.json). A new cloud-browser tab did
 reach the exact production route, with autoplay blocked and no playback gesture:
-[actual baseline JPEG](production-new-tab-baseline.jpg),
+actual baseline JPEG,
 [DOM/route/viewport observation](production-cloud-baseline.json).
 It still shows the old NatureScene image and has **no canvas**. It cannot be
 claimed as new ForestWorld integration evidence. Cloud JPEG output is not

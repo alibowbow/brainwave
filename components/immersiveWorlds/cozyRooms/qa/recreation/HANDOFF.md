@@ -1,5 +1,7 @@
 # PR65 winter recreation follow-up — integration blocked
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 This continuation preserves the approved visual source and evidence at `6ba4eee62f490360decb1c51007e8d3e604a7315`. It changes **only `engine.ts` in production**, plus owned QA. The resize correction demonstrably removes redundant backing-buffer writes, but **does not resolve the original winter recreation gate**. Do not merge or mark lifecycle acceptance from this handoff.
 
 The existing branch remains `codex/cozy-rooms-bounded-visual-correction`, draft PR #65, based on original PR #59 / `codex/cozy-rooms-four-worlds` at `7373c1eeb5372fa9bebf41889ff2960643f3990e`. No original-branch write, main merge, force-push, shared-core edit, other-owner edit, or further aesthetic change is included. Main `14940149cc5c0fccb778b58d4d755a04aea55e53`, including sea PR #51, remains an ancestor.
@@ -52,7 +54,7 @@ The configured host retention remains **5000 ms**. The dedicated cycle observes 
 | Unchanged shared host | `a1b85fea6a44a5a1240f738b9908cee9570d8a2f95b94d40ad544dc3fbf41684` |
 | Installed Three renderer | `9e8740aad691246b31b3704014e8f3bbd38a8e7bf4b1b4d23868541b023cc63a` |
 
-[PNG_MANIFEST.json](PNG_MANIFEST.json) records dimensions, exact before/after image hashes and byte comparisons. For direct review: winter [approved portrait](../followup/evidence/final/nature-winter_lodge-portrait.png) / [current portrait](evidence/final-original/nature-winter_lodge/nature-winter_lodge-portrait.png), and [approved landscape](../followup/evidence/final/nature-winter_lodge-landscape-viewport.png) / [current landscape](evidence/final-original/nature-winter_lodge/nature-winter_lodge-landscape-viewport.png). The post-input chrome PNG differs with active timing; it is not included in cold-byte equality.
+[PNG_MANIFEST.json](PNG_MANIFEST.json) records dimensions, exact before/after image hashes and byte comparisons. For direct review: winter approved portrait / current portrait, and approved landscape / current landscape. The post-input chrome PNG differs with active timing; it is not included in cold-byte equality.
 
 [FINAL_RESULTS.json](FINAL_RESULTS.json), [ARTIFACT_HASHES.json](ARTIFACT_HASHES.json), and [the bundle manifest](evidence/final-bundle-manifest.json) bind the final reports and bytes. Recorded `gitHead=6ba4eee…` identifies the base while the engine was a working-tree change; the full source digest distinguishes the tested candidate. Publication uses a commit whose complete tree must match the local validated tree, with the exact published commit recorded in PR65. No test result is inferred solely from a commit label.
 

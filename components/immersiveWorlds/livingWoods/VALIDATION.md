@@ -1,5 +1,7 @@
 # Living Woods implementation and validation
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Four independently built first-person worlds are ready for the separate integration Work to wire into the shared registry. The branch is `codex/living-woods-four-worlds`; [draft PR #54](https://github.com/alibowbow/brainwave/pull/54) must remain unmerged by this worker. The fetched main base was `14940149cc5c0fccb778b58d4d755a04aea55e53`.
 
 Only `components/immersiveWorlds/livingWoods/**` is changed. Assets are original procedural geometry/materials; no external textures or models are required. Shared code, audio, package/CI files and the protected scenes are unchanged. Exact entry paths, optional event fields, lifetime policy and existing audio-layer recommendations are in [INTEGRATION.md](INTEGRATION.md). Both JEV collections, concrete adopted/rejected techniques and rights restrictions are recorded in [REFERENCE_REVIEW.md](REFERENCE_REVIEW.md).
@@ -19,10 +21,10 @@ Every image below is an actual WebGL canvas PNG, rendered at the listed pixel di
 
 | World / exact entry | Desktop 1280×800 | Portrait 390×844 | Fold-like 882×768 |
 |---|---|---|---|
-| `country_morning` / `MorningPorchWorld.tsx` | [PNG](qa/evidence/morning-desktop.png) | [PNG](qa/evidence/morning-portrait.png) | [PNG](qa/evidence/morning-fold-inner-viewport.png) |
-| `amb:rainy_forest` / `RainyForestWorld.tsx` | [PNG](qa/evidence/rainy-desktop.png) | [PNG](qa/evidence/rainy-portrait.png) | [PNG](qa/evidence/rainy-fold-inner-viewport.png) |
-| `amb:deep_forest` / `AncientForestWorld.tsx` | [PNG](qa/evidence/ancient-desktop.png) | [PNG](qa/evidence/ancient-portrait.png) | [PNG](qa/evidence/ancient-fold-inner-viewport.png) |
-| `nature:bamboo_grove` / `BambooWorld.tsx` | [PNG](qa/evidence/bamboo-desktop.png) | [PNG](qa/evidence/bamboo-portrait.png) | [PNG](qa/evidence/bamboo-fold-inner-viewport.png) |
+| `country_morning` / `MorningPorchWorld.tsx` | PNG | PNG | PNG |
+| `amb:rainy_forest` / `RainyForestWorld.tsx` | PNG | PNG | PNG |
+| `amb:deep_forest` / `AncientForestWorld.tsx` | PNG | PNG | PNG |
+| `nature:bamboo_grove` / `BambooWorld.tsx` | PNG | PNG | PNG |
 
 The worlds have different geometry, compositions and materials: a porch with tea and garden; wet broad-leaf shelter and ferns; an old-growth trunk with buttress roots and moss; and segmented bamboo with a reflective stream. They are not recolored copies of one landscape.
 
@@ -51,7 +53,7 @@ The skipped Vitest wrapper is opt-in because the current CI installs Chromium af
 
 ## What changed after looking at the first renders
 
-- Morning: corrected multiply-darkened foliage, sky output, cloth/table overlap, tree branching and foreground shrub scale; lowered the portrait aim so the tea stays meaningful. [Before](qa/evidence/before-morning.png) and [final](qa/evidence/morning-desktop.png) have recorded provenance.
+- Morning: corrected multiply-darkened foliage, sky output, cloth/table overlap, tree branching and foreground shrub scale; lowered the portrait aim so the tea stays meaningful. Before and final have recorded provenance.
 - Rainy: fixed trunk surface winding and leaf shading, supported the canopy with branches, made wet leaf veins/undersides readable, refined soil/puddles/ferns, and kept attached beads moving with the leaf before release. Distant leaf tessellation was reduced while retaining near detail.
 - Ancient: curved the near leaf surfaces, rounded fern leaflets, added moss crust and small curved shoots, varied trunks/understory, and reframed portrait around the old trunk, roots and reachable sprig.
 - Bamboo: fixed an initial leaf shader define, downward-facing ground/stream-bed surfaces and a texture byte overflow; refined stones, culm nodes, leaf sprays and the floor. The stream uses a real planar reflection with animated surface detail.

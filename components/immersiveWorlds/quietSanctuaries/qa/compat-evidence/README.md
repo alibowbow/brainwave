@@ -1,5 +1,7 @@
 # Meditation checked-target compatibility evidence
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Verified source commit: `af147afa0c0565dbc0fa5afcfc98fd5c4fc4e408`. These files are an evidence-only addition on the same draft PR55 branch. Accepted visual baseline: `c5a100794084e6230e9fdc8a4c036a02a5813176`.
 
 - Source manifest SHA-256: `8f9b63019c1195837fb848d473f166b24ae80a17793f42e7370110280f3ed298`.
@@ -33,15 +35,15 @@ The PMREM preparation adapter intentionally guards the installed Three r186 priv
 
 | Actual PNG | SHA-256 |
 | --- | --- |
-| [meditation-normal-desktop.png](meditation-normal-desktop.png) | `b1e04a5aecea959d8c3d40ea380053e17e8f3769e6e8d13f03e9231c27212fb6` |
-| [meditation-normal-portrait.png](meditation-normal-portrait.png) | `c2200432b93168bca6e266e8bcfe79527ebafe1bc392fea02d2bb3545ca045ed` |
-| [meditation-forced-byte-desktop.png](meditation-forced-byte-desktop.png) | `96af8c81b6a6789c30b6fc18494d720114dc911cefc3a8aa957bb8ecff1946c6` |
-| [meditation-forced-byte-portrait.png](meditation-forced-byte-portrait.png) | `e2f477b1ec222c07950d7854bb4f1f506f468442ccafc98d03d02d7c9ee1b066` |
-| [warm-heart-desktop.png](warm-heart-desktop.png) | `a3bb87cb77e6172a7213baa71a89ebdbc329d90faf90d1f3c8f099124e66ceaf` |
-| [warm-heart-portrait.png](warm-heart-portrait.png) | `ac75d8d628759a4df5dcab94623f91bf56ab1a928bcf53f9162e7739004fd473` |
-| [snow-village-desktop.png](snow-village-desktop.png) | `1af71ec65656784312f7783b5dc1911631c82d2b64ac923f14c1c0d869784cc9` |
-| [snow-village-portrait.png](snow-village-portrait.png) | `5b83656a10edd219e3225bfd8fc608157b506ba07dcb57c96c721111c8a7dec4` |
-| [meditation-normal-motion.png](meditation-normal-motion.png) | `57184faec1b64c7ebb867e1c867d2febafbdba1d3befeef730cff1a402b6952f` |
-| [meditation-normal-interaction.png](meditation-normal-interaction.png) | `d98276fc980a2b8e39cce2666f478202db899209a0f3e18f4417492f3beec566` |
-| [meditation-forced-byte-motion.png](meditation-forced-byte-motion.png) | `78084020789fc53ee36045dc788df8ad846177025605d54a660cbffdfd4f85c5` |
-| [meditation-forced-byte-interaction.png](meditation-forced-byte-interaction.png) | `c8365f840010b0637695d7615912d62672c6d9a82e00c561894e3873e8145668` |
+| meditation-normal-desktop.png | `b1e04a5aecea959d8c3d40ea380053e17e8f3769e6e8d13f03e9231c27212fb6` |
+| meditation-normal-portrait.png | `c2200432b93168bca6e266e8bcfe79527ebafe1bc392fea02d2bb3545ca045ed` |
+| meditation-forced-byte-desktop.png | `96af8c81b6a6789c30b6fc18494d720114dc911cefc3a8aa957bb8ecff1946c6` |
+| meditation-forced-byte-portrait.png | `e2f477b1ec222c07950d7854bb4f1f506f468442ccafc98d03d02d7c9ee1b066` |
+| warm-heart-desktop.png | `a3bb87cb77e6172a7213baa71a89ebdbc329d90faf90d1f3c8f099124e66ceaf` |
+| warm-heart-portrait.png | `ac75d8d628759a4df5dcab94623f91bf56ab1a928bcf53f9162e7739004fd473` |
+| snow-village-desktop.png | `1af71ec65656784312f7783b5dc1911631c82d2b64ac923f14c1c0d869784cc9` |
+| snow-village-portrait.png | `5b83656a10edd219e3225bfd8fc608157b506ba07dcb57c96c721111c8a7dec4` |
+| meditation-normal-motion.png | `57184faec1b64c7ebb867e1c867d2febafbdba1d3befeef730cff1a402b6952f` |
+| meditation-normal-interaction.png | `d98276fc980a2b8e39cce2666f478202db899209a0f3e18f4417492f3beec566` |
+| meditation-forced-byte-motion.png | `78084020789fc53ee36045dc788df8ad846177025605d54a660cbffdfd4f85c5` |
+| meditation-forced-byte-interaction.png | `c8365f840010b0637695d7615912d62672c6d9a82e00c561894e3873e8145668` |

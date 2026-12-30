@@ -47,4 +47,4 @@ All 30 images were visually reviewed. Twenty-seven final PNGs were opened direct
 
 This run covers **normal portrait390×844 cold paused first frames only**. Desktop, forced-byte/unsupported-device paths, active movement, interaction/control/audio gates and clean disposal/remount are not established by this gallery. Quiet/Korean compatibility followups, Water active23.8s failure and Cozy longsequence100.2s stall remain separate. This audit does not relabel coordinator pixel acceptance as personal user approval and does not grant final merge readiness.
 
-Files: `gallery.html` (all actual images), `results.json` (complete source and served-byte evidence), `visual-review.json` (per-image hashes and observations), plus each world's `result.json` and `cold-first-frame.png`.
+Files: `results.json` (complete source and served-byte evidence), `visual-review.json` (per-image hashes and observations), plus each world's `result.json`. The images and their gallery were removed from the repository; they are in its history, last at `18a9829`.

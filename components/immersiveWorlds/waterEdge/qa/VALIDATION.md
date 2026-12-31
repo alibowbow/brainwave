@@ -1,5 +1,7 @@
 # Water-edge implementation and validation
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 The three independent scenes are implemented on `codex/water-edge-three-worlds`, based on main `14940149cc5c0fccb778b58d4d755a04aea55e53`. [Draft PR #58](https://github.com/alibowbow/brainwave/pull/58) is the integration handoff; this worker has not merged or deployed it. Only the two assigned waterEdge directories are changed.
 
 ## Exact rendered implementation
@@ -41,7 +43,7 @@ node components/immersiveWorlds/waterEdge/qa/verify.mjs --serve --world=summer-v
 
 [SCREENS.md](SCREENS.md) links all nine still views: each scene at desktop 1280×800, portrait 390×844 and Fold-inner viewport 884×700. These are real Three.js framebuffer PNGs, captured after a genuine rendered frame with animation paused for readback. They are neither generated images nor fallback posters. Each view was visually reviewed, with several composition and material revisions before acceptance.
 
-[Pebble interaction PNG](pebble-shore-interaction.png) additionally shows a real pointer-triggered roll: the target stone moves approximately 25–30 screen pixels and changes orientation/highlight while surrounding geometry remains fixed. Its recorded event is scene-bounded and no audio player is created.
+Pebble interaction PNG additionally shows a real pointer-triggered roll: the target stone moves approximately 25–30 screen pixels and changes orientation/highlight while surrounding geometry remains fixed. Its recorded event is scene-bounded and no audio player is created.
 
 | Check | Night pond | Summer valley | Pebble shore |
 |---|---|---|---|

@@ -1,5 +1,7 @@
 # Night Fires verified handoff
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Three independent first-person worlds are implemented. The coordinator's visible-chrome input issue is fixed inside this group. Only the two assigned nightFires roots change. Shared core, protected worlds, package files and CI remain untouched. PR #60 stays draft and must not be merged by this worker.
 
 ## Latest: 모닥불 밤 rebuilt as the poster's campfire by the sea (2026-11-28)
@@ -15,7 +17,7 @@ The home card for `amb:campfire_night` shows `campfire-loop-poster-v2.webp`: a c
 | Props (`coastProps.ts`) | Weathered deck on posts out over the water with a rail (`woodSurface`, per-board frames), folding director's chair (`fabricSurface` canvas), stacked firewood with bark and end grain, slatted crate with kindling, hurricane lantern (tarnished brass, glowing globe, warm secondary light with small shadows), chipped enamel mug. |
 | Plants (`coastFlora.ts`) | Lavender (silver-green leaves, stems, floret spikes drawn in code) and tussock grass sharing one slow, unsynchronised wind. Portrait moves the lantern, mug, firewood, crate and chair into a narrower semicircle and shows a few extra foreground clumps. |
 
-Evidence (1280×800 and 390×844, DPR 1, SwiftShader with `hdr=force`): [desktop BEFORE/AFTER](qa/evidence/hdr-upgrade/mountain-compare-desktop.jpg) and [portrait](qa/evidence/hdr-upgrade/mountain-compare-portrait.jpg) keep the original pre-HDR BEFORE on the left; [poster beside the final desktop frame](qa/evidence/hdr-upgrade/mountain-vs-poster.jpg); [animated frame at t = 4.4 s](qa/evidence/hdr-upgrade/mountain-active.jpg).
+Evidence (1280×800 and 390×844, DPR 1, SwiftShader with `hdr=force`): desktop BEFORE/AFTER and portrait keep the original pre-HDR BEFORE on the left; poster beside the final desktop frame; animated frame at t = 4.4 s.
 
 Motion, share of pixels changing by more than 6/255 between the paused t = 0 frame and an animated frame at t = 4.4 s (`NIGHT_QA_QUERY=t=3.2 NIGHT_QA_ACTIVE=24`): mid-distance water 67 %, cove shore and swash 57 %, flame 29 %, lavender 28 %, sky 7 % (cloud drift, stars), ground 2 %. An earlier pair of animated frames 3.2 s apart (t = 1.3 s and 4.5 s) gave 72 % / 58 % / 32 % / 53 % for water, shore, flame and lavender.
 
@@ -33,7 +35,7 @@ Goal: lift the three worlds from "PS2" toward console-era night rendering with c
 | Deep night (`amb:deep_night`) | Gibbous moon over four eroded ridge layers with forward-scattering haze and valley mist; HDR house windows; dry-stone masonry wall, laid paving, world-space wood bench; lantern as warm local key with an air glow. |
 | Lakeside (`nature:campfire`) | Violet afterglow and setting crescent; lake shader reflecting the same sky plus a precomputed skyline of eroded, forested headlands, with moon glints; tent canvas glowing from inside; the same fire system; merged faceted shingle; fabric and wood shaders; leaf-card birches. |
 
-BEFORE/AFTER (1280×800 and 390×844, deviceScaleFactor 1, SwiftShader, paused time zero): [mountain](qa/evidence/hdr-upgrade/mountain-compare-desktop.jpg) / [portrait](qa/evidence/hdr-upgrade/mountain-compare-portrait.jpg), [deep](qa/evidence/hdr-upgrade/deep-compare-desktop.jpg) / [portrait](qa/evidence/hdr-upgrade/deep-compare-portrait.jpg), [lakeside](qa/evidence/hdr-upgrade/lakeside-compare-desktop.jpg) / [portrait](qa/evidence/hdr-upgrade/lakeside-compare-portrait.jpg). Animated frames: `qa/evidence/hdr-upgrade/*-active.jpg`.
+BEFORE/AFTER (1280×800 and 390×844, deviceScaleFactor 1, SwiftShader, paused time zero): mountain / portrait, deep / portrait, lakeside / portrait. Animated frames: `qa/evidence/hdr-upgrade/*-active.jpg`.
 
 Reproduce: `NIGHT_QA_OUTPUT=/tmp/night node components/immersiveWorlds/nightFires/qa/capture-quality.mjs` (builds the isolated harness, serves it on 127.0.0.1:4312, fails on any page/shader error). `NIGHT_QA_ACTIVE=<frames>` captures after animation, `NIGHT_QA_QUERY=post=off` the direct path. SwiftShader grades appearance only: no phone GPU, FPS, thermal or battery measurement was made. Shadow maps re-render only on layout changes; the volume pass marches 34 steps at half resolution.
 
@@ -63,9 +65,9 @@ All 24 final PNGs were matched to their report SHA256; the six untouched views a
 
 | Latest actual view | Desktop 1440×900 | Initial portrait 390×844 | Chrome visible |
 | --- | --- | --- | --- |
-| Mountain | [PNG](qa/evidence/material-refinement/mountain-desktop.png) | [PNG](qa/evidence/material-refinement/mountain-portrait-initial.png) | [PNG](qa/evidence/material-refinement/mountain-chrome-overlay.png) |
-| DeepNight, preserved | [PNG](qa/evidence/material-refinement/deep-desktop.png) | [PNG](qa/evidence/material-refinement/deep-portrait-initial.png) | [PNG](qa/evidence/material-refinement/deep-chrome-overlay.png) |
-| Lakeside | [PNG](qa/evidence/material-refinement/lakeside-desktop.png) | [PNG](qa/evidence/material-refinement/lakeside-portrait-initial.png) | [PNG](qa/evidence/material-refinement/lakeside-chrome-overlay.png) |
+| Mountain | PNG | PNG | PNG |
+| DeepNight, preserved | PNG | PNG | PNG |
+| Lakeside | PNG | PNG | PNG |
 
 Reproduce this final material run without overwriting the earlier evidence:
 
@@ -98,11 +100,11 @@ The JSON reports also contain individual source/bundle file hashes, loaded scrip
 
 | World | Desktop 1440×900 | Narrow portrait 390×844 | Chrome visible |
 | --- | --- | --- | --- |
-| Mountain campfire | [PNG](qa/evidence/mountain-desktop.png) | [PNG](qa/evidence/mountain-portrait.png) | [PNG](qa/evidence/mountain-chrome-overlay.png) |
-| Deep night, final | [PNG](qa/evidence/deep-portrait-fix/deep-desktop.png) | [PNG](qa/evidence/deep-portrait-fix/deep-portrait.png) | [PNG](qa/evidence/deep-portrait-fix/deep-chrome-overlay.png) |
-| Lakeside camp | [PNG](qa/evidence/lakeside-desktop.png) | [PNG](qa/evidence/lakeside-portrait.png) | [PNG](qa/evidence/lakeside-chrome-overlay.png) |
+| Mountain campfire | PNG | PNG | PNG |
+| Deep night, final | PNG | PNG | PNG |
+| Lakeside camp | PNG | PNG | PNG |
 
-Additional inspected views: [Deep Fold-inner viewport, 900×720](qa/evidence/deep-portrait-fix/deep-fold-inner-viewport.png), [Lakeside landscape, 900×480](qa/evidence/lakeside-landscape-viewport.png). All desktop and portrait images were opened and visually reviewed. These are browser renders of the real geometry, lights, shaders and materials. The chrome images show deliberately simple QA controls, not a claim of final app UI integration.
+Additional inspected views: Deep Fold-inner viewport, 900×720, Lakeside landscape, 900×480. All desktop and portrait images were opened and visually reviewed. These are browser renders of the real geometry, lights, shaders and materials. The chrome images show deliberately simple QA controls, not a claim of final app UI integration.
 
 Practical visual corrections included natural ground scale/litter, varied flattened fire-ring stones, charred log grain, restrained local fire lighting, deeper pine silhouettes, worn timber and chipped stone paving, a violet sky/water palette, softened water reflection bands, larger portrait foreground objects and the final unobstructed deep-night lantern. No whole-scene image backdrop, placeholder proxy render or blanket frame-rate cap is used.
 

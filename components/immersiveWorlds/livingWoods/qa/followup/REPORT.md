@@ -1,5 +1,7 @@
 # LivingWoods bounded continuation — integration handoff
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 **17 selected acceptance jobs passed, with 29 real native-browser PNGs.**
 [The machine-readable index](validation-summary.json) identifies each selected job,
 its exact source/bundle/runner hashes and image hashes. Earlier failed runs remain
@@ -42,7 +44,7 @@ No extension is falsified or GL API patched. There is no PMREM generation path.
 
 Both actual paths passed with complete status **36053** at the unchanged **512×512**
 target, samples 0. The normal path used HalfFloat/RGBA16F; forced byte used
-UnsignedByte/RGBA8 and produced [this real PNG](evidence/bamboo-scene-desktop-forced-byte.png).
+UnsignedByte/RGBA8 and produced this real PNG.
 Byte storage has less HDR range/precision; it is not claimed pixel-equivalent.
 Supported devices retain the full-quality half-float default.
 
@@ -104,10 +106,10 @@ These are viewport tests, not physical-device performance measurements.
 
 | Scene | Before desktop | After desktop | After portrait |
 | --- | --- | --- | --- |
-| Morning | [PNG](../evidence/morning-desktop.png) | [PNG](morning-final-evidence/morning-scene-desktop.png) | [PNG](morning-final-evidence/morning-scene-portrait.png) |
-| Rainy | [PNG](../evidence/rainy-desktop.png) | [PNG](evidence/rainy-scene-desktop.png) | [PNG](evidence/rainy-scene-portrait.png) |
-| Ancient | [PNG](../evidence/ancient-desktop.png) | [PNG](evidence/ancient-scene-desktop.png) | [PNG](evidence/ancient-scene-portrait.png) |
-| Bamboo | [PNG](../evidence/bamboo-desktop.png) | [PNG](evidence/bamboo-scene-desktop.png) | [PNG](evidence/bamboo-scene-portrait.png) |
+| Morning | PNG | PNG | PNG |
+| Rainy | PNG | PNG | PNG |
+| Ancient | PNG | PNG | PNG |
+| Bamboo | PNG | PNG | PNG |
 
 ## Host grace versus cleanup
 

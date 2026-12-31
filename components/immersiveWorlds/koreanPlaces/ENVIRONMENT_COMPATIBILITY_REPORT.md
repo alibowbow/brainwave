@@ -1,5 +1,7 @@
 # Temple / Scops 환경맵 호환성 보완
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 2026-10-04, 같은 Work·기존 draft PR66의 한정 후속 작업. 승인된 시각 품질은 추가 수정하지 않았다. 최종 고정 source에서 정상/강제 byte 두 장면 **전체 회귀 4회 PASS**, Rural 실제 보존 캡처 3장 PASS. 초기 실패 2건은 별도 이력과 원본 JSON에 그대로 남긴다.
 
 ## 정확한 검증 대상
@@ -38,12 +40,12 @@ extension 없음 또는 HalfFloat target incomplete/GL 실패이면 실패 outpu
 
 | 장면/viewport | 정상 실제 PNG | 강제 byte 실제 PNG | 승인/정상/byte 비교 | byte 평균 절대 채널 차이 (0–255) |
 | --- | --- | --- | --- | ---: |
-| temple/desktop | [PNG](qa/evidence/environment-retained/normal/temple-desktop.png) | [PNG](qa/evidence/environment-retained/forced-byte/temple-desktop.png) | [비교](qa/evidence/environment-retained/comparisons/temple-desktop-baseline-normal-byte.png) | 0.01526659 |
-| temple/portrait | [PNG](qa/evidence/environment-retained/normal/temple-portrait.png) | [PNG](qa/evidence/environment-retained/forced-byte/temple-portrait.png) | [비교](qa/evidence/environment-retained/comparisons/temple-portrait-baseline-normal-byte.png) | 0.01567323 |
-| scops/desktop | [PNG](qa/evidence/environment-retained/normal/scops-desktop.png) | [PNG](qa/evidence/environment-retained/forced-byte/scops-desktop.png) | [비교](qa/evidence/environment-retained/comparisons/scops-desktop-baseline-normal-byte.png) | 0.01379759 |
-| scops/portrait | [PNG](qa/evidence/environment-retained/normal/scops-portrait.png) | [PNG](qa/evidence/environment-retained/forced-byte/scops-portrait.png) | [비교](qa/evidence/environment-retained/comparisons/scops-portrait-baseline-normal-byte.png) | 0.01145340 |
+| temple/desktop | PNG | PNG | 비교 | 0.01526659 |
+| temple/portrait | PNG | PNG | 비교 | 0.01567323 |
+| scops/desktop | PNG | PNG | 비교 | 0.01379759 |
+| scops/portrait | PNG | PNG | 비교 | 0.01145340 |
 
-Rural `scenes/rural.ts`, default entry, 승인 PNG 4개는 기준 commit/source/workspace 바이트가 동일하다. 새 [desktop](qa/evidence/environment-retained/rural/rural-desktop.png), [portrait](qa/evidence/environment-retained/rural/rural-portrait.png), [Fold viewport](qa/evidence/environment-retained/rural/rural-fold.png)도 기존 승인 PNG와 파일 해시·RGB가 완전히 동일하다. 원본 이미지·toon·구름·색·구도는 수정하지 않았다. 이번 Rural 실행은 캡처 전용이며 전체 lifecycle을 새로 실행했다고 주장하지 않는다.
+Rural `scenes/rural.ts`, default entry, 승인 PNG 4개는 기준 commit/source/workspace 바이트가 동일하다. 새 desktop, portrait, Fold viewport도 기존 승인 PNG와 파일 해시·RGB가 완전히 동일하다. 원본 이미지·toon·구름·색·구도는 수정하지 않았다. 이번 Rural 실행은 캡처 전용이며 전체 lifecycle을 새로 실행했다고 주장하지 않는다.
 
 ## 최종 검증 결과
 

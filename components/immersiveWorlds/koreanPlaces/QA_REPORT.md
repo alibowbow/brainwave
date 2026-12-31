@@ -1,5 +1,7 @@
 # Korean places verification
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Browser-tested source revision: `42cc8bd67e24d9bd029095c5278c01bae57edf37`. Base main: `14940149cc5c0fccb778b58d4d755a04aea55e53`. The subsequent evidence commit adds only this report and captured evidence; production code is unchanged from the tested revision.
 
 ## Build and regression gates
@@ -31,9 +33,9 @@ All individual source/bundle files and all 12 PNG bytes/dimensions were checked 
 
 | World | Desktop 1365×900 | Portrait 390×844 | Fold viewport 960×700 | Chrome 1365×900 |
 | --- | --- | --- | --- | --- |
-| 산사의 아침 | [PNG](qa/evidence/temple-desktop.png) | [PNG](qa/evidence/temple-portrait.png) | [PNG](qa/evidence/temple-fold.png) | [PNG](qa/evidence/temple-chrome.png) |
-| 소쩍새 밤 | [PNG](qa/evidence/scops-desktop.png) | [PNG](qa/evidence/scops-portrait.png) | [PNG](qa/evidence/scops-fold.png) | [PNG](qa/evidence/scops-chrome.png) |
-| 시골 여름밤 | [PNG](qa/evidence/rural-desktop.png) | [PNG](qa/evidence/rural-portrait.png) | [PNG](qa/evidence/rural-fold.png) | [PNG](qa/evidence/rural-chrome.png) |
+| 산사의 아침 | PNG | PNG | PNG | PNG |
+| 소쩍새 밤 | PNG | PNG | PNG | PNG |
+| 시골 여름밤 | PNG | PNG | PNG | PNG |
 
 Every world passed:
 

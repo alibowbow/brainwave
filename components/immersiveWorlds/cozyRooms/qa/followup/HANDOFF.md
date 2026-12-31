@@ -1,5 +1,7 @@
 # CozyRooms bounded follow-up
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 This continuation starts at original draft PR #59, `codex/cozy-rooms-four-worlds`, exactly `7373c1eeb5372fa9bebf41889ff2960643f3990e`. It uses the new branch `codex/cozy-rooms-bounded-visual-correction`. The original branch is never written. This worker does not merge.
 
 Final tested local production-source commit: `eff612d8ea6ba63d2cc41a11d834e5fa11518461`. Subsequent handoff/evidence changes do not change production source. GitHub publication uses the connected Git Data API because the local Git transport has no write credential. The published commit must match the complete local tree SHA; report `gitHead` values identify local test checkpoints, while production bytes are tied by the source and bundle hashes below. The draft PR records the exact published commit.
@@ -30,14 +32,14 @@ These are unedited real browser PNGs, not posters or generated images.
 
 | View | Original | Final |
 | --- | --- | --- |
-| Terrace desktop | [Before](../evidence/power_nap-desktop.png) | [After](evidence/final/power_nap-desktop.png) |
-| Terrace portrait | [Before](../evidence/power_nap-portrait.png) | [After](evidence/final/power_nap-portrait.png) |
-| Terrace Fold-inner viewport | [Before](../evidence/power_nap-fold-inner-viewport.png) | [After](evidence/final/power_nap-fold-inner-viewport.png) |
-| Lodge desktop | [Before](../evidence/nature-winter_lodge-desktop.png) | [After](evidence/final/nature-winter_lodge-desktop.png) |
-| Lodge portrait | [Before](../evidence/nature-winter_lodge-portrait.png) | [After](evidence/final/nature-winter_lodge-portrait.png) |
-| Lodge landscape viewport | [Before](../evidence/nature-winter_lodge-landscape-viewport.png) | [After](evidence/final/nature-winter_lodge-landscape-viewport.png) |
-| Sleep desktop | [Before](../evidence/sleep_prep-desktop.png) | [After](evidence/final/sleep_prep-desktop.png) |
-| Sleep portrait | [Before](../evidence/sleep_prep-portrait.png) | [After](evidence/final/sleep_prep-portrait.png) |
+| Terrace desktop | Before | After |
+| Terrace portrait | Before | After |
+| Terrace Fold-inner viewport | Before | After |
+| Lodge desktop | Before | After |
+| Lodge portrait | Before | After |
+| Lodge landscape viewport | Before | After |
+| Sleep desktop | Before | After |
+| Sleep portrait | Before | After |
 
 Initial visual attempts are retained separately: `intermediate-a738aea` was rejected for pale smoke-like fire and tan tiled logs; `intermediate-ccc0595` resolved those but lacked visible buried ember heat. Neither is final visual approval. The final ember-only change addresses that explicit defect without another scene redesign.
 

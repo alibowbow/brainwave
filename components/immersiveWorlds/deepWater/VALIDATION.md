@@ -1,5 +1,7 @@
 # Deep water verification record
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 This section retains the verified PR56 baseline unchanged as historical evidence. The separate bounded correction and fresh final-source verification are recorded in `FOLLOWUP.md`; new images/results are under `qa/evidence/followup/`. Do not attribute these original 77 effective checks to the follow-up source.
 
 Production scene source: **75a6121620937baef8a03a7bea985c2207e9a3b8**. Baseline main: **14940149cc5c0fccb778b58d4d755a04aea55e53**. Draft PR: https://github.com/alibowbow/brainwave/pull/56 . Branch: `codex/deep-water-worlds`. Integration and merge belong to the separate shared-core Work.
@@ -46,6 +48,6 @@ Actual desktop and portrait PNGs were inspected, not merely a `ready` flag. The 
 
 | World | Desktop | Narrow portrait | Fold inner | Landscape |
 | --- | --- | --- | --- | --- |
-| Waterfall | [PNG](qa/evidence/waterfall-desktop.png) | [PNG](qa/evidence/waterfall-portrait.png) | [PNG](qa/evidence/waterfall-fold-inner.png) | [PNG](qa/evidence/waterfall-landscape.png) |
-| Cave | [PNG](qa/evidence/cave-desktop.png) | [PNG](qa/evidence/cave-portrait.png) | [PNG](qa/evidence/cave-fold-inner.png) | [PNG](qa/evidence/cave-landscape.png) |
-| Deep sea | [PNG](qa/evidence/sea-desktop.png) | [PNG](qa/evidence/sea-portrait.png) | [PNG](qa/evidence/sea-fold-inner.png) | [PNG](qa/evidence/sea-landscape.png) |
+| Waterfall | PNG | PNG | PNG | PNG |
+| Cave | PNG | PNG | PNG | PNG |
+| Deep sea | PNG | PNG | PNG | PNG |

@@ -35,7 +35,7 @@ results.cleanupDiagnosticMode = cleanupDiagnosticMode;
 if (cleanupDiagnosticMode) results.mode = 'cleanup-diagnostic';
 
 const ruralBaseline = '174aa43bffa4ead7723dfc7c4c6f9a86e35f8600';
-const ruralPreservationPaths = ['scenes/rural.ts', 'RuralSummerNightWorld.tsx', ...['desktop', 'portrait', 'fold', 'chrome'].map(view => `qa/evidence/final/rural-${view}.png`)].map(file => `components/immersiveWorlds/koreanPlaces/${file}`);
+const ruralPreservationPaths = ['scenes/rural.ts', 'RuralSummerNightWorld.tsx'].map(file => `components/immersiveWorlds/koreanPlaces/${file}`);
 results.ruralPreservation = { baseline: ruralBaseline, method: 'Exact git-baseline/current file bytes; this record is not a new rural render or a performance claim.', files: await Promise.all(ruralPreservationPaths.map(async file => {
   // Informational only: the baseline may be absent from a shallow or rewritten history.
   let baselineSha256 = null, baselineError;

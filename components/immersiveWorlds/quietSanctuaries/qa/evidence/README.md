@@ -1,5 +1,7 @@
 # Quiet sanctuaries — targeted correction and verified evidence
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 The requested warm-heart and snow-village corrections are implemented and inspected in real desktop/portrait PNGs. The final full WebGL run passes for all three worlds. This remains a draft handoff for the separate integration owner.
 
 - Verified source: `5fcfafcbaf87cc66db825ad4d7117532c0e0a17f`
@@ -15,11 +17,11 @@ The following evidence-only commit changes no verified scene source or harness. 
 
 | World | Desktop 1280×800 | Portrait 390×844 | Motion / actual touch at 640×480 |
 | --- | --- | --- | --- |
-| Meditation | [Desktop](meditation-desktop.png) | [Portrait](meditation-portrait.png) | [Motion](meditation-motion.png) · [Water](meditation-interaction.png) |
-| Warm heart | [Desktop](warm-heart-desktop.png) | [Portrait](warm-heart-portrait.png) | [Motion](warm-heart-motion.png) · [Warmth](warm-heart-interaction.png) |
-| Snow village | [Desktop](snow-village-desktop.png) | [Portrait](snow-village-portrait.png) | [Motion](snow-village-motion.png) · [Snow sweep](snow-village-interaction.png) |
+| Meditation | Desktop | Portrait | Motion · Water |
+| Warm heart | Desktop | Portrait | Motion · Warmth |
+| Snow village | Desktop | Portrait | Motion · Snow sweep |
 
-[Snow at Fold-inner-like 900×650](snow-village-fold-inner-viewport.png) · [Forced byte reflection at 1280×800](meditation-byte-fallback-desktop.png)
+Snow at Fold-inner-like 900×650 · Forced byte reflection at 1280×800
 
 ## Concrete pixel corrections
 

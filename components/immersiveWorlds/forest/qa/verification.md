@@ -1,5 +1,7 @@
 # Morning forest pilot verification
 
+> The pictures of this record were removed from the repository. They are in its history, last at `18a9829`.
+
 Date: 2026-10-04. Base: `1bb79ac572e8568676881bbc7b4404f1bac443e8`.
 Branch: `codex/morning-forest-pilot`. Draft PR: <https://github.com/alibowbow/brainwave/pull/49>.
 The separate integration owner controls routing and main merge. This branch does not merge itself.
@@ -101,10 +103,10 @@ engine, geometry, materials and public component are unchanged from this run.
 
 | Actual native WebGL capture | Size | Result |
 | --- | --- | --- |
-| [Desktop](forest-desktop.jpg) | 1280 × 800 | Inspected: near wet leaves/dew, bark, solid stones/moss, reflected trunks, depth-separated canopy |
-| [Fold-like portrait](forest-fold-portrait.jpg) | 344 × 800 | Inspected: seated pool composition with foreground leaves and readable middle/far tree layers |
-| [Fold-like landscape](forest-fold-landscape.jpg) | 882 × 344 | Inspected: surrounding trunks and bank geometry retained across wide framing |
-| [Later motion frame](forest-motion.jpg) | 882 × 344 | Same native view, later simulation time; image SHA-256 differs from preceding landscape frame |
+| Desktop | 1280 × 800 | Inspected: near wet leaves/dew, bark, solid stones/moss, reflected trunks, depth-separated canopy |
+| Fold-like portrait | 344 × 800 | Inspected: seated pool composition with foreground leaves and readable middle/far tree layers |
+| Fold-like landscape | 882 × 344 | Inspected: surrounding trunks and bank geometry retained across wide framing |
+| Later motion frame | 882 × 344 | Same native view, later simulation time; image SHA-256 differs from preceding landscape frame |
 
 All image bytes, dimensions and SHA-256 values were verified against the CI log.
 They are captures of the actual Three.js canvas, **not browser compositor/DOM
@@ -207,9 +209,9 @@ fresh captures instead of re-baselining anything.
 
 | Evidence | Content |
 | --- | --- |
-| [forest-compare-desktop.jpg](evidence/hdr-upgrade/forest-compare-desktop.jpg) | BEFORE / AFTER, 1280×800 |
-| [forest-compare-portrait.jpg](evidence/hdr-upgrade/forest-compare-portrait.jpg) | BEFORE / AFTER, 390×844 |
-| [forest-motion-portrait.jpg](evidence/hdr-upgrade/forest-motion-portrait.jpg) | paused mount, after 12 animated frames, amplified difference (canopy, pool, mist and stone caustics move) |
+| forest-compare-desktop.jpg | BEFORE / AFTER, 1280×800 |
+| forest-compare-portrait.jpg | BEFORE / AFTER, 390×844 |
+| forest-motion-portrait.jpg | paused mount, after 12 animated frames, amplified difference (canopy, pool, mist and stone caustics move) |
 | [capture-report.json](evidence/hdr-upgrade/capture-report.json) | hashes, draw calls, triangles, pipeline report and page errors (none) for every capture, plus the `?post=off` direct-path captures |
 
 First-frame counts at 1280×800 (main pass, planar reflection and the one-time
